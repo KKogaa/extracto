@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: extracto-scheduler
+  namespace: extracto
+  labels:
+    app: extracto-scheduler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: extracto-scheduler
+  template:
+    metadata:
+      labels:
+        app: extracto-scheduler
+    spec:
+      imagePullSecrets:
+      - name: ghcr-secret
+      containers:
+      - name: scheduler
+        image: ghcr.io/kkogaa/extracto-scheduler:bbb57d8
+        imagePullPolicy: Always
+        env:
+        - name: FETCH_API_URL
+          value: "http://extracto-fetch-api.extracto.svc.cluster.local:3000"
+        - name: SCHEDULES_DIR
+          value: "./dist/schedules"
+        - name: TIMEZONE
+          value: "America/Lima"
+        - name: NODE_ENV
+          value: "production"
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
