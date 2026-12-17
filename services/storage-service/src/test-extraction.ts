@@ -52,16 +52,16 @@ async function test() {
     console.log(`✓ Extracted ${result2.metadata.totalExtracted} products`);
 
     // Show unique products
-    const uniqueProducts = new Set(result.products.map(p => p.productId));
+    const uniqueProducts = new Set(result2.products.map(p => p.productId));
     console.log(`\n✓ Unique product IDs: ${uniqueProducts.size}`);
 
     // Show brands
-    const brands = new Set(result.products.map(p => p.brand).filter(Boolean));
+    const brands = new Set(result2.products.map(p => p.brand).filter(Boolean));
     console.log(`✓ Brands found: ${Array.from(brands).join(', ')}`);
 
     // Price range
-    const prices = result.products.map(p => p.price.amount);
-    console.log(`✓ Price range: ${Math.min(...prices)} - ${Math.max(...prices)} ${result.products[0].price.currency}`);
+    const prices = result2.products.map(p => p.price.amount);
+    console.log(`✓ Price range: ${Math.min(...prices)} - ${Math.max(...prices)} ${result2.products[0].price.currency}`);
 
     console.log('\n✅ Extraction test completed successfully!');
 
