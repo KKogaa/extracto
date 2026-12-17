@@ -1,0 +1,542 @@
+[
+  {
+    "productId": "20897639",
+    "name": "Celular Redmi 13 Blue 8GB 256GB",
+    "brand": "XIAOMI",
+    "price": "S/ 729",
+    "rating": "4.7561",
+    "reviews": "41",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/20897639/celular-xiaomi-redmi-13-blue-8gb-256gb"
+  },
+  {
+    "productId": "142234054",
+    "name": "Pixel 6  G9S9B 5G  8+128G Negro Reacondicionado",
+    "brand": "GOOGLE",
+    "price": "S/ 809",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/142234054/Pixel-6-G9S9B-5G-8+128G-Negro-Reacondicionado"
+  },
+  {
+    "productId": "prod16650024",
+    "name": "IPhone 13 128GB",
+    "brand": "APPLE",
+    "price": "S/ 1,899",
+    "rating": "4.7986",
+    "reviews": "576",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod16650024/iPhone-13-128GB"
+  },
+  {
+    "productId": "prod18360368",
+    "name": "Galaxy A56 5g 256gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 1,499",
+    "rating": "4.7073",
+    "reviews": "451",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18360368/Galaxy-A56-5g-256gb-Black"
+  },
+  {
+    "productId": "prod18360368",
+    "name": "Galaxy A56 5g 256gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 1,899",
+    "rating": "4.7073",
+    "reviews": "451",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18360368/Galaxy-A56-5g-256gb-Black"
+  },
+  {
+    "productId": "20885287",
+    "name": "Celular Galaxy A16 128gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 529",
+    "rating": "4.6302",
+    "reviews": "192",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/20885287/Celular-Galaxy-A16-128gb-Black"
+  },
+  {
+    "productId": "prod18580271",
+    "name": "IPhone 17 Pro 256GB",
+    "brand": "APPLE",
+    "price": "S/ 5,499",
+    "rating": "4.9444",
+    "reviews": "18",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18580271/iphone-17-pro-256gb"
+  },
+  {
+    "productId": "prod18580273",
+    "name": "IPhone 17 Pro Max 256GB",
+    "brand": "APPLE",
+    "price": "S/ 5,899",
+    "rating": "4.75",
+    "reviews": "4",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18580273/iPhone-17-Pro-Max-256GB"
+  },
+  {
+    "productId": "prod18300512",
+    "name": "Celular Moto G15 4+256GB",
+    "brand": "MOTOROLA",
+    "price": "S/ 399",
+    "rating": "4.8",
+    "reviews": "20",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18300512/Celular-Moto-G15-4+256GB"
+  },
+  {
+    "productId": "142289076",
+    "name": "Smartphone Redmi 13 Ocean Blue 8Gb 256Gb",
+    "brand": "XIAOMI",
+    "price": "S/ 439",
+    "rating": "4.9167",
+    "reviews": "12",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/142289076/REDMI-13-OCEAN-BLUE-8GB-256GB"
+  },
+  {
+    "productId": "20897639",
+    "name": "Celular Redmi 13 Blue 8GB 256GB",
+    "brand": "XIAOMI",
+    "price": "S/ 729",
+    "rating": "4.7561",
+    "reviews": "41",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/20897639/celular-xiaomi-redmi-13-blue-8gb-256gb"
+  },
+  {
+    "productId": "prod18410440",
+    "name": "Celular Moto Edge 50 Fusion 8GB + 256GB",
+    "brand": "MOTOROLA",
+    "price": "S/ 849",
+    "rating": "4.4857",
+    "reviews": "35",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18410440/Celular-Moto-Edge-50-Fusion-8GB-+-256GB"
+  },
+  {
+    "productId": "prod18580269",
+    "name": "IPhone 17 256GB",
+    "brand": "APPLE",
+    "price": "S/ 3,999",
+    "rating": "4.7778",
+    "reviews": "9",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18580269/iPhone-17-256GB"
+  },
+  {
+    "productId": "142289076",
+    "name": "Smartphone Redmi 13 Ocean Blue 8Gb 256Gb",
+    "brand": "XIAOMI",
+    "price": "S/ 439",
+    "rating": "4.9167",
+    "reviews": "12",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/142289076/REDMI-13-OCEAN-BLUE-8GB-256GB"
+  },
+  {
+    "productId": "prod18300512",
+    "name": "Celular Moto G15 4+256GB",
+    "brand": "MOTOROLA",
+    "price": "S/ 399",
+    "rating": "4.8",
+    "reviews": "20",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18300512/Celular-Moto-G15-4+256GB"
+  },
+  {
+    "productId": "20178937",
+    "name": "Galaxy S24 Ultra 5g 256gb Titanium Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 5,699",
+    "rating": "4.8107",
+    "reviews": "507",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/20178937/Galaxy-S24-Ultra-5g-256gb-Titanium-Black"
+  },
+  {
+    "productId": "prod18290295",
+    "name": "Celular Redmi Note 14 Pro 8GB 256GB",
+    "brand": "XIAOMI",
+    "price": "S/ 979",
+    "rating": "4.7",
+    "reviews": "20",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18290295/Celular-Redmi-Note-14-Pro-8GB-256GB"
+  },
+  {
+    "productId": "136552649",
+    "name": "IPhone 17 Pro Max Intelligence 256GB (eSIM) - Silver + Combo Regalo",
+    "brand": "APPLE",
+    "price": "S/ 5,899",
+    "rating": "5",
+    "reviews": "3",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/136552649/Apple-iPhone-17-Pro-Max-Apple-Intelligence-256GB-(eSIM)-Silver-+-Combo-Regalo"
+  },
+  {
+    "productId": "142091145",
+    "name": "Smartphone Galaxy A56 5G 256Gb Light Pink",
+    "brand": "SAMSUNG",
+    "price": "S/ 1,399",
+    "rating": "4.7062",
+    "reviews": "422",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/142091145/GALAXY-A56-5G-256GB-LIGHT-PINK"
+  },
+  {
+    "productId": "142091084",
+    "name": "Smartphone Galaxy A56 5G 256Gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 1,899",
+    "rating": "4.7073",
+    "reviews": "451",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/142091084/GALAXY-A56-5G-256GB-BLACK"
+  },
+  {
+    "productId": "20885287",
+    "name": "Celular Galaxy A16 128gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 529",
+    "rating": "4.6302",
+    "reviews": "192",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/20885287/Celular-Galaxy-A16-128gb-Black"
+  },
+  {
+    "productId": "136553989",
+    "name": "IPhone 17 Pro Max Intelligence 256GB (eSIM) - Silver + Regalo",
+    "brand": "APPLE",
+    "price": "S/ 5,799",
+    "rating": "5",
+    "reviews": "3",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/136553989/Apple-iPhone-17-Pro-Max-Apple-Intelligence-256GB-(eSIM)-Silver-+-Regalo"
+  },
+  {
+    "productId": "140815593",
+    "name": "Smartphone Galaxy A16 128Gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 489",
+    "rating": "4.6302",
+    "reviews": "192",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/140815593/GALAXY-A16-128GB-BLACK"
+  },
+  {
+    "productId": "136342131",
+    "name": "IPhone 17 Pro Max 256GB (eSIM) - Cosmic Orange + Regalo",
+    "brand": "APPLE",
+    "price": "S/ 5,699",
+    "rating": "2.5",
+    "reviews": "2",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/136342131/apple-iphone-17-pro-max-256gb-esim-cosmic-orange-regalo"
+  },
+  {
+    "productId": "144615383",
+    "name": "IPhone 13 mini 128 GB Blanco Estrella - Reacondicionado A2481",
+    "brand": "APPLE",
+    "price": "S/ 889",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/144615383/apple-iphone-13-mini-128-gb-blanco-estrella-reacondicionado-a2481"
+  },
+  {
+    "productId": "144615387",
+    "name": "IPhone 13 mini 128 GB Rosa - Reacondicionado A2481",
+    "brand": "APPLE",
+    "price": "S/ 889",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/144615387/apple-iphone-13-mini-128-gb-rosa-reacondicionado-a2481"
+  },
+  {
+    "productId": "21241467",
+    "name": "Celular Galaxy A26 5g 256gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 849",
+    "rating": "4",
+    "reviews": "8",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/21241467/Celular-Galaxy-A26-5g-256gb-Black"
+  },
+  {
+    "productId": "140037588",
+    "name": "Smartphone Moto G15 4+256GB Gris",
+    "brand": "MOTOROLA",
+    "price": "S/ 419",
+    "rating": "4.9286",
+    "reviews": "14",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/140037588/MOTOROLA-G15-4-256-SS-GRIS"
+  },
+  {
+    "productId": "147724712",
+    "name": "Smartphone Moto G05 4+64Gb Verde Profundo",
+    "brand": "MOTOROLA",
+    "price": "S/ 309",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/147724712/MOTO-G05-4+64GB-VERDE-PROFUNDO"
+  },
+  {
+    "productId": "prod18580269",
+    "name": "IPhone 17 256GB",
+    "brand": "APPLE",
+    "price": "S/ 3,999",
+    "rating": "4.7778",
+    "reviews": "9",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18580269/iPhone-17-256GB"
+  },
+  {
+    "productId": "144615379",
+    "name": "IPhone 13 mini 128 GB Medianoche - Reacondicionado A2481",
+    "brand": "APPLE",
+    "price": "S/ 889",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/144615379/apple-iphone-13-mini-128-gb-medianoche-reacondicionado-a2481"
+  },
+  {
+    "productId": "prod18521700",
+    "name": "Celular 15T 12gb + 512gb",
+    "brand": "XIAOMI",
+    "price": "S/ 2,099",
+    "rating": "5",
+    "reviews": "4",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18521700/Celular-15T-12gb-+-512gb"
+  },
+  {
+    "productId": "146172448",
+    "name": "Smartphone G56 8+256Gb Azul Marino",
+    "brand": "MOTOROLA",
+    "price": "S/ 949",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/146172448/MOTOROLA-G56-8+256GB-AZUL-MARINO"
+  },
+  {
+    "productId": "117777745",
+    "name": "Iphone 13 Midnight 128Gb",
+    "brand": "APPLE",
+    "price": "S/ 2,199",
+    "rating": "0",
+    "reviews": "0",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/117777745/iphone-13-128gb-midnight-lat"
+  },
+  {
+    "productId": "132874274",
+    "name": "BLADE V60 Smart 4+256GB - NEGRO",
+    "brand": "ZTE",
+    "price": "S/ 275",
+    "rating": "4.5484",
+    "reviews": "31",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/132874274/ZTE-BLADE-V60-Smart-4+256GB-NEGRO"
+  },
+  {
+    "productId": "prod18290417",
+    "name": "Celular Galaxy S25 Ultra 512GB",
+    "brand": "SAMSUNG",
+    "price": "S/ 4,699",
+    "rating": "4.7415",
+    "reviews": "236",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18290417/Celular-Galaxy-S25-Ultra-512GB"
+  },
+  {
+    "productId": "149215009",
+    "name": "Iphone 13 128Gb Blanco Estelar",
+    "brand": "APPLE",
+    "price": "S/ 2,199",
+    "rating": "4.8098",
+    "reviews": "1230",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/149215009/IPHONE-13-128GB-BLANCO-ESTELAR"
+  },
+  {
+    "productId": "136552653",
+    "name": "IPhone 17 Pro Max Intelligence 256GB (eSIM) - Cosmic Orange + Combo Regalo",
+    "brand": "APPLE",
+    "price": "S/ 5,899",
+    "rating": "4.6667",
+    "reviews": "6",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/136552653/Apple-iPhone-17-Pro-Max-Apple-Intelligence-256GB-(eSIM)-Cosmic-Orange-+-Combo-Regalo"
+  },
+  {
+    "productId": "139967880",
+    "name": "X7c 8GB+256GB - Forest Green",
+    "brand": "HONOR",
+    "price": "S/ 749",
+    "rating": "5",
+    "reviews": "1",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/139967880/HONOR-X7c-8GB+256GB-Forest-Green"
+  },
+  {
+    "productId": "131792604",
+    "name": "Iphone 13 128gb Negro Reacondicionado A2482",
+    "brand": "APPLE",
+    "price": "S/ 2,499",
+    "rating": "4.1518",
+    "reviews": "112",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/131792604/Apple-Iphone-13-128gb-Negro-Reacondicionado-A2482"
+  },
+  {
+    "productId": "148189438",
+    "name": "Galaxy S23 Ultra 512GB Verde SM-S918U",
+    "brand": "SAMSUNG",
+    "price": "S/ 2,749",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/148189438/Samsung-Galaxy-S23-Ultra-512GB-Verde-SM-S918U"
+  },
+  {
+    "productId": "144614591",
+    "name": "IPhone 12 128 GB Blanco - Reacondicionado A2404",
+    "brand": "APPLE",
+    "price": "S/ 889",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/144614591/apple-iphone-12-128-gb-blanco-reacondicionado-a2404"
+  },
+  {
+    "productId": "148188543",
+    "name": "IPhone 14 Pro Max 128GB Morado Oscuro Reacondicionado A2651",
+    "brand": "APPLE",
+    "price": "S/ 2,349",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/148188543/iPhone-14-Pro-Max-128GB-Morado-Oscuro-Reacondicionado-A2651"
+  },
+  {
+    "productId": "140037595",
+    "name": "Smartphone Moto G15 4+256GB Verde",
+    "brand": "MOTOROLA",
+    "price": "S/ 419",
+    "rating": "4.75",
+    "reviews": "4",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/140037595/MOTOROLA-G15-4-256-SS-VERDE"
+  },
+  {
+    "productId": "143888322",
+    "name": "GALAXY S25 ULTRA 256GB 12GB - NEGRO",
+    "brand": "SAMSUNG",
+    "price": "S/ 3,689",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/143888322/SAMSUNG-GALAXY-S25-ULTRA-256GB-12GB-NEGRO"
+  },
+  {
+    "productId": "149467953",
+    "name": "NUBIA NEO 3 GT 5G (12+12GB)+512GB (versión FreeFire) - BLANCO + Gift Speaker",
+    "brand": "ZTE",
+    "price": "S/ 899",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/149467953/ZTE-NUBIA-NEO-3-GT-5G-(12+12GB)+512GB-(version-FreeFire)-BLANCO-+-Gift-Speaker"
+  },
+  {
+    "productId": "149700768",
+    "name": "IPhone 14 Pro 256GB Negro Reacondicionado A2650",
+    "brand": "APPLE",
+    "price": "S/ 2,999",
+    "rating": "1",
+    "reviews": "1",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/149700768/Apple-iPhone-14-Pro-256GB-Negro-Reacondicionado-A2650"
+  },
+  {
+    "productId": "148209238",
+    "name": "Smartphone Galaxy A17 256Gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 729",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/148209238/GALAXY-A17-256GB-BLACK"
+  },
+  {
+    "productId": "148191318",
+    "name": "IPhone 13 Pro 128GB Grafito Reacondicionado A2483",
+    "brand": "APPLE",
+    "price": "S/ 1,749",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/148191318/iPhone-13-Pro-128GB-Grafito-Reacondicionado-A2483"
+  },
+  {
+    "productId": "prod18581029",
+    "name": "Celular X5c Plus 6GB + 256GB",
+    "brand": "HONOR",
+    "price": "S/ 519",
+    "rating": "4.8",
+    "reviews": "5",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18581029/Celular-Honor-X5c-Plus-6GB-+-256GB"
+  },
+  {
+    "productId": "149194920",
+    "name": "IPhone 11 Pro 256 GB Dorado - Reacondicionado-A2217",
+    "brand": "APPLE",
+    "price": "S/ 889",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/149194920/iPhone-11-Pro-256-GB-Dorado-Reacondicionado-A2217"
+  },
+  {
+    "productId": "144614589",
+    "name": "IPhone 12 128 GB Negro - Reacondicionado A2404",
+    "brand": "APPLE",
+    "price": "S/ 889",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/144614589/apple-iphone-12-128-gb-negro-reacondicionado-a2404"
+  },
+  {
+    "productId": "147500260",
+    "name": "IPhone 17 256GB (eSIM) - Lavander",
+    "brand": "APPLE",
+    "price": "S/ 3,899",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/147500260/Apple-iPhone-17-256GB-(eSIM)-Lavander"
+  },
+  {
+    "productId": "prod18510273",
+    "name": "Celular Galaxy A07 4GB 64GB",
+    "brand": "SAMSUNG",
+    "price": "S/ 349",
+    "rating": "4.6",
+    "reviews": "5",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/prod18510273/Celular-Galaxy-A07-4GB-64GB"
+  },
+  {
+    "productId": "149752241",
+    "name": "Celular 400 5g 12+256GB Negro",
+    "brand": "HONOR",
+    "price": "S/ 1,389",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/149752241/Celular-400-5g-12+256GB-Negro"
+  },
+  {
+    "productId": "148189466",
+    "name": "Galaxy S23 Ultra 512GB Negro SM-S918U",
+    "brand": "SAMSUNG",
+    "price": "S/ 2,749",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/148189466/Samsung-Galaxy-S23-Ultra-512GB-Negro-SM-S918U"
+  },
+  {
+    "productId": "142091145",
+    "name": "Smartphone Galaxy A56 5G 256Gb Light Pink",
+    "brand": "SAMSUNG",
+    "price": "S/ 1,399",
+    "rating": "4.7062",
+    "reviews": "422",
+    "url": "https://www.falabella.com.pe/falabella-pe/product/142091145/GALAXY-A56-5G-256GB-LIGHT-PINK"
+  },
+  {
+    "productId": "146172448",
+    "name": "Smartphone G56 8+256Gb Azul Marino",
+    "brand": "MOTOROLA",
+    "price": "S/ 949",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/146172448/MOTOROLA-G56-8+256GB-AZUL-MARINO"
+  },
+  {
+    "productId": "146624282",
+    "name": "Smartphone Galaxy A07 4Gb 128Gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 359",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/146624282/GALAXY-A07-4GB-128GB-BLACK"
+  },
+  {
+    "productId": "148209238",
+    "name": "Smartphone Galaxy A17 256Gb Black",
+    "brand": "SAMSUNG",
+    "price": "S/ 729",
+    "rating": null,
+    "reviews": null,
+    "url": "https://www.falabella.com.pe/falabella-pe/product/148209238/GALAXY-A17-256GB-BLACK"
+  }
+]

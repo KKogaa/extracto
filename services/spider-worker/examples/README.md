@@ -52,4 +52,4 @@ The response will include:
 1. Start with one of the examples
 2. Modify the actions to match your target website
 3. Test with a local instance
-4. See [ACTIONS.md](../ACTIONS.md) for all available actions
+4. See [ACTIONS.md](../../../docs/spider-worker/ACTIONS.md) for all available actions

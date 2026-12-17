@@ -153,7 +153,7 @@ docker run -p 3000:3000 \
 
 ## Related Projects
 
-- [extracto-spider-worker](../extracto-spider-worker) - Worker service that processes scraping jobs
+- [extracto-spider-worker](../spider-worker) - Worker service that processes scraping jobs
 
 ## License
 

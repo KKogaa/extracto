@@ -22,7 +22,7 @@ async function main() {
 
     // Example 1: Extract from Falabella Next.js data
     console.log('--- Example 1: Falabella Next.js Data ---');
-    const nextData = JSON.parse(readFileSync(join(__dirname, '../next_data.json'), 'utf-8'));
+    const nextData = JSON.parse(readFileSync(join(__dirname, '../../../fixtures/next_data.json'), 'utf-8'));
     
     const result1 = extractor.extractProducts(
       nextData,
@@ -49,7 +49,7 @@ async function main() {
 
     // Example 2: Extract from simple product array
     console.log('\n--- Example 2: Simple Product Array ---');
-    const productsArray = JSON.parse(readFileSync(join(__dirname, '../products.json'), 'utf-8'));
+    const productsArray = JSON.parse(readFileSync(join(__dirname, '../../../fixtures/products.json'), 'utf-8'));
     
     const result2 = extractor.extractProducts(
       productsArray,

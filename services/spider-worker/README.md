@@ -36,7 +36,7 @@ Redis Queue (fetch-queue)  ──►  Spider Worker  ──►  result (HTML + e
 | Extraction | `getContent`, `getText`, `getAttribute`, `evaluate`, `screenshot` |
 | Other | `hover`, `press`, `scroll`, `setCookies` |
 
-Full reference with parameters and examples: see [`ACTIONS.md`](./ACTIONS.md).
+Full reference with parameters and examples: see [`ACTIONS.md`](../../docs/spider-worker/ACTIONS.md).
 
 ## Installation
 
@@ -94,7 +94,7 @@ single Chromium browser instance. Each job is processed by `FetchService`:
   HTML/screenshot.
 
 The returned `FetchResult` is picked up by the
-[storage service](../extracto-storage-service), which persists it and extracts
+[storage service](../storage-service), which persists it and extracts
 products / real-estate listings from `extractedData`.
 
 ### Result shape
@@ -138,15 +138,14 @@ extracto-spider-worker/
 │   │   └── index.ts                  # FetchJobData / FetchResult
 │   └── worker.ts                     # BullMQ worker entry point
 ├── examples/                         # sample action workflows
-├── ACTIONS.md                        # full action reference
 ├── Dockerfile / Dockerfile.worker
 └── k8s/                              # deployment manifests
 ```
 
 ## Related Projects
 
-- [extracto-fetch-api](../extracto-fetch-api) — produces the jobs this worker consumes
-- [extracto-storage-service](../extracto-storage-service) — consumes this worker's results
+- [extracto-fetch-api](../fetch-api) — produces the jobs this worker consumes
+- [extracto-storage-service](../storage-service) — consumes this worker's results
 
 ## License
 

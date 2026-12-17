@@ -1,0 +1,22 @@
+{
+  "url": "https://www.falabella.com.pe/falabella-pe/category/cat760706/Celulares-y-Telefonos",
+  "actions": [
+    {
+      "type": "navigate",
+      "url": "https://www.falabella.com.pe/falabella-pe/category/cat760706/Celulares-y-Telefonos",
+      "waitUntil": "networkidle",
+      "timeout": 30000
+    },
+    {
+      "type": "waitForTimeout",
+      "timeout": 3000
+    },
+    {
+      "type": "getContent",
+      "saveTo": "pageHtml"
+    }
+  ],
+  "options": {
+    "timeout": 30000
+  }
+}

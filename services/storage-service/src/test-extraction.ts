@@ -13,7 +13,7 @@ async function test() {
   try {
     // Test with products.json
     console.log('--- Testing with products.json ---');
-    const productsData = JSON.parse(readFileSync(join(__dirname, '../products.json'), 'utf-8'));
+    const productsData = JSON.parse(readFileSync(join(__dirname, '../../../fixtures/products.json'), 'utf-8'));
     
     const result = extractor.extractProducts(
       productsData,
@@ -40,7 +40,7 @@ async function test() {
 
     // Test with next_data.json
     console.log('\n--- Testing with next_data.json ---');
-    const nextData = JSON.parse(readFileSync(join(__dirname, '../next_data.json'), 'utf-8'));
+    const nextData = JSON.parse(readFileSync(join(__dirname, '../../../fixtures/next_data.json'), 'utf-8'));
     
     const result2 = extractor.extractProducts(
       nextData,

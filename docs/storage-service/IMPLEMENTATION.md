@@ -103,7 +103,7 @@ kubectl port-forward -n extracto svc/mongodb 27017:27017
 
 3. **Start Storage Service**:
 ```bash
-cd extracto-storage-service
+cd services/storage-service
 npm run dev
 ```
 
@@ -111,7 +111,7 @@ npm run dev
 ```bash
 curl -X POST http://localhost:3000/fetch \
   -H "Content-Type: application/json" \
-  -d @../scrape_request.json
+  -d @../../fixtures/scrape_request.json
 ```
 
 5. **Watch logs**:

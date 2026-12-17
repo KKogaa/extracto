@@ -193,7 +193,7 @@ db.real_estate_listings.find({ "source.domain": "urbania", active: true })
 2. Implement `canHandle(data, url)` to match the site's URL/structure.
 3. Register it with the corresponding extractor service.
 
-See [`PRODUCT_EXTRACTION.md`](./PRODUCT_EXTRACTION.md) for a full walkthrough.
+See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) for a full walkthrough.
 
 ## Monitoring
 
@@ -224,16 +224,16 @@ extracto-storage-service/
 │   ├── types/
 │   ├── index.ts                               # entry point
 │   └── example.ts / test-extraction.ts        # manual extraction helpers
-├── PRODUCT_EXTRACTION.md
-├── IMPLEMENTATION.md / INTEGRATION.md
 └── k8s/
 ```
 
+More docs: [`docs/storage-service/`](../../docs/storage-service/) (product extraction, implementation, integration, refactoring notes).
+
 ## Related Projects
 
-- [extracto-spider-worker](../extracto-spider-worker) — produces the results this service consumes
-- [extracto-fetch-api](../extracto-fetch-api) — produces the jobs
-- [extracto-scheduler](../extracto-scheduler) — schedules recurring scrapes
+- [extracto-spider-worker](../spider-worker) — produces the results this service consumes
+- [extracto-fetch-api](../fetch-api) — produces the jobs
+- [extracto-scheduler](../scheduler) — schedules recurring scrapes
 
 ## License
 
