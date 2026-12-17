@@ -154,7 +154,7 @@ docker build -t extracto-storage-service:latest .
 docker save extracto-storage-service:latest | sudo k3s ctr images import -
 
 # Deploy
-kubectl apply -f ../extracto-devops/k8s/storage-deployment.yaml
+kubectl apply -f k8s/deployment.yaml
 
 # Check status
 kubectl get pods -n extracto -l app=extracto-storage

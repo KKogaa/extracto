@@ -1,27 +1,51 @@
 # Extracto Storage Service
 
-Storage service that listens to the scraping queue and persists results to MongoDB.
+Queue consumer that listens for completed scraping jobs and persists their results
+to MongoDB. It does three things:
 
-## Features
+1. **Saves the raw scrape job** (HTML, metadata, status) → `scrape_jobs` collection.
+2. **Extracts & stores products** (with price history) → `products` collection.
+3. **Extracts & stores real-estate listings** (with auto-delist) → `real_estate_listings` collection.
 
-- Listens to BullMQ queue for completed scraping jobs
-- Automatically saves results to MongoDB
-- Creates optimized indexes for fast queries
-- Handles duplicate jobs with upsert
-- Provides statistics about stored jobs
-- Graceful shutdown handling
-
-## Architecture
+Extraction is driven by a **strategy pattern** that auto-detects the source site's
+format (Falabella, generic e-commerce, Urbania, …) and normalizes records into a
+common schema.
 
 ```
 Redis Queue (BullMQ)
-      ↓
-   [Job Completed Event]
-      ↓
+      │  job completed / failed event
+      ▼
 Storage Service (this)
-      ↓
-   MongoDB
+      ├─► scrape_jobs           (raw HTML + metadata)
+      ├─► products              (strategy-based extraction + price history)
+      └─► real_estate_listings  (strategy-based extraction + stale delist)
 ```
+
+## Features
+
+- Listens to BullMQ `completed` / `failed` events for the `fetch-queue`
+- Saves raw results with upsert (deduplication by `jobId`)
+- **Product extraction engine** — stateless, auto-detects site format:
+  - `FalabellaStrategy` — Next.js `__NEXT_DATA__` structure
+  - `GenericStrategy` — common e-commerce JSON (fallback)
+- **Real-estate extraction engine**:
+  - `UrbaniaStrategy` — `urbania.pe` listings
+  - auto-detection by domain (`adondevivir.com`, `properati.com.pe`, `nexoinmobiliario.pe`)
+- **Price history** — products record every price change (rolling window)
+- **Stale-listing sweep** — listings not seen within a configurable window are marked inactive
+- Creates optimized MongoDB indexes automatically
+- Cleans jobs out of Redis after processing
+- Graceful shutdown
+
+## Routing: products vs real estate
+
+The queue listener inspects the scraped `url`:
+
+- If the domain matches a known real-estate site → real-estate extractor
+- Otherwise → product extractor
+
+Real-estate domains: `urbania.pe`, `adondevivir.com`, `properati.com.pe`,
+`nexoinmobiliario.pe`.
 
 ## Installation
 
@@ -31,7 +55,7 @@ npm install
 
 ## Configuration
 
-Copy `.env.example` to `.env` and configure:
+Copy `.env.example` to `.env`:
 
 ```env
 REDIS_HOST=localhost
@@ -39,35 +63,32 @@ REDIS_PORT=6379
 MONGODB_URI=mongodb://admin:password@localhost:27017
 MONGODB_DATABASE=extracto
 NODE_ENV=development
+
+# Real-estate stale-listing handling
+STALE_LISTING_HOURS=26                  # mark inactive if unseen this long
+STALE_SWEEP_INTERVAL_MINUTES=60         # how often to run the sweep
 ```
+
+See `.env.example` for the local / k3s NodePort / k3s-internal connection options.
 
 ## Development
 
 ```bash
-# Install dependencies
-npm install
-
-# Start in development mode with hot reload
-npm run dev
+npm run dev      # tsx watch (hot reload)
 ```
 
 ## Production
 
 ```bash
-# Build
 npm run build
-
-# Start
 npm start
 ```
 
 ## Docker
 
 ```bash
-# Build image
 docker build -t extracto-storage-service .
 
-# Run container
 docker run -d \
   -e REDIS_HOST=redis \
   -e MONGODB_URI=mongodb://admin:password@mongodb:27017 \
@@ -75,102 +96,145 @@ docker run -d \
   extracto-storage-service
 ```
 
-## MongoDB Schema
+## MongoDB Collections
 
-### Collection: `scrape_jobs`
-
+### `scrape_jobs` — raw results
 ```typescript
 {
-  _id: ObjectId,
-  jobId: string,              // Unique job identifier
-  url: string,                // Scraped URL
-  html: string,               // Full HTML content
-  screenshot?: string,        // Base64 screenshot (if captured)
-  statusCode?: number,        // HTTP status code
-  headers?: object,           // Response headers
-  fetchedAt: Date,            // When scraping completed
-  storedAt: Date,             // When saved to MongoDB
-  actionResults?: array,      // Results from each action
-  extractedData?: object      // Extracted structured data
+  jobId: string,            // unique job identifier
+  url: string,
+  html: string,             // full HTML content
+  screenshot?: string,      // base64 screenshot (if captured)
+  statusCode?: number,
+  headers?: object,
+  fetchedAt: Date,          // when scraping completed
+  storedAt: Date,           // when saved to MongoDB
+  status: 'completed' | 'failed',
+  error?: string,           // present on failed jobs
+  actionResults?: array,
+  extractedData?: object    // original captured data
+}
+```
+Indexes: `jobId` (unique), `url`, `fetchedAt` (desc), `storedAt` (desc).
+
+### `products` — normalized products with price history
+```typescript
+{
+  productId: string,            // site's own product ID
+  uniqueKey: string,            // "domain:productId" (unique)
+  name: string,
+  brand?: string,
+  price: { amount: number, currency: string },
+  rating?: object,
+  media?: object,
+  availability?: object,
+  source: { domain: string, url: string, scrapedAt: Date, jobId?: string },
+  firstSeenAt: Date,
+  lastSeenAt: Date,
+  lastUpdatedAt: Date,
+  priceHistory: Array<{ price: { amount, currency }, recordedAt: Date }>,
+  version: number               // increments on update
+}
+```
+Indexes: `uniqueKey` (unique), `productId`, `source.domain`, `brand`, `price.amount`,
+`rating.value`, plus text search on `name`/`brand`.
+
+### `real_estate_listings` — normalized property listings
+```typescript
+{
+  listingId: string,           // site's own listing ID
+  uniqueKey: string,           // "domain:listingId" (unique)
+  title: string,
+  price?: object,
+  location?: object,
+  features?: object,           // bedrooms, bathrooms, area, etc.
+  url: string,
+  source: { domain: string, url: string, scrapedAt: Date, jobId?: string },
+  active: boolean,             // false when delisted / unseen
+  firstSeenAt: Date,
+  lastSeenAt: Date,
+  version: number
 }
 ```
 
-### Indexes
-
-- `jobId`: Unique index for fast lookups
-- `url`: Index for URL-based queries
-- `fetchedAt`: Descending index for recent jobs
-- `storedAt`: Descending index for recent storage
-
 ## How It Works
 
-1. **Queue Listener**: Connects to Redis and listens for job completion events
-2. **Event Handler**: When a job completes, retrieves the result
-3. **Storage**: Saves the result to MongoDB with upsert (prevents duplicates)
-4. **Stats**: Periodically logs queue and MongoDB statistics
+1. **Queue listener** subscribes to `completed` and `failed` events.
+2. On `completed`: saves the raw result, then routes to product or real-estate
+   extraction based on the URL domain.
+3. The extractor auto-detects the format via `canHandle()` on each registered
+   strategy and normalizes records into the common schema.
+4. Records are **upserted** (insert-or-update) keyed by `domain:id` — existing
+   records get updated and, for products, a new price-history entry is appended
+   when the price changes.
+5. On `failed`: saves a minimal record with the error reason.
+6. Processed jobs are removed from Redis.
+7. A periodic task marks real-estate listings as inactive if not seen within
+   `STALE_LISTING_HOURS`.
 
-## API
+## Querying Stored Data
 
-The service doesn't expose HTTP endpoints. It's a background worker that:
-- Listens to queue events
-- Saves to MongoDB
-- Logs statistics
+This service exposes no HTTP endpoints — it is a background worker. Query MongoDB
+directly or build a separate query API:
 
-To query stored data, connect directly to MongoDB or create a separate query API.
+```javascript
+// Recent product price changes
+db.products.find({ "source.domain": "falabella" })
+            .sort({ lastUpdatedAt: -1 }).limit(20)
+
+// Active real-estate listings for a domain
+db.real_estate_listings.find({ "source.domain": "urbania", active: true })
+```
+
+## Adding a New Site Strategy
+
+1. Implement `ExtractionStrategy` (products) or the real-estate equivalent under
+   `src/services/extraction-strategies/` or `src/services/real-estate-strategies/`.
+2. Implement `canHandle(data, url)` to match the site's URL/structure.
+3. Register it with the corresponding extractor service.
+
+See [`PRODUCT_EXTRACTION.md`](./PRODUCT_EXTRACTION.md) for a full walkthrough.
 
 ## Monitoring
 
-The service logs:
-- Job completion and storage status
-- Queue statistics (every 30s)
-- MongoDB statistics (every 30s)
-- Connection status
-- Errors
-
-Example output:
+Logs stats every 30s, e.g.:
 ```
-Starting Extracto Storage Service...
-Environment: development
-MongoDB: extracto
-Redis: localhost:6379
-Connected to MongoDB: extracto
-MongoDB indexes created
-Queue listener started for: fetch-queue
-Extracto Storage Service is running
-Job 5 completed, saving to MongoDB...
-Saved result for job 5 to MongoDB
-Successfully stored job 5
 Queue Stats: { waiting: 0, active: 0, completed: 5, failed: 0 }
-MongoDB Stats: { totalJobs: 5, successfulJobs: 5, failedJobs: 0 }
+MongoDB Stats (Scrape Jobs): { totalJobs: 5, successfulJobs: 5, failedJobs: 0 }
+MongoDB Stats (Products): { totalProducts: 48, byDomain: { falabella: 48 } }
+MongoDB Stats (Real Estate): { ... }
 ```
 
-## Integration
+## Project Structure
 
-### With extracto-spider-worker
+```
+extracto-storage-service/
+├── src/
+│   ├── config/
+│   │   └── index.ts
+│   ├── services/
+│   │   ├── queue-listener.service.ts          # event routing + cleanup
+│   │   ├── storage.service.ts                 # scrape_jobs persistence
+│   │   ├── product-extractor.service.ts       # strategy orchestrator (products)
+│   │   ├── product-storage.service.ts         # products upsert + price history
+│   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings)
+│   │   ├── real-estate-storage.service.ts     # listings upsert + stale sweep
+│   │   ├── extraction-strategies/             # falabella / generic / base
+│   │   └── real-estate-strategies/            # urbania
+│   ├── types/
+│   ├── index.ts                               # entry point
+│   └── example.ts / test-extraction.ts        # manual extraction helpers
+├── PRODUCT_EXTRACTION.md
+├── IMPLEMENTATION.md / INTEGRATION.md
+└── k8s/
+```
 
-The spider-worker completes jobs and returns results to the queue. This service automatically picks them up and saves them.
+## Related Projects
 
-No configuration needed on the worker side - just ensure both services use the same:
-- Redis host/port
-- Queue name (`fetch-queue`)
+- [extracto-spider-worker](../extracto-spider-worker) — produces the results this service consumes
+- [extracto-fetch-api](../extracto-fetch-api) — produces the jobs
+- [extracto-scheduler](../extracto-scheduler) — schedules recurring scrapes
 
-### With extracto-fetch-api
+## License
 
-The API creates jobs in the queue. This service saves the results when workers complete them.
-
-## Error Handling
-
-- **MongoDB Connection Failure**: Service exits with error
-- **Queue Connection Failure**: Service exits with error
-- **Save Failure**: Logged but service continues
-- **Duplicate Jobs**: Handled via upsert
-
-## Future Enhancements
-
-- [ ] Add data extraction/transformation before saving
-- [ ] Support multiple MongoDB collections (by domain/type)
-- [ ] Add webhook notifications on save
-- [ ] Implement retry logic for failed saves
-- [ ] Add metrics/monitoring (Prometheus)
-- [ ] Support saving to S3/cloud storage
-- [ ] Add data validation schemas
+MIT
