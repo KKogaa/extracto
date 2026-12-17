@@ -1,0 +1,43 @@
+# Fleet config for extracto
+
+Read this before working. It replaces the conversation history you don't have.
+
+## Layout
+
+Monorepo `KKogaa/extracto`, base branch `master`. Each service is a standalone npm project under `services/` (own `package.json`, lockfile, `Dockerfile`, `k8s/`); there are no npm workspaces.
+
+| Service | Entry | What it does |
+|---|---|---|
+| `services/scheduler` | `src/index.ts` | node-cron plans in `src/schedules/*.json` → POST to fetch-api, with pagination |
+| `services/fetch-api` | `src/index.ts` | Fastify; validates actions; `fetchQueue.add` (BullMQ, queue `fetch-queue`) |
+| `services/spider-worker` | `src/worker.ts` | BullMQ Worker; Playwright runs the action list; returns `FetchResult` |
+| `services/storage-service` | `src/index.ts` | Listens for completed jobs; saves `scrape_jobs`; product / real-estate extraction strategies; MongoDB upserts |
+
+Other folders: `docs/` (execution flow, extraction notes, `docs/<service>/` extra docs), `fixtures/` (captured pages and payloads), `.github/workflows/ci.yml`.
+
+Job flow: scheduler → fetch-api → Redis → spider-worker → storage-service → MongoDB.
+
+`Action`, `FetchJobData` and `FetchResult` types are **duplicated** in each service's `src/types/`. A change to one of them must be made in every service that has a copy.
+
+## Conventions
+
+- TypeScript, Node 20 in CI/Docker; `npm run build` = `tsc`. No test framework is set up yet. scheduler and storage-service declare a `lint` script, but eslint is not installed and has no config, so it does not run.
+- Logging is `console.*`; match the surrounding style unless the task is to change it.
+- Strategies: `services/storage-service/src/services/extraction-strategies/` (products) and `real-estate-strategies/` (listings).
+
+## Verification
+
+- `npm ci && npm run build` in each changed service (run from `services/<name>`).
+- No-DB extraction check: `npx tsx src/test-extraction.ts` in `services/storage-service`. It reads `fixtures/products.json` and `fixtures/next_data.json`; the other fixtures (`falabella_page.html`, `falabella_result.json`, `job_7_result.json`, `scrape_request.json`) are in `fixtures/` too.
+- Don't start Redis, MongoDB, or the worker against real sites.
+
+## Review checklist
+
+- The spider-worker runs jobs concurrently (`QUEUE_CONCURRENCY`, default 5): watch for shared instance state across jobs.
+- Payload shapes between hops (`FetchJobData` into the queue, `FetchResult` back out) must match in every service that has a copy.
+- New env vars must be added to that service's `k8s/deployment.yaml`.
+- MongoDB index or schema changes apply to collections that already hold data.
+
+## Deployment
+
+Nothing is deployed. `.github/workflows/ci.yml` only builds the services whose folder changed (path filters). The `k8s/` manifests are kept for reference; a cloud CI/CD will be chosen later. Still never push to `master` directly: work on a branch and open a PR.
