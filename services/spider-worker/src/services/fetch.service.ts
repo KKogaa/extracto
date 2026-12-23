@@ -1,4 +1,5 @@
 import { chromium, Browser, BrowserContext, Page } from 'playwright';
+import { CONFIG } from '../config';
 import type { FetchJobData, FetchResult } from '../types';
 import { ActionExecutor } from './action-executor.service';
 
@@ -25,7 +26,7 @@ export class FetchService {
     const session = await this.browser.newBrowserCDPSession();
     const { userAgent } = await session.send('Browser.getVersion');
     await session.detach();
-    this.userAgent = `${userAgent} extracto/${version} (+https://github.com/KKogaa/extracto)`;
+    this.userAgent = `${userAgent} extracto/${version} (+${CONFIG.browser.contactUrl})`;
     console.log('Playwright browser initialized');
   }
 
@@ -37,8 +38,8 @@ export class FetchService {
     return this.browser!.newContext({
       extraHTTPHeaders,
       userAgent: this.userAgent,
-      viewport: { width: 1920, height: 1080 },
-      locale: 'es-PE',
+      viewport: CONFIG.browser.viewport,
+      locale: CONFIG.browser.locale,
     });
   }
 
