@@ -114,7 +114,8 @@ npm run dev
 
 ### Docker
 Each service has its own `Dockerfile` (the spider-worker also has `Dockerfile.worker`).
-Build and run individually — see the service READMEs.
+None of them builds yet: they install production dependencies only, so `tsc` is missing
+at `npm run build`.
 
 ### Kubernetes
 Each service includes a `k8s/` directory with its deployment manifests.

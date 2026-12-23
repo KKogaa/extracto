@@ -210,6 +210,9 @@ extracto-scheduler/
 
 ## 🐳 Docker Deployment
 
+> The image does not build yet: the Dockerfile installs production dependencies only, so
+> `tsc` is missing at `npm run build`.
+
 Build from the service folder with its [`Dockerfile`](./Dockerfile):
 
 ```bash

@@ -87,6 +87,9 @@ npm start
 
 ## Docker
 
+> The image does not build yet: the Dockerfile installs production dependencies only, so
+> `tsc` is missing at `npm run build`.
+
 ```bash
 docker build -t extracto-storage-service .
 
