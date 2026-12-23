@@ -33,6 +33,12 @@ spec:
           value: "6379"
         - name: NODE_ENV
           value: "production"
+        - name: PERMISSION_RECORDS_PATH
+          value: "/etc/extracto/permissions.json"
+        volumeMounts:
+        - name: permissions
+          mountPath: /etc/extracto
+          readOnly: true
         resources:
           requests:
             memory: "128Mi"
@@ -52,3 +58,8 @@ spec:
             port: 3000
           initialDelaySeconds: 5
           periodSeconds: 5
+      volumes:
+      - name: permissions
+        configMap:
+          name: extracto-permissions
+          optional: true

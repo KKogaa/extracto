@@ -1,0 +1,20 @@
+[
+  {
+    "source": "listings.example.com",
+    "collect": [
+      "/rentals",
+      "/sales"
+    ],
+    "startDate": "2027-01-01",
+    "endDate": "2027-12-31"
+  },
+  {
+    "source": "shop.example.org",
+    "collect": [
+      "/"
+    ],
+    "startDate": "2027-01-01",
+    "endDate": "2027-06-30",
+    "withdrawnDate": "2027-03-15"
+  }
+]

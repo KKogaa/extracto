@@ -60,6 +60,10 @@ npm start
 
 ### Submit Scraping Job
 
+The URL and every `navigate` URL need a
+[permission record](../../README.md#permission-records); otherwise the answer is `403`
+with the reason.
+
 ```bash
 POST /fetch
 Content-Type: application/json

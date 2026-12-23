@@ -28,8 +28,14 @@ spec:
           value: "6379"
         - name: NODE_ENV
           value: "production"
+        - name: PERMISSION_RECORDS_PATH
+          value: "/etc/extracto/permissions.json"
         - name: QUEUE_CONCURRENCY
           value: "2"
+        volumeMounts:
+        - name: permissions
+          mountPath: /etc/extracto
+          readOnly: true
         resources:
           requests:
             memory: "256Mi"
@@ -37,3 +43,8 @@ spec:
           limits:
             memory: "1Gi"
             cpu: "1000m"
+      volumes:
+      - name: permissions
+        configMap:
+          name: extracto-permissions
+          optional: true

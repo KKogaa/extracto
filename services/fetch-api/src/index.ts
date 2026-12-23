@@ -3,6 +3,7 @@ import { Queue } from 'bullmq';
 import { CONFIG } from './config';
 import type { JobRequest, FetchJobData } from './types';
 import { ActionValidator } from './services/action-validator.service';
+import { permissionRefusal, requestedUrls } from './permissions/permission-records';
 
 const fastify = Fastify({
   logger: {
@@ -43,6 +44,11 @@ fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
         details: validation.errors,
       });
     }
+  }
+
+  const refusal = permissionRefusal(CONFIG.permissionRecordsPath, requestedUrls(url, actions));
+  if (refusal) {
+    return reply.code(403).send({ error: refusal });
   }
 
   const job = await fetchQueue.add('fetch-page', {
