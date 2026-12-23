@@ -1,0 +1,14 @@
+{
+  "name": "extracto-contracts",
+  "version": "1.0.0",
+  "description": "Checks that the services agree on the shape of jobs and results",
+  "private": true,
+  "scripts": {
+    "test": "tsx --test *.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}
