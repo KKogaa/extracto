@@ -54,7 +54,7 @@ monorepo under `services/`.
 
 ### Job outcomes
 
-Each `scrape_jobs` record has a `state`, and a `failureReason` unless it completed:
+Each `scrape_jobs` record has a `state`, and a `failureReason` when it is `failed` or `needs_review`:
 
 - `completed`: the page was collected and any listings found were saved.
 - `failed`: an action failed (every action is required, and the first failure ends the
@@ -62,6 +62,7 @@ Each `scrape_jobs` record has a `state`, and a `failureReason` unless it complet
   extracted), or the listings could not be saved.
 - `needs_review`: a page that should have listings yielded none. That is any supported
   property or Falabella URL, or a job that saved data.
+- `unknown`: extraction did not finish, for example because the service stopped.
 
 Step-by-step walkthrough: [`docs/EXECUTION_FLOW.md`](./docs/EXECUTION_FLOW.md).
 

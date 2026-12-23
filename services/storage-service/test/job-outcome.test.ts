@@ -9,6 +9,7 @@ const search = 'https://urbania.pe/buscar/alquiler-de-departamentos-en-valle-inv
 const cards = readFileSync(join(__dirname, 'fixtures', 'property-search-cards.html'), 'utf-8');
 
 const saved: unknown[][] = [];
+const interim: string[] = [];
 let upserts = 0;
 let upsertErrors = 0;
 const upsert = async () => {
@@ -18,6 +19,10 @@ const upsert = async () => {
 const outcomes = new JobOutcomeService(
   {
     saveResult: async (result, state, reason) => {
+      if (state === 'unknown') {
+        interim.push(result.jobId);
+        return;
+      }
       saved.push([result.statusCode, state, reason]);
     },
   },
@@ -32,6 +37,7 @@ beforeEach(() => {
   mock.method(console, 'log', () => {});
   mock.method(console, 'error', () => {});
   saved.length = 0;
+  interim.length = 0;
   upserts = 0;
   upsertErrors = 0;
 });
@@ -68,4 +74,17 @@ test('fails the job when its listings cannot be saved', async () => {
   await fetched(search, cards);
 
   assert.deepEqual(saved, [[undefined, 'failed', 'Step storage failed: 2 listings were not saved']]);
+});
+
+test('leaves a record when extraction never finishes', async () => {
+  const hanging = new JobOutcomeService(
+    { saveResult: async (result, state) => void interim.push(`${result.jobId} ${state}`) },
+    { upsertProducts: upsert },
+    { upsertListings: () => new Promise(() => {}) },
+  );
+
+  void hanging.recordFetched({ jobId: 'job', url: search, html: cards, fetchedAt: new Date() });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(interim, ['job unknown']);
 });

@@ -68,7 +68,7 @@ export class QueueListenerService {
         const job = await this.queue.getJob(jobId);
         if (job && job.data) {
           const progress = job.progress as { statusCode?: number };
-          await this.outcomes.recordFailure(jobId, job.data.url, failedReason, progress.statusCode);
+          await this.outcomes.recordFailure(job.data.jobId, job.data.url, failedReason, progress.statusCode);
           console.log(`Saved failed job ${jobId} to MongoDB`);
 
           // Clean up the job from Redis after recording the failure

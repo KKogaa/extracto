@@ -33,6 +33,8 @@ export class JobOutcomeService {
   ) {}
 
   async recordFetched(result: FetchResult): Promise<void> {
+    // Saved before extraction so that an interrupted run still leaves a record.
+    await this.storageService.saveResult(result, 'unknown');
     const outcome = await this.storeListings(result).catch((error): Outcome => {
       console.error(`❌ Failed to extract/save listings for job ${result.jobId}:`, error);
       const message = error instanceof Error ? error.message : String(error);
