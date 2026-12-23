@@ -4,6 +4,7 @@
   "description": "Cron-based scheduler for automated web scraping",
   "main": "dist/index.js",
   "scripts": {
+    "test": "tsx --test test/*.test.ts",
     "build": "rm -rf dist && tsc && cp -r src/schedules dist/schedules",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",

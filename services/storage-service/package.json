@@ -4,6 +4,7 @@
   "description": "Storage service that persists scraping results to MongoDB",
   "main": "dist/index.js",
   "scripts": {
+    "test": "tsx --test test/*.test.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
