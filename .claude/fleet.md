@@ -21,13 +21,15 @@ Job flow: scheduler → fetch-api → Redis → spider-worker → storage-servic
 
 ## Conventions
 
-- TypeScript, Node 20 in CI/Docker; `npm run build` = `tsc`. No test framework is set up yet. scheduler and storage-service declare a `lint` script, but eslint is not installed and has no config, so it does not run.
+- TypeScript, Node 20 in CI/Docker; `npm run build` = `tsc`. Tests use `node:test` through `tsx` (`npm test`, files in `test/`). scheduler and storage-service declare a `lint` script, but eslint is not installed and has no config, so it does not run.
 - Logging is `console.*`; match the surrounding style unless the task is to change it.
 - Strategies: `services/storage-service/src/services/extraction-strategies/` (products) and `real-estate-strategies/` (listings).
 
 ## Verification
 
-- `npm ci && npm run build` in each changed service (run from `services/<name>`).
+- `npm ci && npm run build && npm test` in each changed service (run from `services/<name>`).
+- After touching any `src/types/`: `npm ci && npm test` in `contracts/` (compares the copied job and result types).
+- Tests run without Redis, MongoDB or internet. Property fixtures (`services/storage-service/test/fixtures/`) are invented; never copy captured pages into them.
 - No-DB extraction check: `npx tsx src/test-extraction.ts` in `services/storage-service`. It reads `fixtures/products.json` and `fixtures/next_data.json`; the other fixtures (`falabella_page.html`, `falabella_result.json`, `job_7_result.json`, `scrape_request.json`) are in `fixtures/` too.
 - Don't start Redis, MongoDB, or the worker against real sites.
 
@@ -40,4 +42,4 @@ Job flow: scheduler → fetch-api → Redis → spider-worker → storage-servic
 
 ## Deployment
 
-Nothing is deployed. `.github/workflows/ci.yml` only builds the services whose folder changed (path filters). The `k8s/` manifests are kept for reference; a cloud CI/CD will be chosen later. Still never push to `master` directly: work on a branch and open a PR.
+Nothing is deployed. `.github/workflows/ci.yml` builds and tests the services whose folder changed (path filters), always runs `contracts/`, and sums both up in the `ci` job. The `k8s/` manifests are kept for reference; a cloud CI/CD will be chosen later. Still never push to `master` directly: work on a branch and open a PR.

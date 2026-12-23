@@ -4,6 +4,7 @@
   "description": "Fetch API for Extracto - Accepts scraping requests and manages job queue",
   "main": "dist/index.js",
   "scripts": {
+    "test": "tsx --test test/*.test.ts",
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js"
