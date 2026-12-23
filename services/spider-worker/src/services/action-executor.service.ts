@@ -1,9 +1,9 @@
 import { Page, BrowserContext } from 'playwright';
 import type { Action, ActionResult } from '../types/actions';
+import { CollectionError, watchSiteStatus } from './collection-error';
 
 export class ActionExecutor {
-  private extractedData: Record<string, any> = {};
-
+  /** Every action is a required step: the first one that fails ends the collection. */
   async executeActions(
     page: Page,
     context: BrowserContext,
@@ -13,22 +13,26 @@ export class ActionExecutor {
     extractedData: Record<string, any>;
   }> {
     const results: ActionResult[] = [];
-    this.extractedData = {};
+    const extractedData: Record<string, any> = {};
+    const assertAccepted = watchSiteStatus(page);
 
-    for (const action of actions) {
+    for (const [index, action] of actions.entries()) {
       const result = await this.executeAction(page, context, action);
-      results.push(result);
+      assertAccepted();
 
       if (!result.success) {
-        console.error(`Action failed: ${action.type}`, result.error);
-        // Continue execution even if an action fails
+        throw new CollectionError(
+          `Step ${index + 1} of ${actions.length} (${action.type}) failed: ${result.error}`
+        );
+      }
+
+      results.push(result);
+      if ('saveTo' in action && action.saveTo) {
+        extractedData[action.saveTo] = result.data;
       }
     }
 
-    return {
-      results,
-      extractedData: this.extractedData,
-    };
+    return { results, extractedData };
   }
 
   private async executeAction(
@@ -101,31 +105,19 @@ export class ActionExecutor {
             quality: action.quality,
           });
           data = screenshotBuffer.toString('base64');
-          if (action.saveTo) {
-            this.extractedData[action.saveTo] = data;
-          }
           break;
 
         case 'getContent':
           data = await page.content();
-          if (action.saveTo) {
-            this.extractedData[action.saveTo] = data;
-          }
           break;
 
         case 'getAttribute':
           data = await page.getAttribute(action.selector, action.attribute);
-          if (action.saveTo) {
-            this.extractedData[action.saveTo] = data;
-          }
           break;
 
         case 'getText':
           const element = await page.locator(action.selector);
           data = await element.textContent();
-          if (action.saveTo) {
-            this.extractedData[action.saveTo] = data;
-          }
           break;
 
         case 'evaluate':
@@ -137,9 +129,6 @@ export class ActionExecutor {
             }
             return eval(expr);
           }, action.expression);
-          if (action.saveTo) {
-            this.extractedData[action.saveTo] = data;
-          }
           break;
 
         case 'scroll':

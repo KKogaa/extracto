@@ -1,6 +1,6 @@
 import { MongoClient, Db, Collection } from 'mongodb';
 import { CONFIG } from '../config';
-import type { FetchResult, StoredResult } from '../types';
+import type { FetchResult, JobState, StoredResult } from '../types';
 
 export class StorageService {
   private client: MongoClient;
@@ -92,7 +92,7 @@ export class StorageService {
 
   async saveResult(
     result: FetchResult,
-    state: 'completed' | 'failed' = 'completed',
+    state: JobState = 'completed',
     failureReason?: string
   ): Promise<void> {
     if (!this.collection) {
@@ -138,6 +138,7 @@ export class StorageService {
     totalJobs: number;
     completedJobs: number;
     failedJobs: number;
+    needsReviewJobs: number;
     byDomain: Record<string, { total: number; completed: number; failed: number }>;
   }> {
     if (!this.collection) {
@@ -147,6 +148,7 @@ export class StorageService {
     const totalJobs = await this.collection.countDocuments();
     const completedJobs = await this.collection.countDocuments({ state: 'completed' });
     const failedJobs = await this.collection.countDocuments({ state: 'failed' });
+    const needsReviewJobs = await this.collection.countDocuments({ state: 'needs_review' });
 
     // Get stats grouped by domain
     const domainStats = await this.collection
@@ -175,7 +177,7 @@ export class StorageService {
       };
     });
 
-    return { totalJobs, completedJobs, failedJobs, byDomain };
+    return { totalJobs, completedJobs, failedJobs, needsReviewJobs, byDomain };
   }
 
   async close(): Promise<void> {

@@ -28,16 +28,17 @@ graph TD
 
 ## Execution Trigger
 
-The extraction executes in `queue-listener.service.ts` at line 38:
+`queue-listener.service.ts` passes each finished job to `job-outcome.service.ts`:
 
 ```typescript
-this.queueEvents.on('completed', async ({ jobId, returnvalue }) => {
-  // 1. Save raw scrape job
-  await this.storageService.saveResult(result, 'completed');
-  
-  // 2. Extract and save products (NEW!)
-  await this.extractAndSaveProducts(result);  // ← HERE
-});
+// 1. Save the raw scrape job, not yet decided
+await this.storageService.saveResult(result, 'unknown');
+
+// 2. Extract and save listings, which decides how the job ended
+const outcome = await this.storeListings(result);
+
+// 3. Save that outcome
+await this.storageService.saveResult(result, outcome.state, outcome.reason);
 ```
 
 ## Key Requirements

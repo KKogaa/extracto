@@ -18,10 +18,12 @@ export interface ActionResult {
   duration: number;
 }
 
+export type JobState = 'completed' | 'failed' | 'needs_review' | 'unknown';
+
 export interface StoredResult extends FetchResult {
   _id?: string;
   storedAt: Date;
-  state: 'completed' | 'failed' | 'unknown';
+  state: JobState;
   domain: string;
   failureReason?: string;
 }
