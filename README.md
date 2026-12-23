@@ -8,13 +8,12 @@ monorepo under `services/`.
 
 ## What It Does
 
-- **Scrapes at scale** — headless Chromium workers (Playwright) execute configurable
-  action workflows (navigate, click, fill, wait, extract, screenshot) and identify
-  themselves openly.
-- **Schedules automatically** — cron-driven plans with pagination, batch processing
-  and rate limiting.
-- **Extracts structured data** — a strategy-based engine auto-detects each site's
-  format and normalizes products / listings into a common schema.
+- **Collects pages** — headless Chromium workers (Playwright) run configurable action
+  workflows (navigate, click, fill, wait, extract, screenshot).
+- **Runs on a schedule** — cron-driven plans with pagination, batches and a pause
+  between batches.
+- **Extracts structured data** — parsers for the [supported sites](#supported-sites)
+  normalize products and listings into a common schema.
 - **Tracks history** — products keep a rolling price history; real-estate listings
   are auto-delisted when they stop appearing in crawls.
 - **Containerized** — each service ships a `Dockerfile` and `k8s/` manifests. There is
@@ -49,9 +48,8 @@ monorepo under `services/`.
 2. **Fetch API** validates the request and pushes a job onto the Redis queue.
 3. **Spider Worker** picks up the job, runs the Playwright action sequence, and
    returns HTML + extracted data.
-4. **Storage Service** listens for completed jobs, saves the raw result, then runs
-   the extraction engine which auto-detects whether the source is a product site
-   (e.g. Falabella) or a real-estate site (e.g. Urbania) and upserts normalized
+4. **Storage Service** listens for completed jobs, saves the raw result, then picks
+   product or property extraction from the URL's domain and upserts normalized
    records into MongoDB.
 
 Step-by-step walkthrough: [`docs/EXECUTION_FLOW.md`](./docs/EXECUTION_FLOW.md).
@@ -60,7 +58,7 @@ Step-by-step walkthrough: [`docs/EXECUTION_FLOW.md`](./docs/EXECUTION_FLOW.md).
 
 | Service | Purpose | Tech |
 |---|---|---|
-| [`scheduler`](./services/scheduler) | Cron-based scraping plans with pagination + execution tracking | Node.js, node-cron |
+| [`scheduler`](./services/scheduler) | Cron-based scraping plans with pagination | Node.js, node-cron |
 | [`fetch-api`](./services/fetch-api) | REST API to submit/track scraping jobs | Fastify, BullMQ |
 | [`spider-worker`](./services/spider-worker) | Headless browser worker executing action workflows | Playwright, BullMQ |
 | [`storage-service`](./services/storage-service) | Persists results + extracts products / real-estate listings | MongoDB, BullMQ |
@@ -70,23 +68,40 @@ Each service ships its own `Dockerfile` and `k8s/` manifests. See each service's
 
 ## Supported Sites
 
-**E-commerce (products)**
-- Falabella (Next.js `__NEXT_DATA__` parser)
-- Generic fallback for common e-commerce JSON structures
+A site is supported when extracto has a parser for it.
 
-**Real estate (listings)**
-- Urbania (`urbania.pe`)
-- Adondevivir (`adondevivir.com`)
-- Properati (`properati.com.pe`)
-- Nexoinmobiliario (`nexoinmobiliario.pe`)
+**Product sites**
+- Falabella (`falabella.com.pe`): parses the Next.js `__NEXT_DATA__` JSON. Its
+  schedule is **on by default**.
 
-Adding a new site is a matter of registering a new extraction strategy — see
+**Property portals**
+- Urbania (`urbania.pe`): parses listings from the page HTML. **Off by default**: its
+  schedule ships with `"enabled": false`.
+
+For any other product site, a generic fallback picks up common JSON shapes from the data
+a job captures. It is best effort, not site support. Property extraction has no fallback.
+
+To add a site, register a new extraction strategy. See
 [`docs/storage-service/PRODUCT_EXTRACTION.md`](./docs/storage-service/PRODUCT_EXTRACTION.md).
+
+## Collection
+
+- **Open identity.** The worker sends Chromium's own user agent followed by
+  `extracto/<version> (+https://github.com/KKogaa/extracto)`. It does not disguise
+  automation, and it ignores a job's `User-Agent` and `sec-ch-ua*` headers.
+- **No second identity.** A refused request is not retried under another one.
+- **Defaults.** Starting the scheduler registers the enabled plans in
+  [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today the
+  Falabella plan, every 12 hours. The Urbania plan runs only if you enable it or run it
+  by hand with `--execute-now`.
+- **Permission is your job.** extracto does not check `robots.txt`, a site's terms or
+  any permission record. Check that you may collect from a site before you run a job or
+  enable a plan.
 
 ## Quick Start
 
 ### Prerequisites
-- Node.js 22+, npm
+- Node.js 20+, npm
 - Redis & MongoDB (local install or Docker)
 
 ### Local development (per service)
@@ -106,7 +121,7 @@ Each service includes a `k8s/` directory with its deployment manifests.
 
 ## Tech Stack
 
-- **Runtime:** Node.js 22 + TypeScript
+- **Runtime:** Node.js 20 + TypeScript
 - **Queue:** Redis + BullMQ
 - **Scraping:** Playwright (Chromium)
 - **Database:** MongoDB
@@ -135,4 +150,4 @@ extracto/
 
 ## License
 
-MIT
+[MIT](./LICENSE)

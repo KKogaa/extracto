@@ -1,6 +1,6 @@
 # Extracto Scheduler
 
-Cron-based scheduler for automated web scraping with pagination support and MongoDB execution tracking.
+Cron-based scheduler for automated web scraping with pagination support.
 
 ## ✅ Features
 
@@ -8,8 +8,17 @@ Cron-based scheduler for automated web scraping with pagination support and Mong
 - **JSON Configuration** - Define scraping plans in JSON files
 - **Pagination Support** - Automatically scrapes multiple pages
 - **Batch Processing** - Submit pages in parallel batches with rate limiting
-- **Execution Tracking** - MongoDB history of all scrape executions
 - **Template Variables** - Dynamic URL replacement with `{{url}}`
+
+## Default schedules
+
+| Schedule | Site | Default |
+|---|---|---|
+| `falabella-celulares-12h` | Falabella (products) | on |
+| `urbania-san-isidro-12h` | Urbania (property listings) | off |
+
+A schedule with `"enabled": false` is not registered; `--execute-now <id>` still runs it.
+The scheduler does not check whether a site allows collection.
 
 ## 🚀 Quick Start
 
@@ -86,7 +95,7 @@ Use https://crontab.guru to build expressions.
 2. **Register Cron Jobs** - Creates cron tasks for enabled schedules
 3. **Execute on Schedule** - Runs scraping plans at specified times
 4. **Submit to Queue** - Sends jobs to fetch-api service
-5. **Track Execution** - Records results in MongoDB
+5. **Log the outcome** - Prints pages submitted and failed
 
 ## 🔄 Execution Flow
 
@@ -102,41 +111,17 @@ When `pagination.enabled = true`:
 1. Generates URLs for pages `startPage` to `endPage`
 2. Replaces `{{url}}` placeholder in actions
 3. Submits jobs in batches of `batchSize`
-4. Waits `delayBetweenPages` ms between batches
-5. Tracks all job IDs
+4. Waits `delayBetweenBatches` ms (or `delayBetweenPages` if unset) between batches
+5. Logs each job ID
 
 **Example:**
 - `startPage: 1, endPage: 20, batchSize: 5`
 - Submits 4 batches of 5 pages = 20 total jobs
 
-## 💾 Execution History
-
-All executions stored in `schedule_executions` collection:
-
-```javascript
-{
-  scheduleId: "falabella-celulares-12h",
-  startedAt: ISODate("2026-01-02T02:00:00Z"),
-  completedAt: ISODate("2026-01-02T02:05:30Z"),
-  status: "success",
-  pagesSubmitted: 157,
-  pagesFailed: 0,
-  jobIds: ["job-123", ...],
-  duration: 330000
-}
-```
-
-Query recent executions:
-```bash
-db.schedule_executions.find().sort({startedAt: -1}).limit(10)
-```
-
 ## ⚙️ Environment Variables
 
 ```env
 FETCH_API_URL=http://localhost:3000
-MONGODB_URI=mongodb://localhost:30017
-MONGODB_DATABASE=extracto
 SCHEDULES_DIR=./src/schedules
 TIMEZONE=America/Lima
 ```
@@ -190,21 +175,6 @@ Expected output:
 ✅ Scheduler running
 ```
 
-### Query Execution Stats
-```javascript
-db.schedule_executions.aggregate([
-  {
-    $group: {
-      _id: "$scheduleId",
-      totalRuns: { $sum: 1 },
-      successRate: {
-        $avg: { $cond: [{ $eq: ["$status", "success"] }, 100, 0] }
-      }
-    }
-  }
-])
-```
-
 ## 🚨 Troubleshooting
 
 ### Schedule not executing
@@ -217,11 +187,6 @@ db.schedule_executions.aggregate([
 - Check `FETCH_API_URL` in `.env`
 - Review logs for errors
 
-### MongoDB connection failed
-- Verify MongoDB is running
-- Check `MONGODB_URI`
-- Ensure port is accessible
-
 ## 📦 Project Structure
 
 ```
@@ -232,8 +197,7 @@ extracto-scheduler/
 │   ├── services/
 │   │   ├── scheduler.service.ts      # Cron manager
 │   │   ├── executor.service.ts       # Executes plans
-│   │   ├── api-client.service.ts     # HTTP client
-│   │   └── execution-tracker.service.ts  # MongoDB tracking
+│   │   └── api-client.service.ts     # HTTP client
 │   ├── types/
 │   │   └── schedule.types.ts  # TypeScript types
 │   ├── schedules/
@@ -246,13 +210,10 @@ extracto-scheduler/
 
 ## 🐳 Docker Deployment
 
-```dockerfile
-FROM node:22-alpine
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --production
-COPY dist ./dist
-CMD ["node", "dist/index.js"]
+Build from the service folder with its [`Dockerfile`](./Dockerfile):
+
+```bash
+docker build -t extracto-scheduler .
 ```
 
 ## 🔗 Integration
@@ -265,7 +226,7 @@ Works with existing Extracto services:
 
 ## 📄 License
 
-MIT
+[MIT](../../LICENSE)
 
 ## 👥 Contributing
 

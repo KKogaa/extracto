@@ -150,4 +150,4 @@ extracto-spider-worker/
 
 ## License
 
-MIT
+[MIT](../../LICENSE)
