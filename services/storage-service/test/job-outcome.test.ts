@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, mock, test } from 'node:test';
+import { JobOutcomeService } from '../src/services/job-outcome.service';
+import type { FetchResult } from '../src/types';
+
+const search = 'https://urbania.pe/buscar/alquiler-de-departamentos-en-valle-inventado--ciudad-ficticia--ciudad-ficticia';
+const cards = readFileSync(join(__dirname, 'fixtures', 'property-search-cards.html'), 'utf-8');
+
+const saved: unknown[][] = [];
+let upserts = 0;
+let upsertErrors = 0;
+const upsert = async () => {
+  upserts += 1;
+  return { inserted: 1, updated: 0, errors: upsertErrors };
+};
+const outcomes = new JobOutcomeService(
+  {
+    saveResult: async (result, state, reason) => {
+      saved.push([result.statusCode, state, reason]);
+    },
+  },
+  { upsertProducts: upsert },
+  { upsertListings: upsert },
+);
+
+const fetched = (url: string, html: string, extractedData?: FetchResult['extractedData']) =>
+  outcomes.recordFetched({ jobId: 'job', url, html, extractedData, fetchedAt: new Date() });
+
+beforeEach(() => {
+  mock.method(console, 'log', () => {});
+  mock.method(console, 'error', () => {});
+  saved.length = 0;
+  upserts = 0;
+  upsertErrors = 0;
+});
+
+test('records a failed collection with its reason and status code, extracting nothing', async () => {
+  await outcomes.recordFailure('job', search, 'The site answered with HTTP status 403', 403);
+
+  assert.deepEqual(saved, [[403, 'failed', 'The site answered with HTTP status 403']]);
+  assert.equal(upserts, 0);
+});
+
+test('counts a page with listings as a success', async () => {
+  await fetched(search, cards);
+  await fetched('https://shop.example.test/list', '', { data: [{ id: '1', name: 'Invented' }] });
+  await fetched('https://shop.example.test/about', '<p>no listings expected</p>');
+
+  assert.deepEqual(saved.map(([, state]) => state), ['completed', 'completed', 'completed']);
+  assert.equal(upserts, 2);
+});
+
+test('flags a page that should have listings and yields none', async () => {
+  await fetched(search, '<p>nothing here</p>');
+  await fetched('https://www.falabella.com.pe/category', '<p>nothing here</p>');
+  await fetched('https://shop.example.test/list', '', { data: [] });
+
+  assert.deepEqual(saved.map(([, state]) => state), ['needs_review', 'needs_review', 'needs_review']);
+  assert.match(String(saved[0][2]), /^No listings extracted: /);
+  assert.equal(upserts, 0);
+});
+
+test('fails the job when its listings cannot be saved', async () => {
+  upsertErrors = 2;
+
+  await fetched(search, cards);
+
+  assert.deepEqual(saved, [[undefined, 'failed', 'Step storage failed: 2 listings were not saved']]);
+});

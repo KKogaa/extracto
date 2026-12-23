@@ -48,9 +48,20 @@ monorepo under `services/`.
 2. **Fetch API** validates the request and pushes a job onto the Redis queue.
 3. **Spider Worker** picks up the job, runs the Playwright action sequence, and
    returns HTML + extracted data.
-4. **Storage Service** listens for completed jobs, saves the raw result, then picks
-   product or property extraction from the URL's domain and upserts normalized
-   records into MongoDB.
+4. **Storage Service** listens for finished jobs, picks product or property
+   extraction from the URL's domain, upserts normalized records into MongoDB and
+   saves the raw result with how the job ended.
+
+### Job outcomes
+
+Each `scrape_jobs` record has a `state`, and a `failureReason` unless it completed:
+
+- `completed`: the page was collected and any listings found were saved.
+- `failed`: an action failed (every action is required, and the first failure ends the
+  job), the site answered with status 400 or higher (saved as `statusCode`, nothing
+  extracted), or the listings could not be saved.
+- `needs_review`: a page that should have listings yielded none. That is any supported
+  property or Falabella URL, or a job that saved data.
 
 Step-by-step walkthrough: [`docs/EXECUTION_FLOW.md`](./docs/EXECUTION_FLOW.md).
 
@@ -117,7 +128,7 @@ real file, and any agreement or contact detail, out of the repo.
 - An unset path, a missing or invalid file, or an unknown field rejects every job.
 - The API answers `403` with the reason. The worker checks again, and fails the job if a
   redirect, click, script or popup heads anywhere without permission, before the request
-  is sent. Nothing from that job is saved.
+  is sent. No content from that job is saved.
 - Only page navigations are checked. Images, scripts, frames and other requests a
   permitted page makes are not.
 - **No record ships for Falabella or Urbania, so their jobs are rejected** until you add

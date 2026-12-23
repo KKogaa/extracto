@@ -11,6 +11,7 @@ export const CONFIG = {
   permissionRecordsPath: process.env.PERMISSION_RECORDS_PATH || '',
   queue: {
     name: 'fetch-queue',
+    keepFailedJobs: 1000,
     concurrency: parseInt(process.env.QUEUE_CONCURRENCY || '5', 10),
   },
   browser: {

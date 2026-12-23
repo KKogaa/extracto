@@ -27,6 +27,11 @@ async function serve(onRequest: (path: string) => void): Promise<Server> {
     if (pathname !== '/favicon.ico') {
       onRequest(pathname);
     }
+    const status = Number(searchParams.get('status'));
+    if (status) {
+      response.writeHead(status, { 'content-type': 'text/html' }).end(searchParams.get('body') ?? '');
+      return;
+    }
     const location = searchParams.get('to');
     const rules = searchParams.get('rules');
     if (location) {
@@ -163,4 +168,18 @@ test('sends no speculative prefetch', async () => {
   await run(page(inline));
 
   assert.deepEqual(reached, []);
+});
+
+const answered = (statusCode: number) => ({ statusCode, message: `The site answered with HTTP status ${statusCode}` });
+
+test('fails with the status code when the site answers with an error or refusal', async () => {
+  const refusal = `${allowed}/open?status=403&body=refused`;
+
+  await assert.rejects(run(refusal), answered(403));
+  await assert.rejects(run(`${allowed}/open?status=500`), answered(500));
+  await assert.rejects(visit(refusal, { type: 'getContent', saveTo: 'data' }), answered(403));
+  await assert.rejects(
+    visit(page(`<a href="${allowed}/open?status=429&body=slow">next</a>`), { type: 'click', selector: 'a' }, pause),
+    answered(429),
+  );
 });

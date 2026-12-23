@@ -4,6 +4,7 @@ import type { FetchJobData, FetchResult } from '../types';
 import { NavigationGuard } from '../permissions/navigation-guard';
 import { permissionRefusal, requestedUrls } from '../permissions/permission-records';
 import { ActionExecutor } from './action-executor.service';
+import { watchSiteStatus } from './collection-error';
 
 const { version } = require('../../package.json');
 
@@ -100,11 +101,19 @@ export class FetchService {
     } = options;
 
     return this.inPermittedPage(jobData, async (page) => {
-      const response = await page.goto(url, {
-        timeout,
-        waitUntil: 'networkidle',
-      });
+      const assertAccepted = watchSiteStatus(page);
+      const [navigation] = await Promise.allSettled([
+        page.goto(url, {
+          timeout,
+          waitUntil: 'networkidle',
+        }),
+      ]);
+      assertAccepted();
 
+      if (navigation.status === 'rejected') {
+        throw navigation.reason;
+      }
+      const response = navigation.value;
       if (!response) {
         throw new Error('Failed to load page');
       }
