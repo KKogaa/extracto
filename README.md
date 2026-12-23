@@ -17,7 +17,7 @@ monorepo under `services/`.
 - **Tracks history** — products keep a rolling price history; real-estate listings
   are auto-delisted when they stop appearing in crawls.
 - **Containerized** — each service ships a `Dockerfile` and `k8s/` manifests. There is
-  no deployment pipeline yet; CI only builds.
+  no deployment pipeline yet; CI builds and tests.
 
 ## Architecture
 
@@ -131,8 +131,9 @@ Each service includes a `k8s/` directory with its deployment manifests.
 
 ## CI
 
-`.github/workflows/ci.yml` runs `npm ci` and `npm run build` for each service whose
-folder changed (`fixtures/` changes also build `storage-service`). No deploy step.
+`.github/workflows/ci.yml` runs `npm ci`, `npm run build` and `npm test` for each service
+whose folder changed (`fixtures/` changes also count for `storage-service`), and always
+tests the shared type shapes in `contracts/`. No deploy step.
 
 ## Project Layout
 
@@ -144,8 +145,9 @@ extracto/
 │   ├── spider-worker/     # Playwright scraping worker
 │   └── storage-service/   # queue consumer + extraction + MongoDB
 ├── docs/                  # execution flow, extraction notes, per-service docs
+├── contracts/             # shared type shape check
 ├── fixtures/              # captured pages and payloads for offline extraction checks
-├── .github/workflows/     # CI (build only)
+├── .github/workflows/     # CI (build and test)
 └── README.md              # (this file)
 ```
 
