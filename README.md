@@ -9,8 +9,8 @@ monorepo under `services/`.
 ## What It Does
 
 - **Scrapes at scale** — headless Chromium workers (Playwright) execute configurable
-  action workflows (navigate, click, fill, wait, extract, screenshot) with anti-bot
-  stealth.
+  action workflows (navigate, click, fill, wait, extract, screenshot) and identify
+  themselves openly.
 - **Schedules automatically** — cron-driven plans with pagination, batch processing
   and rate limiting.
 - **Extracts structured data** — a strategy-based engine auto-detects each site's
@@ -108,7 +108,7 @@ Each service includes a `k8s/` directory with its deployment manifests.
 
 - **Runtime:** Node.js 22 + TypeScript
 - **Queue:** Redis + BullMQ
-- **Scraping:** Playwright (Chromium) with stealth
+- **Scraping:** Playwright (Chromium)
 - **Database:** MongoDB
 - **API:** Fastify
 - **Infra:** Docker, Kubernetes (per-service `k8s/` manifests)
