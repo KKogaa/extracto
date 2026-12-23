@@ -28,7 +28,7 @@ export function readShapes(files: string[]): Map<SharedType, Shape> {
 }
 
 function describe(checker: ts.TypeChecker, type: ts.Type, path: string, shape: Shape): void {
-  if (type.isUnion() && type.types.every((member) => member.flags & ts.TypeFlags.Object)) {
+  if (type.isUnion() && type.types.some((member) => member.flags & ts.TypeFlags.Object)) {
     type.types.forEach((member) => describe(checker, member, `${path}<${tagOf(checker, member)}>`, shape));
     return;
   }

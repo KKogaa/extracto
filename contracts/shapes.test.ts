@@ -44,7 +44,7 @@ for (const { service, name, shape } of copies) {
     const compare = INDEX_SIGNATURE_COPIES.has(`${service} ${name}`) ? compareNamedFieldsInEveryVariant : compareShapes;
 
     const differences = compare(reference, shape).filter(
-      (difference) => !unchecked || !difference.startsWith(unchecked) || difference.startsWith(`${unchecked} (presence)`),
+      (difference) => !unchecked || !(difference.startsWith(`${unchecked}:`) || difference.startsWith(`${unchecked}<`)),
     );
 
     assert.equal(differences.length, 0, `${REFERENCE} != ${service}\n${differences.join('\n')}`);
@@ -89,4 +89,11 @@ test('names the field when two copies disagree', () => {
     'FetchResult.statusCode: number != string',
     'FetchResult.statusCode (presence): optional != required',
   ]);
+});
+
+test('looks inside an object that is part of a union', () => {
+  const one = shapeOf('interface M { at: string } export interface FetchResult { meta: M | null }');
+  const other = shapeOf('interface M { at: number } export interface FetchResult { meta: M | null }');
+
+  assert.deepEqual(compareShapes(one, other), ['FetchResult.meta<M>.at: string != number']);
 });
