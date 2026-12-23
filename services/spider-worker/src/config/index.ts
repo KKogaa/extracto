@@ -12,4 +12,9 @@ export const CONFIG = {
     name: 'fetch-queue',
     concurrency: parseInt(process.env.QUEUE_CONCURRENCY || '5', 10),
   },
+  browser: {
+    contactUrl: 'https://github.com/KKogaa/extracto',
+    viewport: { width: 1920, height: 1080 },
+    locale: 'es-PE',
+  },
 } as const;

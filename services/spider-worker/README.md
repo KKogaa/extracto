@@ -17,8 +17,9 @@ Redis Queue (fetch-queue)  ──►  Spider Worker  ──►  result (HTML + e
 
 ## Features
 
-- **Playwright + Chromium** with anti-bot stealth (hides `navigator.webdriver`,
-  realistic user-agent, disables automation flags)
+- **Playwright + Chromium** with an open identity: the browser's own user agent
+  plus `extracto/<version>`, with no disguise of automation. A job's `User-Agent` and `sec-ch-ua*` headers
+  are ignored
 - **Action workflows** — declarative JSON sequence of browser actions
 - **Data extraction** — `saveTo` captures text, attributes, HTML or screenshots per step
 - **Configurable concurrency** — process N jobs in parallel per worker instance
