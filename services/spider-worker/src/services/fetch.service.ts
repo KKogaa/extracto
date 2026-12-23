@@ -1,9 +1,12 @@
-import { chromium, Browser, Page } from 'playwright';
+import { chromium, Browser, BrowserContext, Page } from 'playwright';
 import type { FetchJobData, FetchResult } from '../types';
 import { ActionExecutor } from './action-executor.service';
 
+const { version } = require('../../package.json');
+
 export class FetchService {
   private browser: Browser | null = null;
+  private userAgent = '';
   private actionExecutor: ActionExecutor;
 
   constructor() {
@@ -16,11 +19,27 @@ export class FetchService {
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
-        '--disable-blink-features=AutomationControlled',
         '--disable-dev-shm-usage',
       ],
     });
+    const session = await this.browser.newBrowserCDPSession();
+    const { userAgent } = await session.send('Browser.getVersion');
+    await session.detach();
+    this.userAgent = `${userAgent} extracto/${version} (+https://github.com/KKogaa/extracto)`;
     console.log('Playwright browser initialized');
+  }
+
+  private newContext(headers: Record<string, string>): Promise<BrowserContext> {
+    const extraHTTPHeaders = Object.fromEntries(
+      Object.entries(headers).filter(([name]) => !/^(user-agent$|sec-ch-ua)/i.test(name))
+    );
+
+    return this.browser!.newContext({
+      extraHTTPHeaders,
+      userAgent: this.userAgent,
+      viewport: { width: 1920, height: 1080 },
+      locale: 'es-PE',
+    });
   }
 
   async close(): Promise<void> {
@@ -56,22 +75,12 @@ export class FetchService {
       headers = {},
     } = options;
 
-    const context = await this.browser!.newContext({
-      extraHTTPHeaders: headers,
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      viewport: { width: 1920, height: 1080 },
-      locale: 'es-PE',
-    });
+    const context = await this.newContext(headers);
 
     let page: Page | null = null;
 
     try {
       page = await context.newPage();
-      
-      // Remove webdriver flag
-      await page.addInitScript(() => {
-        Object.defineProperty(navigator, 'webdriver', { get: () => false });
-      });
 
       const response = await page.goto(url, {
         timeout,
@@ -120,22 +129,12 @@ export class FetchService {
     const { url, jobId, actions = [], options = {} } = jobData;
     const { headers = {} } = options;
 
-    const context = await this.browser!.newContext({
-      extraHTTPHeaders: headers,
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      viewport: { width: 1920, height: 1080 },
-      locale: 'es-PE',
-    });
+    const context = await this.newContext(headers);
 
     let page: Page | null = null;
 
     try {
       page = await context.newPage();
-      
-      // Remove webdriver flag
-      await page.addInitScript(() => {
-        Object.defineProperty(navigator, 'webdriver', { get: () => false });
-      });
 
       // Execute all actions
       const { results, extractedData } = await this.actionExecutor.executeActions(

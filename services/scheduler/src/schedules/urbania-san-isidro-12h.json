@@ -2,7 +2,7 @@
   "id": "urbania-san-isidro-12h",
   "name": "Urbania San Isidro Apartments - Every 12 Hours",
   "description": "Scrape apartment rentals in San Isidro, Lima every 12 hours",
-  "enabled": true,
+  "enabled": false,
   "schedule": "0 */12 * * *",
   "scrapeConfig": {
     "baseUrl": "https://urbania.pe/buscar/alquiler-de-departamentos-en-san-isidro--lima--lima",
