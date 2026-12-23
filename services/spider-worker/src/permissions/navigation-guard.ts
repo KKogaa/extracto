@@ -11,10 +11,7 @@ interface Watch {
   refusal?: string;
 }
 
-/**
- * Stops every top-level navigation to a URL without permission before it is sent. It uses the browser's
- * DevTools session because Playwright routes see neither redirected requests nor every popup request.
- */
+// Playwright routes do not see redirected requests, so this uses the browser's DevTools session.
 export class NavigationGuard {
   private readonly watches = new Map<string, Watch>();
   private readonly checks = new Set<Promise<void>>();
@@ -37,7 +34,6 @@ export class NavigationGuard {
     return guard;
   }
 
-  /** Runs the work and rejects with the refusal, discarding its result, if any navigation was stopped. */
   async run<T>(context: BrowserContext, page: Page, work: () => Promise<T>): Promise<T> {
     await context.addInitScript(REMOVE_SPECULATION_RULES);
     const id = await this.contextId(context, page);

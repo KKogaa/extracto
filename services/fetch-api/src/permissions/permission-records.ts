@@ -76,7 +76,6 @@ function refusalFrom(records: PermissionRecord[], url: string): string | undefin
     : `Permission for ${hostname} does not cover ${pathname}`;
 }
 
-/** Why the URLs may not be collected, or undefined when the records file at the path permits all of them. */
 export function permissionRefusal(recordsPath: string, urls: string[]): string | undefined {
   try {
     const records = readRecords(recordsPath);
