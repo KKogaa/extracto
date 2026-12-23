@@ -78,7 +78,10 @@ Two Dockerfiles are provided:
 
 - `Dockerfile` — image containing Playwright + browser dependencies (used for
   reference / standalone builds, ~1.4GB)
-- `Dockerfile.worker` — the image used by the devops compose/k8s deployments
+- `Dockerfile.worker` — a second copy of that build. Nothing is deployed from it
+
+> Neither image builds yet: both Dockerfiles install production dependencies only, so
+> `tsc` is missing at `npm run build`.
 
 ```bash
 docker build -t extracto-spider-worker -f Dockerfile.worker .
@@ -150,4 +153,4 @@ extracto-spider-worker/
 
 ## License
 
-MIT
+[MIT](../../LICENSE)

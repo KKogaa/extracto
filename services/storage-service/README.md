@@ -8,7 +8,7 @@ to MongoDB. It does three things:
 3. **Extracts & stores real-estate listings** (with auto-delist) → `real_estate_listings` collection.
 
 Extraction is driven by a **strategy pattern** that auto-detects the source site's
-format (Falabella, generic e-commerce, Urbania, …) and normalizes records into a
+format (Falabella, generic e-commerce, Urbania) and normalizes records into a
 common schema.
 
 ```
@@ -29,8 +29,8 @@ Storage Service (this)
   - `FalabellaStrategy` — Next.js `__NEXT_DATA__` structure
   - `GenericStrategy` — common e-commerce JSON (fallback)
 - **Real-estate extraction engine**:
-  - `UrbaniaStrategy` — `urbania.pe` listings
-  - auto-detection by domain (`adondevivir.com`, `properati.com.pe`, `nexoinmobiliario.pe`)
+  - `UrbaniaStrategy` — `urbania.pe` listings, the only property parser (the Urbania
+    schedule is off by default)
 - **Price history** — products record every price change (rolling window)
 - **Stale-listing sweep** — listings not seen within a configurable window are marked inactive
 - Creates optimized MongoDB indexes automatically
@@ -44,8 +44,9 @@ The queue listener inspects the scraped `url`:
 - If the domain matches a known real-estate site → real-estate extractor
 - Otherwise → product extractor
 
-Real-estate domains: `urbania.pe`, `adondevivir.com`, `properati.com.pe`,
-`nexoinmobiliario.pe`.
+Only `urbania.pe` has a property parser. URLs from `adondevivir.com`,
+`properati.com.pe` and `nexoinmobiliario.pe` also take the real-estate path, but no
+parser handles them: only the raw result is saved in `scrape_jobs`.
 
 ## Installation
 
@@ -85,6 +86,9 @@ npm start
 ```
 
 ## Docker
+
+> The image does not build yet: the Dockerfile installs production dependencies only, so
+> `tsc` is missing at `npm run build`.
 
 ```bash
 docker build -t extracto-storage-service .
@@ -183,7 +187,7 @@ db.products.find({ "source.domain": "falabella" })
             .sort({ lastUpdatedAt: -1 }).limit(20)
 
 // Active real-estate listings for a domain
-db.real_estate_listings.find({ "source.domain": "urbania", active: true })
+db.real_estate_listings.find({ "source.domain": "urbania.pe", active: true })
 ```
 
 ## Adding a New Site Strategy
@@ -237,4 +241,4 @@ More docs: [`docs/storage-service/`](../../docs/storage-service/) (product extra
 
 ## License
 
-MIT
+[MIT](../../LICENSE)
