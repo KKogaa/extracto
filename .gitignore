@@ -5,6 +5,7 @@ build/
 .env
 .env.local
 .env.*.local
+permissions.json
 *.log
 coverage/
 .DS_Store

@@ -8,6 +8,7 @@ export const CONFIG = {
     port: parseInt(process.env.REDIS_PORT || '6379', 10),
   },
   nodeEnv: process.env.NODE_ENV || 'development',
+  permissionRecordsPath: process.env.PERMISSION_RECORDS_PATH || '',
   queue: {
     name: 'fetch-queue',
     concurrency: parseInt(process.env.QUEUE_CONCURRENCY || '5', 10),

@@ -28,8 +28,8 @@ Job flow: scheduler → fetch-api → Redis → spider-worker → storage-servic
 ## Verification
 
 - `npm ci && npm run build && npm test` in each changed service (run from `services/<name>`).
-- After touching any `src/types/`: `npm ci && npm test` in `contracts/` (compares the copied job and result types).
-- Tests run without Redis, MongoDB or internet. Property fixtures (`services/storage-service/test/fixtures/`) are invented; never copy captured pages into them.
+- After touching any `src/types/`: `npm ci && npm test` in `contracts/` (compares the copied job and result types, and checks that `permission-records.ts` is identical in fetch-api and spider-worker).
+- Tests run without Redis, MongoDB or internet. The spider-worker tests need Playwright's Chromium (`npx playwright install chromium`). Property fixtures (`services/storage-service/test/fixtures/`) are invented; never copy captured pages into them.
 - No-DB extraction check: `npx tsx src/test-extraction.ts` in `services/storage-service`. It reads `fixtures/products.json` and `fixtures/next_data.json`; the other fixtures (`falabella_page.html`, `falabella_result.json`, `job_7_result.json`, `scrape_request.json`) are in `fixtures/` too.
 - Don't start Redis, MongoDB, or the worker against real sites.
 

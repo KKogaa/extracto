@@ -3,7 +3,7 @@ import { CONFIG } from './config';
 import { FetchService } from './services/fetch.service';
 import type { FetchJobData, FetchResult } from './types';
 
-const fetchService = new FetchService();
+const fetchService = new FetchService(CONFIG.permissionRecordsPath);
 
 async function processFetchJob(job: Job<FetchJobData>): Promise<FetchResult> {
   console.log(`Processing job ${job.id} for URL: ${job.data.url}`);

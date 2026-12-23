@@ -47,6 +47,8 @@ jobs:
           cache: npm
           cache-dependency-path: services/${{ matrix.service }}/package-lock.json
       - run: npm ci
+      - if: matrix.service == 'spider-worker'
+        run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm test
 

@@ -93,10 +93,35 @@ To add a site, register a new extraction strategy. See
 - **Defaults.** Starting the scheduler registers the enabled plans in
   [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today the
   Falabella plan, every 12 hours. The Urbania plan runs only if you enable it or run it
-  by hand with `--execute-now`.
-- **Permission is your job.** extracto does not check `robots.txt`, a site's terms or
-  any permission record. Check that you may collect from a site before you run a job or
-  enable a plan.
+  by hand with `--execute-now`. Either plan's jobs are rejected without a permission
+  record.
+- **Permission records.** Nothing is collected without a
+  [permission record](#permission-records). extracto does not check `robots.txt` or a
+  site's terms: check those yourself before you record a permission.
+
+### Permission records
+
+The Fetch API and the Spider Worker each need `PERMISSION_RECORDS_PATH`, the path of a
+JSON file they read at every check, so a change applies without a restart.
+[`permissions.example.json`](./permissions.example.json) is an invented example. Keep the
+real file, and any agreement or contact detail, out of the repo.
+
+| Field | Meaning |
+|---|---|
+| `source` | Host name, matched exactly (`www.example.com` is not `example.com`) |
+| `collect` | Path prefixes that may be collected; `/` is the whole site |
+| `startDate`, `endDate` | First and last day, `YYYY-MM-DD` in UTC |
+| `withdrawnDate` | Optional. The record stops permitting from this day |
+
+- Each record counts on its own: to withdraw a source, mark every record it has.
+- An unset path, a missing or invalid file, or an unknown field rejects every job.
+- The API answers `403` with the reason. The worker checks again, and fails the job if a
+  redirect, click, script or popup heads anywhere without permission, before the request
+  is sent. Nothing from that job is saved.
+- Only page navigations are checked. Images, scripts, frames and other requests a
+  permitted page makes are not.
+- **No record ships for Falabella or Urbania, so their jobs are rejected** until you add
+  one.
 
 ## Quick Start
 
@@ -146,6 +171,7 @@ extracto/
 │   └── storage-service/   # queue consumer + extraction + MongoDB
 ├── docs/                  # execution flow, extraction notes, per-service docs
 ├── contracts/             # shared type shape check
+├── permissions.example.json  # invented permission records
 ├── fixtures/              # captured pages and payloads for offline extraction checks
 ├── .github/workflows/     # CI (build and test)
 └── README.md              # (this file)

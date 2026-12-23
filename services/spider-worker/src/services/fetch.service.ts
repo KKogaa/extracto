@@ -1,6 +1,8 @@
 import { chromium, Browser, BrowserContext, Page } from 'playwright';
 import { CONFIG } from '../config';
 import type { FetchJobData, FetchResult } from '../types';
+import { NavigationGuard } from '../permissions/navigation-guard';
+import { permissionRefusal, requestedUrls } from '../permissions/permission-records';
 import { ActionExecutor } from './action-executor.service';
 
 const { version } = require('../../package.json');
@@ -9,8 +11,9 @@ export class FetchService {
   private browser: Browser | null = null;
   private userAgent = '';
   private actionExecutor: ActionExecutor;
+  private guard: NavigationGuard | null = null;
 
-  constructor() {
+  constructor(private readonly permissionRecordsPath: string) {
     this.actionExecutor = new ActionExecutor();
   }
 
@@ -27,6 +30,7 @@ export class FetchService {
     const { userAgent } = await session.send('Browser.getVersion');
     await session.detach();
     this.userAgent = `${userAgent} extracto/${version} (+${CONFIG.browser.contactUrl})`;
+    this.guard = await NavigationGuard.attach(this.browser, this.permissionRecordsPath);
     console.log('Playwright browser initialized');
   }
 
@@ -40,7 +44,27 @@ export class FetchService {
       userAgent: this.userAgent,
       viewport: CONFIG.browser.viewport,
       locale: CONFIG.browser.locale,
+      serviceWorkers: 'block',
     });
+  }
+
+  private async inPermittedPage<T>(
+    jobData: FetchJobData,
+    work: (page: Page, context: BrowserContext) => Promise<T>
+  ): Promise<T> {
+    const { url, actions, options = {} } = jobData;
+    const refusal = permissionRefusal(this.permissionRecordsPath, requestedUrls(url, actions));
+    if (refusal) {
+      throw new Error(refusal);
+    }
+
+    const context = await this.newContext(options.headers ?? {});
+    try {
+      const page = await context.newPage();
+      return await this.guard!.run(context, page, () => work(page, context));
+    } finally {
+      await context.close();
+    }
   }
 
   async close(): Promise<void> {
@@ -56,7 +80,7 @@ export class FetchService {
       throw new Error('Browser not initialized. Call initialize() first.');
     }
 
-    const { url, jobId, actions, options = {} } = jobData;
+    const { actions } = jobData;
 
     // If actions are provided, use action-based workflow
     if (actions && actions.length > 0) {
@@ -73,16 +97,9 @@ export class FetchService {
       waitFor,
       timeout = 30000,
       screenshot = false,
-      headers = {},
     } = options;
 
-    const context = await this.newContext(headers);
-
-    let page: Page | null = null;
-
-    try {
-      page = await context.newPage();
-
+    return this.inPermittedPage(jobData, async (page) => {
       const response = await page.goto(url, {
         timeout,
         waitUntil: 'networkidle',
@@ -118,25 +135,13 @@ export class FetchService {
         headers: responseHeaders,
         fetchedAt: new Date(),
       };
-    } finally {
-      if (page) {
-        await page.close();
-      }
-      await context.close();
-    }
+    });
   }
 
   private async executeActionsWorkflow(jobData: FetchJobData): Promise<FetchResult> {
-    const { url, jobId, actions = [], options = {} } = jobData;
-    const { headers = {} } = options;
+    const { jobId, actions = [] } = jobData;
 
-    const context = await this.newContext(headers);
-
-    let page: Page | null = null;
-
-    try {
-      page = await context.newPage();
-
+    return this.inPermittedPage(jobData, async (page, context) => {
       // Execute all actions
       const { results, extractedData } = await this.actionExecutor.executeActions(
         page,
@@ -156,11 +161,6 @@ export class FetchService {
         actionResults: results,
         extractedData,
       };
-    } finally {
-      if (page) {
-        await page.close();
-      }
-      await context.close();
-    }
+    });
   }
 }
