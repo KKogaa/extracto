@@ -98,6 +98,10 @@ test('rejects a submitted job with the reason, including a navigate action', asy
     403,
     { error: 'No permission record for other.example.com' },
   ]);
+  assert.deepEqual(await submit({ url: 'https://other.example.com/', actions: null }), [
+    403,
+    { error: 'No permission record for other.example.com' },
+  ]);
   assert.deepEqual(
     await submit({ url: permitted, actions: [{ type: 'navigate', url: 'https://other.example.com/' }] }),
     [403, { error: 'No permission record for other.example.com' }],

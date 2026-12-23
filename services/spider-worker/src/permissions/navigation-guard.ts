@@ -60,6 +60,18 @@ export class NavigationGuard {
     return targetInfo.browserContextId!;
   }
 
+  private async targetOf(requestId: string, frameId: string) {
+    try {
+      return (await this.session.send('Target.getTargetInfo', { targetId: frameId })).targetInfo;
+    } catch (error) {
+      if (String(error).includes('No target with given id')) {
+        return undefined;
+      }
+      await this.session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+      throw error;
+    }
+  }
+
   private track(event: any): void {
     const check = this.handle(event)
       .catch((error) => console.error('Navigation check failed:', error))
@@ -83,17 +95,15 @@ export class NavigationGuard {
 
     const refusal = event.responseErrorReason ? undefined : permissionRefusal(this.recordsPath, [request.url]);
     // Only pages and popups are targets here; a frame inside a page is not found and is left alone.
-    const target = refusal
-      ? await this.session.send('Target.getTargetInfo', { targetId: frameId }).catch(() => undefined)
-      : undefined;
+    const target = refusal ? await this.targetOf(requestId, frameId) : undefined;
 
-    if (target?.targetInfo.type !== 'page') {
+    if (target?.type !== 'page') {
       await this.session.send('Fetch.continueRequest', { requestId });
       return;
     }
 
     await this.session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
-    const watch = this.watches.get(target.targetInfo.browserContextId!);
+    const watch = this.watches.get(target.browserContextId!);
     if (watch && !watch.refusal) {
       watch.refusal = refusal;
       await watch.context.close();

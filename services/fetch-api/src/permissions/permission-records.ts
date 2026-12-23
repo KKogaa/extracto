@@ -85,6 +85,6 @@ export function permissionRefusal(recordsPath: string, urls: string[]): string |
   }
 }
 
-export function requestedUrls(url: string, actions: Action[] = []): string[] {
-  return [url, ...actions.flatMap((action) => (action.type === 'navigate' ? [action.url] : []))];
+export function requestedUrls(url: string, actions?: Action[] | null): string[] {
+  return [url, ...(actions ?? []).flatMap((action) => (action.type === 'navigate' ? [action.url] : []))];
 }

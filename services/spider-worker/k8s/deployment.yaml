@@ -30,12 +30,12 @@ spec:
           value: "production"
         - name: PERMISSION_RECORDS_PATH
           value: "/etc/extracto/permissions.json"
+        - name: QUEUE_CONCURRENCY
+          value: "2"
         volumeMounts:
         - name: permissions
           mountPath: /etc/extracto
           readOnly: true
-        - name: QUEUE_CONCURRENCY
-          value: "2"
         resources:
           requests:
             memory: "256Mi"

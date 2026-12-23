@@ -15,6 +15,7 @@ const record = { source: 'localhost', collect: ['/open'], startDate: '2000-01-01
 
 const service = new FetchService(recordsPath);
 const reached: string[] = [];
+const served: string[] = [];
 let permitted: Server;
 let forbidden: Server;
 let allowed: string;
@@ -54,7 +55,7 @@ const stopped = /Collection stopped: No permission record for 127\.0\.0\.1/;
 
 before(async () => {
   mock.method(console, 'error', () => {});
-  permitted = await serve(() => {});
+  permitted = await serve((path) => served.push(path));
   forbidden = await serve((path) => reached.push(path));
   allowed = `http://localhost:${port(permitted)}`;
   blocked = `http://127.0.0.1:${port(forbidden)}`;
@@ -80,6 +81,10 @@ test('collects a permitted page, following permitted redirects and leaving frame
   const framed = await run(page(`<iframe src="${blocked}/frame"></iframe>`));
   assert.equal(framed.statusCode, 200);
   assert.deepEqual(reached, ['/frame']);
+
+  const uncovered = await run(page(`<iframe src="${allowed}/closed-frame"></iframe>`));
+  assert.equal(uncovered.statusCode, 200);
+  assert.ok(served.includes('/closed-frame'));
 });
 
 test('refuses a queued job before opening a page, and applies a withdrawal without a restart', async () => {
