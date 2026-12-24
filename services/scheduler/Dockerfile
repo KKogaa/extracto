@@ -1,13 +1,22 @@
-FROM node:20-slim
+FROM node:20-bookworm-slim AS build
 
 WORKDIR /app
 
 COPY package*.json ./
-
-RUN npm ci --only=production
+RUN npm ci
 
 COPY . .
+RUN npm run build && npm prune --omit=dev
 
-RUN npm run build
+FROM node:20-bookworm-slim
 
-CMD ["npm", "start"]
+WORKDIR /app
+
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/src/schedules ./dist/schedules
+
+ENV SCHEDULES_DIR=./dist/schedules
+
+CMD ["node", "dist/index.js"]

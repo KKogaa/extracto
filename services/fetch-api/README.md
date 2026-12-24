@@ -140,9 +140,6 @@ Response:
 
 ## Docker
 
-> The image does not build yet: the Dockerfile installs production dependencies only, so
-> `tsc` is missing at `npm run build`.
-
 Build the image:
 
 ```bash
