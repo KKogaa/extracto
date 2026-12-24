@@ -74,17 +74,11 @@ npm start
 
 ## Docker
 
-Two Dockerfiles are provided:
-
-- `Dockerfile` — image containing Playwright + browser dependencies (used for
-  reference / standalone builds, ~1.4GB)
-- `Dockerfile.worker` — a second copy of that build. Nothing is deployed from it
-
-> Neither image builds yet: both Dockerfiles install production dependencies only, so
-> `tsc` is missing at `npm run build`.
+The image contains the compiled worker, Playwright's Chromium and its system
+libraries.
 
 ```bash
-docker build -t extracto-spider-worker -f Dockerfile.worker .
+docker build -t extracto-spider-worker .
 ```
 
 ## How It Works
@@ -142,7 +136,7 @@ extracto-spider-worker/
 │   │   └── index.ts                  # FetchJobData / FetchResult
 │   └── worker.ts                     # BullMQ worker entry point
 ├── examples/                         # sample action workflows
-├── Dockerfile / Dockerfile.worker
+├── Dockerfile
 └── k8s/                              # deployment manifests
 ```
 

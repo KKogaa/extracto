@@ -17,7 +17,7 @@ monorepo under `services/`.
 - **Tracks history** — products keep a rolling price history; real-estate listings
   are auto-delisted when they stop appearing in crawls.
 - **Containerized** — each service ships a `Dockerfile` and `k8s/` manifests. There is
-  no deployment pipeline yet; CI builds and tests.
+  no deployment pipeline yet; CI builds and tests, and checks the images on pull requests.
 
 ## Architecture
 
@@ -150,9 +150,8 @@ npm run dev
 ```
 
 ### Docker
-Each service has its own `Dockerfile` (the spider-worker also has `Dockerfile.worker`).
-None of them builds yet: they install production dependencies only, so `tsc` is missing
-at `npm run build`.
+Each service has its own `Dockerfile`; run `docker build` from the service folder. Pull
+requests build the images of the changed services for `linux/arm64` and smoke test them.
 
 ### Kubernetes
 Each service includes a `k8s/` directory with its deployment manifests.
