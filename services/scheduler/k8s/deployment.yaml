@@ -6,7 +6,7 @@ metadata:
   labels:
     app: extracto-scheduler
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app: extracto-scheduler
@@ -15,12 +15,10 @@ spec:
       labels:
         app: extracto-scheduler
     spec:
-      imagePullSecrets:
-      - name: ghcr-secret
       containers:
       - name: scheduler
         image: ghcr.io/kkogaa/extracto-scheduler:bbb57d8
-        imagePullPolicy: Always
+        imagePullPolicy: IfNotPresent
         env:
         - name: FETCH_API_URL
           value: "http://extracto-fetch-api.extracto.svc.cluster.local:3000"
