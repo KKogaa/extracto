@@ -52,6 +52,21 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  image-check:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t extracto-${{ matrix.service }} services/${{ matrix.service }}
+      - run: .github/scripts/smoke-image.sh ${{ matrix.service }} extracto-${{ matrix.service }}
+
   contracts:
     runs-on: ubuntu-latest
     defaults:
@@ -69,7 +84,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, build, contracts]
+    needs: [changes, build, image-check, contracts]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
