@@ -6,7 +6,7 @@ metadata:
   labels:
     app: extracto-fetch-api
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: extracto-fetch-api
@@ -15,12 +15,10 @@ spec:
       labels:
         app: extracto-fetch-api
     spec:
-      imagePullSecrets:
-      - name: ghcr-secret
       containers:
       - name: api
         image: ghcr.io/kkogaa/extracto-fetch-api:6cc29bc
-        imagePullPolicy: Always
+        imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 3000
           name: http
@@ -44,7 +42,7 @@ spec:
             memory: "128Mi"
             cpu: "100m"
           limits:
-            memory: "512Mi"
+            memory: "256Mi"
             cpu: "500m"
         livenessProbe:
           httpGet:

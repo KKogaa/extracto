@@ -7,6 +7,7 @@ metadata:
     app: extracto-storage-service
 spec:
   replicas: 1
+  minReadySeconds: 45
   selector:
     matchLabels:
       app: extracto-storage-service
@@ -15,12 +16,10 @@ spec:
       labels:
         app: extracto-storage-service
     spec:
-      imagePullSecrets:
-      - name: ghcr-secret
       containers:
       - name: storage
         image: ghcr.io/kkogaa/extracto-storage-service:7a4a9b3
-        imagePullPolicy: Always
+        imagePullPolicy: IfNotPresent
         env:
         - name: REDIS_HOST
           value: "redis.extracto.svc.cluster.local"
