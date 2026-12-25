@@ -160,9 +160,19 @@ permission. A record may be added only after its owner agrees in writing and tha
 
 ## What the card readers have not proven
 
-Live collection is **unproven**: the property parsers are tested only with invented pages,
-and nothing here has run against a real site or the real database. The invented pages follow
-what was seen by hand in a browser on 2026-12-25, with the text masked.
+On 2026-12-25 four plans were each run on one live page on the Pi:
+
+| Plan | Saved |
+|---|---|
+| Urbania | 29 of 30 cards |
+| Adondevivir | 29 of 30 cards |
+| Properati | 30 of 32 cards |
+| RoommatesPeru | 11 of 11 cards |
+
+This proves the first page only: **pages 2 to 10 are untested**. Properati's district reading was
+changed after that run and has not run on a live page. Every other plan is **unproven**. The test
+pages are invented; they follow what was seen by hand in a browser on 2026-12-25, with the text
+masked.
 
 | Site | Confirmed | On |
 |---|---|---|
@@ -181,10 +191,9 @@ Still unproven:
   the title decides; without words for a room it stays `unknown`.
 - **Roomver, people looking for a room:** none of the 9 cards was one, so the words "busco" and
   "buscando" are a precaution.
-- **RoommatesPeru, list pages:** the reader follows the structure of `/buscar` as described to
-  its author. No real page was compared with it.
-- **Properati:** a location without exactly four parts ("<area>, <district>, Lima, Lima") gives no
-  district.
+- **Properati:** a location is read only with exactly four parts, "<district>, <zone>, Lima, Lima"
+  or "<area>, <district>, Lima, Lima". The district is the second part, or else the first, when it
+  is a district of Lima province. Otherwise, as for a district of Callao, there is none.
 
 ## Where to see failures
 

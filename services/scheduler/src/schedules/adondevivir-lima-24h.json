@@ -61,7 +61,7 @@
       {
         "type": "navigate",
         "url": "{{url}}",
-        "waitUntil": "networkidle",
+        "waitUntil": "domcontentloaded",
         "timeout": 30000
       },
       {
