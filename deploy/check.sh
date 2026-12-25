@@ -43,8 +43,8 @@ def problems(resource):
     if kind in ("Secret", "Ingress", "Namespace"):
         yield f"{kind}/{name}: {kind} is not allowed"
     for pod in pod_specs(resource):
-        if name == "extracto-scheduler" and resource["spec"].get("replicas") != 1:
-            yield f"{kind}/{name}: must have 1 replica"
+        if name == "extracto-scheduler" and resource["spec"].get("replicas") != 0:
+            yield f"{kind}/{name}: must have 0 replicas"
         yield from (f"{kind}/{name}: {problem}" for problem in pod_problems(pod))
 
 

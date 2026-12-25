@@ -1,4 +1,4 @@
-import { load } from 'cheerio';
+import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
 import { plain, readLabelledFacts, toRoomCandidate } from './labelled-facts';
 
@@ -9,6 +9,18 @@ type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyT
 
 const LISTING_PATH = /^\/aquilerhabitaciones\/.+/i;
 const SOURCE_ID = /^\d+$/;
+const COMPARE_ID = /(?:^|\s)compare-(\d+)(?:\s|$)/;
+const SOMEONE_LOOKING = /\b(?:busco|buscando)\b/;
+const DISTRICT_PATH = /^\/distrito\/([^/]+)/i;
+const MONTHLY_SOLES = /^([\d.,]+) ?s\/\.? ?\/ ?mes$/;
+const LOWERCASE_WORDS = ['de', 'del'];
+const ACCENTED_DISTRICTS = new Map([
+  ['brena', 'Breña'],
+  ['jesus-maria', 'Jesús María'],
+  ['rimac', 'Rímac'],
+  ['san-martin-de-porres', 'San Martín de Porres'],
+  ['villa-maria-del-triunfo', 'Villa María del Triunfo'],
+]);
 const PERSON_LOOKING = 'personas buscando habitacion';
 const COUNTRY = 'peru';
 
@@ -39,6 +51,8 @@ export class RoomverStrategy implements ExtractionStrategy {
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
+    const [, districtSlug] = pathname.match(DISTRICT_PATH) ?? [];
+    if (districtSlug) return this.readCards(load(html), url, districtSlug);
     if (!LISTING_PATH.test(pathname)) return [];
 
     const labels = readLabelledFacts(load(html));
@@ -62,4 +76,45 @@ export class RoomverStrategy implements ExtractionStrategy {
       },
     ];
   }
+
+  private readCards($: CheerioAPI, pageUrl: string, districtSlug: string): ListingCandidate[] {
+    return $('div.property-item')
+      .toArray()
+      .map((element) => {
+        const card = $(element);
+        const link = card.find('h2.title a').first();
+        const title = link.text();
+        const href = link.attr('href') ?? '';
+        const { origin, pathname } = new URL(URL.canParse(href, pageUrl) ? href : '', pageUrl);
+        const source = {
+          listingId: card.find('a.homey_compare').attr('class')?.match(COMPARE_ID)?.[1],
+          domain: this.domain,
+          url: LISTING_PATH.test(pathname) ? `${origin}${pathname}` : undefined,
+        };
+        if (SOMEONE_LOOKING.test(plain(title))) return source;
+
+        return {
+          ...source,
+          operation: 'rent',
+          price: readMonthlySoles(card.find('span.item-price').first().text()),
+          district: districtOf(card.find('address.item-address').first().text(), districtSlug),
+          title,
+        };
+      });
+  }
+}
+
+function readMonthlySoles(text: string): { amount: string; currency: 'PEN' } | undefined {
+  const [, amount] = plain(text).match(MONTHLY_SOLES) ?? [];
+  return amount ? { amount, currency: 'PEN' } : undefined;
+}
+
+function districtOf(address: string, slug: string): string {
+  const words = slug.toLowerCase().split('-').filter(Boolean);
+  const spelled = address.split(',').find((part) => plain(part) === words.join(' '));
+  return spelled ?? ACCENTED_DISTRICTS.get(slug.toLowerCase()) ?? words.map(capitalize).join(' ');
+}
+
+function capitalize(word: string, index: number): string {
+  return index > 0 && LOWERCASE_WORDS.includes(word) ? word : word.charAt(0).toUpperCase() + word.slice(1);
 }

@@ -17,7 +17,7 @@ const DAILY_OR_TWICE = /^(\d+) (\d+)(?:,(\d+))? \* \* \*$/;
 const shipped: ScrapeSchedule[] = readdirSync(SCHEDULES).map((file) =>
   JSON.parse(readFileSync(join(SCHEDULES, file), 'utf-8')),
 );
-const enabled = shipped.filter((schedule) => schedule.enabled);
+const propertyPlans = shipped.filter(({ id }) => id !== 'falabella-celulares-12h');
 const byId = Object.fromEntries(shipped.map((schedule) => [schedule.id, schedule.scrapeConfig]));
 
 const submissions = async (schedule: ScrapeSchedule) => {
@@ -37,16 +37,16 @@ const submissions = async (schedule: ScrapeSchedule) => {
 };
 const urlsOf = async (id: string) => (await submissions(shipped.find((schedule) => schedule.id === id)!)).map(({ url }) => url);
 
-test('only the Lima property plans are enabled', () => {
-  assert.deepEqual(enabled.map(({ id }) => id).sort(), [
+test('only Urbania, Adondevivir, Properati and RoommatesPeru are enabled', () => {
+  const idsWhere = (enabled: boolean) => shipped.filter((schedule) => schedule.enabled === enabled).map(({ id }) => id).sort();
+
+  assert.deepEqual(idsWhere(true), [
     'adondevivir-lima-24h',
-    'nexoinmobiliario-lima-12h',
     'properati-lima-24h',
     'roommatesperu-lima-12h',
-    'roomver-lima-24h',
     'urbania-lima-24h',
   ]);
-  assert.deepEqual(shipped.filter((schedule) => !schedule.enabled).map(({ id }) => id), ['falabella-celulares-12h']);
+  assert.deepEqual(idsWhere(false), ['falabella-celulares-12h', 'nexoinmobiliario-lima-12h', 'roomver-lima-24h']);
 });
 
 test('no plan goes past page 10 of a search', async () => {
@@ -65,7 +65,7 @@ test('each site is searched by district, without repeating one or leaving a slot
   for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h', 'properati-lima-24h']) {
     assert.equal(new Set(searchesOf(id)).size, LIMA_DISTRICTS, id);
   }
-  for (const schedule of enabled) {
+  for (const schedule of propertyPlans) {
     const { searches = [] } = schedule.scrapeConfig;
     const urls = (await submissions(schedule)).map(({ url }) => url);
 
@@ -110,12 +110,12 @@ test('each site gets the address of its own pages', async () => {
 });
 
 test('no plan asks for a sort order', async () => {
-  const urls = (await Promise.all(enabled.map(({ id }) => urlsOf(id)))).flat();
+  const urls = (await Promise.all(propertyPlans.map(({ id }) => urlsOf(id)))).flat();
 
   assert.deepEqual(urls.filter((url) => /[?&]sort=|ordenado-por/.test(url)), []);
 });
 
-test('each run ends before the next plan starts', async () => {
+test('each run of a property plan ends before the next one starts, also with every plan on', async () => {
   const runsOf = async (schedule: ScrapeSchedule) => {
     assert.ok(cron.validate(schedule.schedule), schedule.id);
     const [, minute, first, second] = schedule.schedule.match(DAILY_OR_TWICE) ?? assert.fail(schedule.id);
@@ -123,7 +123,7 @@ test('each run ends before the next plan starts', async () => {
     const starts = [first, second].filter(Boolean).map((hour) => (Number(hour) * 60 + Number(minute)) * 60);
     return starts.map((start) => ({ id: schedule.id, start, end: start + seconds }));
   };
-  const runs = (await Promise.all(enabled.map(runsOf))).flat().sort((one, other) => one.start - other.start);
+  const runs = (await Promise.all(propertyPlans.map(runsOf))).flat().sort((one, other) => one.start - other.start);
 
   runs.forEach(({ id, end }, index) => {
     const next = runs[index + 1] ?? { ...runs[0], start: runs[0].start + DAY_SECONDS };
@@ -131,8 +131,8 @@ test('each run ends before the next plan starts', async () => {
   });
 });
 
-test('the enabled plans start at page 1 and keep the slowest shipped pace', () => {
-  for (const { id, scrapeConfig } of enabled) {
+test('the property plans start at page 1 and keep the slowest shipped pace', () => {
+  for (const { id, scrapeConfig } of propertyPlans) {
     const { pagination, rateLimit, actions } = scrapeConfig;
     assert.equal(pagination?.startPage ?? 1, 1, id);
     assert.ok(rateLimit.delayBetweenPages >= 3000 && Number(rateLimit.delayBetweenBatches) >= 8000, id);

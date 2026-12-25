@@ -81,17 +81,16 @@ A site is supported when extracto has a parser for it.
   schedule is off.
 
 **Property portals**
-- `urbania.pe` and `adondevivir.com`: read from their posting cards.
-- `properati.com.pe` and `nexoinmobiliario.pe`: read only from schema.org structured data.
-- `roommatesperu.com`: read from the cards of its list pages, and from a listing's page.
-- `roomver.com`: read only from a listing's page, so
-  [its schedule stores nothing yet](./services/storage-service/README.md#sources-that-store-nothing-yet).
+- `urbania.pe`, `adondevivir.com` and `properati.com.pe`: read from the cards of a search page.
+- `roomver.com`: read from the cards of a district page, or from a listing's page.
+- `roommatesperu.com`: read from the cards of its list pages, or from a listing's page.
+- `nexoinmobiliario.pe`: read only from schema.org structured data.
 
-Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules), on by
-default. Urbania, Adondevivir, Properati, Roomver and Nexo Inmobiliario are searched district by
-district.
+Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules). Those of
+Roomver and Nexo Inmobiliario are off. All but RoommatesPeru's search district by district.
 
 Live collection is **unproven**: the property parsers are tested only with invented pages.
+[What is not known yet about each site](./services/storage-service/README.md#what-the-card-readers-have-not-proven).
 
 For any other product site, a generic fallback picks up common JSON shapes from the data
 a job captures. It is best effort, not site support. Property extraction has no fallback.
@@ -113,10 +112,12 @@ storage-service README.
   CAPTCHAs, use proxies or rotate fingerprints.
 - **No second identity.** A refused request is not retried under another one.
 - **Defaults.** Starting the scheduler registers the enabled plans in
-  [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today one
-  plan for each of the six property portals, every 12 or 24 hours, with at most 10 pages
-  per search. The Falabella plan runs only if you enable it or run it by hand with
-  `--execute-now`. Every plan's jobs are rejected without a permission record.
+  [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today
+  Urbania, Adondevivir and Properati every 24 hours and RoommatesPeru every 12, with at most
+  10 pages per search. The Roomver, Nexo Inmobiliario and Falabella plans run only if you enable
+  them or run them by hand with `--execute-now`. On the Pi the scheduler ships with 0 replicas,
+  so no plan runs until you [turn it on](./docs/DEPLOY.md#turning-the-scheduler-on). Every
+  plan's jobs are rejected without a permission record.
 - **Permission records.** Nothing is collected without a
   [permission record](#permission-records). extracto does not check `robots.txt` or a
   site's terms: check those yourself before you record a permission.

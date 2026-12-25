@@ -237,6 +237,18 @@ test('a page with its number in the path is part of the search', async (t) => {
   );
 });
 
+test('a page past the end that redirects to the last one repeats its listings and has no next page', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const pager = ['PAGING_PREVIOUS', 'PAGING_1', 'PAGING_2', 'PAGING_3'].map((name) => `<a data-qa="${name}" href="${SEARCH}"></a>`);
+  const html = CARDS + pager.join('');
+
+  await fetched(`${SEARCH}?page=3`, html, undefined, { ...COLLECTION, page: 3, pages: 10 });
+  await fetched(`${SEARCH}?page=3`, html, undefined, { ...COLLECTION, page: 5, pages: 10 });
+
+  const lastPage = { problem: null, listings: CARD_KEYS, unread: [], hasNextPage: false };
+  assert.deepEqual(pages.map(({ reading }) => reading), [lastPage, lastPage]);
+});
+
 test('a page after the first that does not exist is empty, not a problem', async (t) => {
   const { outcomes, pages } = setUp(t);
   const fail = (page: number, status: number) =>
