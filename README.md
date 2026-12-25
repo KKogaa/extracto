@@ -109,8 +109,10 @@ storage-service README.
   by hand with `--execute-now`. Either plan's jobs are rejected without a permission
   record.
 - **Permission records.** Nothing is collected without a
-  [permission record](#permission-records). extracto does not check `robots.txt` or a
-  site's terms: check those yourself before you record a permission.
+  [permission record](#permission-records). extracto does not check a site's
+  terms: check those yourself before you record a permission.
+- **robots.txt.** A permitted page is collected only if the site's
+  [`robots.txt`](#robotstxt) allows it too, at the pace it asks for.
 
 ### Permission records
 
@@ -125,6 +127,7 @@ real file, and any agreement or contact detail, out of the repo.
 | `collect` | Path prefixes that may be collected; `/` is the whole site |
 | `startDate`, `endDate` | First and last day, `YYYY-MM-DD` in UTC |
 | `withdrawnDate` | Optional. The record stops permitting from this day |
+| `robotsExceptions` | Optional. Path prefixes the owner agreed to although `robots.txt` disallows them. They count only where the same record's `collect` covers the path |
 
 - Each record counts on its own: to withdraw a source, mark every record it has.
 - An unset path, a missing or invalid file, or an unknown field rejects every job.
@@ -135,6 +138,31 @@ real file, and any agreement or contact detail, out of the repo.
   permitted page makes are not.
 - **No record ships for Falabella or Urbania, so their jobs are rejected** until you add
   one.
+
+### robots.txt
+
+After the permission check, the Spider Worker reads `/robots.txt` of the site and follows
+the rules for `extracto`, or those for `*` if none name it. A refused job fails with the
+reason, in `GET /job/:jobId` and in the logs, and no content from it is saved. The API does
+not read `robots.txt`, so it still queues the job.
+
+| Answer to `/robots.txt` | Result |
+|---|---|
+| `200`, `text/plain`, up to 512 KiB | Its rules apply |
+| `404` or `410` | The site has no rules |
+| Any other status or content type, a larger file, no answer in 10 seconds, a network error | Nothing is collected from the site |
+| A redirect on the same host name, up to 5 | Followed |
+| A redirect to another host name | Nothing is collected from the site |
+
+- The rules are kept for 1 hour, so a change can take that long to apply. A failed read is
+  tried again after 1 minute.
+- `Crawl-delay` is respected between page requests to the same host name, across jobs. A
+  delay over 60 seconds refuses the job.
+- Use final URLs in jobs: a redirect is a page request too, so it waits for the delay again
+  and can time out.
+- `robotsExceptions` lifts a `Disallow` only. An unreadable `robots.txt` and the crawl
+  delay still apply.
+- As with permissions, only page navigations are checked.
 
 ## Quick Start
 

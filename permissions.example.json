@@ -6,7 +6,10 @@
       "/sales"
     ],
     "startDate": "2027-01-01",
-    "endDate": "2027-12-31"
+    "endDate": "2027-12-31",
+    "robotsExceptions": [
+      "/rentals/feed"
+    ]
   },
   {
     "source": "shop.example.org",

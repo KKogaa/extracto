@@ -241,6 +241,9 @@ sudo kubectl -n extracto create configmap extracto-permissions \
 fetch-api and spider-worker read it within a few minutes, without a restart. Releases don't
 touch it. To withdraw a source, set `withdrawnDate` on all its records and run the command again.
 
+Add `robotsExceptions` only once a release that knows the field runs on the Pi, and remove it
+before a rollback to an older one: an older release rejects the whole file, so every job is refused.
+
 ## Renewing the tokens
 
 | Secret | Ends | If it expires | Renew |

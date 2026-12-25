@@ -110,7 +110,9 @@ products / real-estate listings from `extractedData`.
 
 ## Scaling
 
-Workers are stateless and horizontally scalable — just run more replicas:
+Run one replica while a permitted site sets a `Crawl-delay` in its
+[`robots.txt`](../../README.md#robotstxt): each worker keeps the delay on its own, so two
+replicas would visit the site twice as often. Without one, run more replicas:
 
 ```bash
 # docker-compose
@@ -128,6 +130,13 @@ Each worker honors `QUEUE_CONCURRENCY` for in-process parallelism.
 extracto-spider-worker/
 ├── src/
 │   ├── config/                       # env-driven config
+│   ├── permissions/
+│   │   ├── permission-records.ts     # what the records permit (same file in fetch-api)
+│   │   ├── collection-gate.ts        # permission, then robots.txt, then the crawl delay
+│   │   └── navigation-guard.ts       # checks every page request in Chromium
+│   ├── robots/
+│   │   ├── robots-reader.ts          # requests and keeps each site's robots.txt
+│   │   └── robots-rules.ts           # parses and matches its rules
 │   ├── services/
 │   │   ├── fetch.service.ts          # Playwright orchestration (simple + actions)
 │   │   └── action-executor.service.ts # runs the action sequence
