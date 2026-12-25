@@ -108,6 +108,7 @@ export interface ProductExtractionResult {
 
 export interface ExtractionStrategy {
   readonly name: string;
+  readonly version: number | null;
   canHandle(data: any, url: string): boolean;
   extract(data: any, url: string, jobId?: string): Product[];
 }

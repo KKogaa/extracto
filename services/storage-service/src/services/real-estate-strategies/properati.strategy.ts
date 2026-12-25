@@ -22,6 +22,7 @@ const PROJECT_TITLE = /^lima,/i;
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
   readonly domain = 'properati.com.pe';
+  readonly version = 1;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);

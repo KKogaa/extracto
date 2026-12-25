@@ -3,6 +3,7 @@ import { BaseExtractionStrategy } from './base.strategy';
 
 export class GenericStrategy extends BaseExtractionStrategy implements ExtractionStrategy {
   readonly name = 'Generic';
+  readonly version = null;
 
   canHandle(data: any, url: string): boolean {
     return true;

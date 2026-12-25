@@ -29,6 +29,7 @@ const UNKNOWN_KIND: Kind = { rentalUnit: 'unknown', roommateOption: null, proper
 export class RoommatesPeruStrategy implements ExtractionStrategy {
   readonly name = 'RoommatesPeru';
   readonly domain = 'roommatesperu.com';
+  readonly version = 1;
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);

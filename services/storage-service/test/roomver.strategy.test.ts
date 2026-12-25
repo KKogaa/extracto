@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, mock, test } from 'node:test';
 import { RealEstateExtractorService } from '../src/services/real-estate-extractor.service';
+import { RoomverStrategy } from '../src/services/real-estate-strategies/roomver.strategy';
 
 const PAGE = readFileSync(join(__dirname, 'fixtures', 'roomver-listing.html'), 'utf-8');
 const DISTRICT_PAGE = readFileSync(join(__dirname, 'fixtures', 'roomver-district.html'), 'utf-8');
@@ -185,4 +186,8 @@ test('keeps the advertiser out of the listing, the rejections and the log', () =
 
   const output = [...results.map((result) => JSON.stringify(result)), ...logged];
   assert.doesNotMatch(output.join('\n'), ADVERTISER);
+});
+
+test('the parser has a version', () => {
+  assert.equal(new RoomverStrategy().version, 1);
 });

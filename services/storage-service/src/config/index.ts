@@ -11,6 +11,18 @@ export const CONFIG = {
     url: process.env.TURSO_DATABASE_URL || '',
     authToken: process.env.TURSO_AUTH_TOKEN || '',
   },
+  mongodb: {
+    url: process.env.MONGODB_URL || '',
+    user: process.env.MONGODB_USER || '',
+    password: process.env.MONGODB_PASSWORD || '',
+    database: 'extracto',
+    collection: 'raw_pages',
+    connectTimeoutMs: 5_000,
+    socketTimeoutMs: 9_000,
+    deadlineMs: 9_000,
+    // A MongoDB document holds 16 MiB; the rest of it is left for the other fields.
+    maxContentBytes: 15 * 1024 * 1024,
+  },
   nodeEnv: process.env.NODE_ENV || 'development',
   permissionRecordsPath: process.env.PERMISSION_RECORDS_PATH || '',
   queue: {

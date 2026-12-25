@@ -126,3 +126,7 @@ test('Adondevivir: the number before .html ties a card to its structured data', 
 
   assert.equal(candidate.publishedAt, '2026-03-04');
 });
+
+test('each posting card site has a parser version', () => {
+  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 1);
+});

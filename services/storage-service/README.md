@@ -219,6 +219,11 @@ Copy `.env.example` to `.env` and set:
 | `TURSO_DATABASE_URL` | none, required | `libsql://…` for Turso, or `file:local.db` for a local database |
 | `TURSO_AUTH_TOKEN` | empty | Required for a remote database |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | The queue |
+| `MONGODB_URL` | empty | `mongodb://host:port` of the raw page store, without user or password |
+| `MONGODB_USER`, `MONGODB_PASSWORD` | empty | The raw page store's login |
+
+The `MONGODB_*` variables are for the raw page store in `src/raw-pages/`. Nothing uses it
+yet, so the service starts without them.
 
 ## Migrations
 
@@ -303,6 +308,8 @@ and must be collected again.
    `src/services/extraction-strategies/` or `src/services/real-estate-strategies/`.
 2. Implement `canHandle(data, url)` to match the site's URL/structure.
 3. Register it with the corresponding extractor service.
+4. Give it a `version` of 1. A raw page records the version that read it, so whoever changes
+   what a parser reads raises it, also when the change is in a shared reader or normalizer.
 
 See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) for a full walkthrough.
 
@@ -326,6 +333,7 @@ extracto-storage-service/
 │   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings)
 │   │   ├── extraction-strategies/             # falabella / generic / base
 │   │   └── real-estate-strategies/            # one per property portal
+│   ├── raw-pages/                             # MongoDB store of fetched pages, not used yet
 │   ├── turso/                                 # client, migrations, stores
 │   ├── types/
 │   ├── index.ts                               # entry point
