@@ -6,6 +6,7 @@ resources:
 - ../../services/scheduler/k8s
 - ../../services/spider-worker/k8s
 - ../../services/storage-service/k8s
+- mongodb.yaml
 - redis.yaml
 patches:
 - target:
