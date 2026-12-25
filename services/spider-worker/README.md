@@ -115,10 +115,10 @@ Workers are stateless and horizontally scalable — just run more replicas:
 ```bash
 # docker-compose
 docker-compose up -d --scale worker=5
-
-# kubernetes
-kubectl scale deployment -n extracto spider-worker --replicas=5
 ```
+
+On the Pi, change `replicas` in `k8s/deployment.yaml` and merge it. Flux undoes a manual
+`kubectl scale` (see [the deployment guide](../../docs/DEPLOY.md)).
 
 Each worker honors `QUEUE_CONCURRENCY` for in-process parallelism.
 

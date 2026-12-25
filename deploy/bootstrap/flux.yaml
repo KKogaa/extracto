@@ -1,0 +1,51 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: extracto
+  namespace: extracto
+spec:
+  url: https://github.com/KKogaa/extracto
+  ref:
+    branch: deploy
+  interval: 2m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: extracto
+  namespace: extracto
+spec:
+  sourceRef:
+    kind: GitRepository
+    name: extracto
+  path: ./release
+  serviceAccountName: flux-deployer
+  prune: true
+  wait: true
+  interval: 10m
+  timeout: 5m
+  retryInterval: 2m
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata:
+  name: github
+  namespace: extracto
+spec:
+  type: github
+  address: https://github.com/KKogaa/extracto
+  secretRef:
+    name: github-status
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Alert
+metadata:
+  name: extracto
+  namespace: extracto
+spec:
+  providerRef:
+    name: github
+  eventSeverity: info
+  eventSources:
+  - kind: Kustomization
+    name: extracto

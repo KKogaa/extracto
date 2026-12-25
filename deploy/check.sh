@@ -2,6 +2,12 @@
 set -euo pipefail
 
 rendered=$(kustomize build "$(dirname "$0")/pi")
+bootstrap=$(kustomize build "$(dirname "$0")/bootstrap")
+
+if grep -qx 'kind: Secret' <<<"$bootstrap"; then
+  echo 'deploy/bootstrap: Secret is not allowed' >&2
+  exit 1
+fi
 
 python3 -c '
 import sys

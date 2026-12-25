@@ -94,7 +94,7 @@ Failures are not stored in the database. There are two places.
 examined from that reason. The log lasts as long as the pod's logs.
 
 ```bash
-kubectl logs -n extracto deployment/extracto-storage-service | grep job_outcome
+sudo kubectl logs -n extracto deployment/extracto-storage-service | grep job_outcome
 ```
 
 **Redis.** Jobs that failed in the worker stay in the queue's failed set, the newest 1,000.
@@ -139,18 +139,11 @@ address and token out of the repo, issues and logs.
 
 1. **Create the tables.** In this folder, after `npm ci`: `npm run migrate -- --remote`. Run
    it again whenever a release adds a migration, **before** deploying it.
-2. **Create the secret** on the cluster. The values must have no quotes in `.env`, because
-   `kubectl` would keep them. It prints no values.
-   ```bash
-   kubectl create namespace extracto --dry-run=client -o yaml | kubectl apply -f -
-   kubectl create secret generic turso-secret -n extracto \
-     --from-env-file=<(grep -E '^TURSO_(DATABASE_URL|AUTH_TOKEN)=' .env) \
-     --dry-run=client -o yaml | kubectl apply -f -
-   ```
-3. **Renew the token before it expires** (about 2027-03-25). Create a new one, replace it in
-   `.env`, repeat step 2 and run
-   `kubectl rollout restart deployment/extracto-storage-service -n extracto`. If it expires,
-   nothing is written and jobs wait in the queue.
+2. **Create the secret** `turso-secret` on the Pi, with
+   [step 5 of the deployment guide](../../docs/DEPLOY.md#5-create-turso-secret).
+3. **Renew the token before it expires** (about 2027-03-25), as in
+   [Renewing the tokens](../../docs/DEPLOY.md#renewing-the-tokens). If it expires, nothing is
+   written and jobs wait in the queue.
 
 ## Development
 
