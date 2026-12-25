@@ -34,13 +34,13 @@ test('any other link is not a next page', () => {
   assert.equal(hasNextPage('<a>3</a>', PAGE_2, 2, 'page'), false);
 });
 
-test('finds the next page in a pager without links', () => {
-  const button = (name: string) => `<button data-qa="${name}">3</button>`;
+test('finds the next page in a pager whose links have no page number', () => {
+  const button = (name: string) => `<a data-qa="${name}" href="/buscar/inventado">3</a>`;
 
   for (const name of ['PAGING_3', 'PAGING_10', 'PAGING_NEXT']) {
     assert.equal(hasNextPage(button(name), PAGE_2, 2, 'page'), true, name);
   }
-  for (const name of ['PAGING_1', 'PAGING_2', 'PAGING_PREV']) {
+  for (const name of ['PAGING_1', 'PAGING_2', 'PAGING_PREVIOUS']) {
     assert.equal(hasNextPage(button(name), PAGE_2, 2, 'page'), false, name);
   }
 });

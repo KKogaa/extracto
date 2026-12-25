@@ -24,10 +24,13 @@ test('reads the cards and not the structured data', () => {
   );
   assert.deepEqual([house.operation, house.propertyType, house.rentalUnit], ['rent', 'house', 'whole_home']);
   assert.deepEqual(house.price, { amount: 1234, currency: 'USD', usdAmount: null });
-  assert.deepEqual([house.bedrooms, house.bathrooms, house.areaM2], [3, 2, 80]);
+  assert.deepEqual([house.bedrooms, house.bathrooms, house.areaM2], [3, 2, 1080]);
+  assert.deepEqual([house.parking, house.balcony], [true, null]);
   assert.equal(house.district, 'Valle Inventado');
-  assert.deepEqual([apartment.propertyType, apartment.bedrooms, apartment.district], ['apartment', 1, 'Valle Inventado']);
-  assert.deepEqual(apartment.price, { amount: 950, currency: 'PEN', usdAmount: null });
+  assert.deepEqual([apartment.propertyType, apartment.district], ['apartment', 'Lima']);
+  assert.deepEqual([apartment.bedrooms, apartment.bathrooms, apartment.areaM2], [1, 1, 40]);
+  assert.deepEqual([apartment.parking, apartment.balcony], [null, true]);
+  assert.deepEqual(apartment.price, { amount: 3950, currency: 'PEN', usdAmount: null });
 });
 
 test('leaves a building project out without failing the page', () => {
@@ -38,23 +41,41 @@ test('leaves a building project out without failing the page', () => {
   assert.equal(metadata.errors, undefined);
 });
 
-test('either sign of a project is enough to leave it out', () => {
+test('any sign of a project is enough to leave it out', () => {
+  const home = PAGE.replace('<span>PROYECTO</span>', '')
+    .replace('Lima, Edificio Inventado', 'Departamento en Alquiler')
+    .replace('Desde S/.700', 'S/.700');
   const signs = [
-    ['<span>PROYECTO</span>', ''],
-    ['Desde S/.700', 'S/.700'],
-    ['<div data-test="snippet__price">Desde S/.700', '<b>Desde</b><div data-test="snippet__price">S/.700'],
-    ['<span>PROYECTO</span>\n      <a data-test="snippet__title">Departamento en Alquiler en Zona Azul</a>\n      <div data-test="snippet__price">Desde S/.700', '<div data-test="snippet__price">A partir de S/.700'],
+    ['Departamento en Alquiler</a>\n      <div data-test="snippet__price">S/.700', '<b>PROYECTO</b></a>\n      <div data-test="snippet__price">S/.700'],
+    ['Departamento en Alquiler</a>\n      <div data-test="snippet__price">S/.700', 'Lima, Edificio Inventado</a>\n      <div data-test="snippet__price">S/.700'],
+    ['S/.700', 'Desde S/.700'],
   ];
 
-  for (const [sign, without] of signs) {
-    assert.deepEqual(extract(PAGE.replace(sign, without)).unread, [['properati.com.pe', 'inv-3']], sign);
+  assert.equal(extract(home).listings.length, 3);
+  for (const [without, sign] of signs) {
+    assert.deepEqual(extract(home.replace(without, sign)).unread, [['properati.com.pe', 'inv-3']], sign);
   }
 });
 
-test('reads the type of a title with a second word before the operation', () => {
-  const typeOf = (kind: string) => extract(PAGE.replace('Casa en Alquiler', `${kind} en Alquiler`)).listings[0].propertyType;
+test('reads the type of a home from the start of its title', () => {
+  const typeOf = (start: string) => extract(PAGE.replace('Casa en Alquiler', start)).listings[0].propertyType;
 
-  assert.deepEqual([typeOf('Departamento amoblado'), typeOf('Local comercial')], ['apartment', 'commercial']);
+  assert.deepEqual(
+    ['Departamento amoblado en Alquiler', 'Oficina en Alquiler', 'Local Comercial'].map(typeOf),
+    ['apartment', 'office', 'commercial'],
+  );
+});
+
+test('keeps a home whose price is on request, without a price', () => {
+  const [house] = extract(PAGE.replace('USD1,234', 'Consultar precio')).listings;
+
+  assert.deepEqual([house.listingId, house.price], ['inv-1', null]);
+});
+
+test('takes no district from a location without its four parts', () => {
+  const [house] = extract(PAGE.replace('Zona Azul, Valle Inventado, Lima, Lima', 'Valle Inventado, Lima')).listings;
+
+  assert.equal(house.district, null);
 });
 
 test('a title that offers a room gives a room without the facts of the home', () => {

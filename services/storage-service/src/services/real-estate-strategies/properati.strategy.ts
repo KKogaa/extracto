@@ -1,11 +1,11 @@
 import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate } from '../../types/real-estate.types';
+import { readFeatureLabels } from './feature-labels';
 import {
   BATHROOMS,
   findWord,
   OPEN_ENDED_PRICE,
   OPERATION_WORDS,
-  ownDistrict,
   PROPERTY_TYPE_WORDS,
   readLabel,
   readMoney,
@@ -14,9 +14,10 @@ import {
 
 type Card = ReturnType<CheerioAPI>;
 
-const KIND_IN_TITLE = /^(\p{L}+(?: \p{L}+)?) en (?:alquiler|venta)\b/iu;
-const BEDROOMS = /^(\d+)(?:\s*(?:dorm|hab)\D*)?$/i;
-const PROJECT = /^(?:proyecto$|desde(?:$|\s*(?:S\/|US|\$)))/i;
+const KIND_IN_TITLE = /^(\p{L}+(?: \p{L}+)?) en\b/iu;
+const BEDROOMS = /^(\d+) dormitorios?$/i;
+const PROJECT = /^proyecto$/i;
+const PROJECT_TITLE = /^lima,/i;
 
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
@@ -43,12 +44,13 @@ export class ProperatiStrategy implements ExtractionStrategy {
       domain: this.domain,
       url: link && URL.canParse(link, pageUrl) ? new URL(link, pageUrl).href : undefined,
     };
-    const price = factOf('snippet__price');
-    if (OPEN_ENDED_PRICE.test(price) || textsOf('*').some((text) => PROJECT.test(text))) return source;
-
     const title = factOf('snippet__title');
+    const price = factOf('snippet__price');
+    const isProject = textsOf('*').some((text) => PROJECT.test(text));
+    if (isProject || PROJECT_TITLE.test(title) || OPEN_ENDED_PRICE.test(price)) return source;
+
     const kind = title.match(KIND_IN_TITLE)?.[1];
-    const properties = textsOf('div.properties *:not(:has(*))');
+    const { balcony, parking } = readFeatureLabels(textsOf('[data-test="principal-amenity-value"]'));
 
     return {
       ...source,
@@ -56,11 +58,18 @@ export class ProperatiStrategy implements ExtractionStrategy {
       propertyType: findWord(PROPERTY_TYPE_WORDS, [kind]),
       price: readMoney(price),
       bedrooms: factOf('bedrooms-value').match(BEDROOMS)?.[1],
-      bathrooms: readLabel(properties, BATHROOMS),
-      areaM2: readLabel(properties, TOTAL_AREA),
-      district: ownDistrict(factOf('snippet__location'), []),
+      bathrooms: readLabel([factOf('full-bathrooms-value')], BATHROOMS),
+      areaM2: readLabel([factOf('area-value')], TOTAL_AREA),
+      parking,
+      balcony,
+      district: districtOf(factOf('snippet__location')),
       category: kind,
       title,
     };
   }
+}
+
+function districtOf(location: string): string | undefined {
+  const parts = location.split(',');
+  return parts.length === 4 ? parts[1] : undefined;
 }

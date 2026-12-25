@@ -41,12 +41,13 @@ labels on a listing's page, and `roommatesperu.com` only from the labels on a li
 `needs_review`.
 
 **Building projects are left out.** A card for a building with many units (Urbania and
-Adondevivir: `data-posting-type="DEVELOPMENT"`; Properati: "PROYECTO" or a price "Desde …")
+Adondevivir: `data-posting-type="DEVELOPMENT"`; Properati: "PROYECTO", a title "Lima, …" or a price "Desde …")
 shows a starting price and ranges, not the facts of one home. It is counted in the log as
 `no price, area or bedrooms` and does not fail the page.
 
-**A Roomver listing's id is the last part of its link**, the only value known to be on both the
-district page and the listing's own page. If the site changes a link, the listing counts as new.
+**A Roomver listing's id is its number**, on both page types: `compare-<id>` on a card, "ID: <id>" on
+the listing's page. It is never taken from the link. A card whose title says "busco" or "buscando" is
+a person looking for a room, so it is left out like a building project.
 
 ## Rooms and whole homes
 
@@ -130,10 +131,12 @@ never complete. Neither is one that fits on a single page, nor any search of a o
 (RoommatesPeru and Nexo Inmobiliario). Links found only by those searches stay active, also
 after the advert is gone; `last_seen_at` says when each was last seen.
 
-Urbania's pager has no links: its buttons are recognised by `data-qa` (`PAGING_2`, `PAGING_NEXT`).
+Urbania's pager links have no page number, so they are recognised by `data-qa` (`PAGING_2`,
+`PAGING_NEXT`). A page past the end redirects to the last page: it repeats its cards, so it counts as
+read and shows nothing new.
 
-The next-page check is **unproven** on real sites. If every run of a search is incomplete,
-its links are never delisted.
+The next-page check was compared by hand with one Urbania search and has never run on a real
+site. If every run of a search is incomplete, its links are never delisted.
 
 ## Sources that store nothing yet
 
@@ -149,18 +152,27 @@ permission. A record may be added only after its owner agrees in writing and tha
 
 Live collection is **unproven**: the property parsers are tested only with invented pages,
 and nothing here has run against a real site or the real database. The invented pages follow
-the structure seen on one search page per site on 2026-12-25. Not known yet:
+what was seen by hand in a browser on 2026-12-25, with the text masked.
 
-- **Urbania:** whether `PAGING_NEXT` disappears on the last page. If it stays, every run is
-  incomplete and nothing is delisted.
-- **Properati:** how bathrooms and area are marked. They are read only from a text such as
-  "2 baños" or "80 m²" inside `div.properties`; any other form leaves them empty. Three more forms
-  are guesses: a title such as "Departamento en Alquiler …" (it gives the home type), bedrooms as
-  "3" or "3 dormitorios", and a location that ends "<district>, Lima, Lima".
-- **Roomver:** whether the number in `compare-<id>` is the "ID" of the listing's page, so neither
-  is used. A card does not say what is rented: "En departamento" is where the room is, so only the
-  title decides, and without words for a room it stays `unknown`. It is also not known whether a
-  district page mixes in people looking for a room.
+| Site | Confirmed | On |
+|---|---|---|
+| Urbania | Cards, building projects, the pager, `PAGING_NEXT` gone on the last page, a page past the end redirects to the last one | two pages of cards; one 3-page search for the end |
+| Adondevivir | Cards, building projects, links to the next page | two pages |
+| Properati | Id, link, title, price, location, bedrooms, bathrooms, area and amenities | one page, 32 cards |
+| Roomver | Cards: id, link, price, address | one page, 9 cards |
+| Roomver | The number of the card is the "ID" of the listing's page | one listing |
+
+Still unproven:
+
+- **Roomver, a listing's own page:** its reader needs the country label, and on the one page seen
+  only "ID" and "Tipo" were found as "label: value" text. Without the country it stores nothing. No
+  plan opens these pages.
+- **Roomver, what is rented:** all 9 cards said "En departamento", which is where the room is. Only
+  the title decides; without words for a room it stays `unknown`.
+- **Roomver, people looking for a room:** none of the 9 cards was one, so the words "busco" and
+  "buscando" are a precaution.
+- **Properati:** a location without exactly four parts ("<area>, <district>, Lima, Lima") gives no
+  district.
 
 ## Where to see failures
 

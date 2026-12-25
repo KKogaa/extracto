@@ -24,7 +24,7 @@ test('reads every fact the page labels', () => {
   assert.deepEqual(rejections, []);
   assert.deepEqual(listings, [
     {
-      listingId: 'cuarto-inventado',
+      listingId: '1234',
       domain: 'roomver.com',
       url: LINK,
       operation: 'rent',
@@ -106,16 +106,35 @@ test('only words that offer a room say what a card rents, not its place in an ap
 
 test('a listing has the same id on a district page and on its own page', () => {
   const [card] = extract(DISTRICT_PAGE, DISTRICT).listings;
+  const [listing] = extract().listings;
 
-  for (const link of [LINK, `${LINK}/`]) assert.equal(extract(PAGE, link).listings[0].listingId, card.listingId);
+  assert.deepEqual([card.listingId, listing.listingId], ['1234', '1234']);
+});
+
+test('takes no id from the link', () => {
+  const pages = [
+    extract(PAGE.replace('ID: 1234', ''), `${LINK}-1234`),
+    extract(DISTRICT_PAGE.replace('compare-1234', ''), DISTRICT),
+  ];
+
+  for (const { rejections } of pages) assert.deepEqual(rejections, [{ reason: 'no stable id', count: 1 }]);
+});
+
+test('skips a card of someone looking for a room', () => {
+  for (const title of ['Busco habitación inventada', 'Estudiante buscando cuarto inventado']) {
+    const { listings, unread } = extract(DISTRICT_PAGE.replace('Habitación amoblada inventada', title), DISTRICT);
+
+    assert.deepEqual(listings.map(({ listingId }) => listingId), ['1235'], title);
+    assert.deepEqual(unread, [['roomver.com', '1234']], title);
+  }
 });
 
 test('leaves out a card whose price is not in soles a month', () => {
   for (const [stated, other] of [['600<sup>S/</sup>', '600<sup>$</sup>'], ['<sub>/Mes</sub>', '<sub>/Noche</sub>']]) {
     const { listings, unread } = extract(DISTRICT_PAGE.replace(stated, other), DISTRICT);
 
-    assert.deepEqual(listings.map(({ listingId }) => listingId), ['espacio-inventado']);
-    assert.deepEqual(unread, [['roomver.com', 'cuarto-inventado']]);
+    assert.deepEqual(listings.map(({ listingId }) => listingId), ['1235']);
+    assert.deepEqual(unread, [['roomver.com', '1234']]);
   }
 });
 
@@ -123,7 +142,7 @@ test('rejects a card that does not link to a listing', () => {
   for (const link of ['https://roomver.com/perfil/inventado', 'https://[broken']) {
     const { rejections } = extract(DISTRICT_PAGE.replace(`${LINK}/`, link), DISTRICT);
 
-    assert.deepEqual(rejections, [{ reason: 'no stable id', count: 1 }], link);
+    assert.deepEqual(rejections, [{ reason: 'no link of its own', count: 1 }], link);
   }
 });
 

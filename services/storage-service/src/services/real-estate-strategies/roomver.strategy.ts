@@ -7,7 +7,10 @@ type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyT
   bathrooms?: number;
 };
 
-const LISTING_PATH = /^\/aquilerhabitaciones\/([^/]+)\/?$/i;
+const LISTING_PATH = /^\/aquilerhabitaciones\/.+/i;
+const SOURCE_ID = /^\d+$/;
+const COMPARE_ID = /(?:^|\s)compare-(\d+)(?:\s|$)/;
+const SOMEONE_LOOKING = /\b(?:busco|buscando)\b/;
 const DISTRICT_PATH = /^\/distrito\/([^/]+)/i;
 const MONTHLY_SOLES = /^([\d.,]+) ?s\/\.? ?\/ ?mes$/;
 const LOWERCASE_WORDS = ['de', 'del'];
@@ -66,7 +69,7 @@ export class RoomverStrategy implements ExtractionStrategy {
         ...toRoomCandidate(labels),
         ...(kind ?? UNKNOWN_KIND),
         rentalEvidence: kind ? { source: 'category', value: type } : null,
-        listingId: idFromPath(pathname),
+        listingId: labels.get('id')?.match(SOURCE_ID)?.[0],
         domain: this.domain,
         url: `${origin}${pathname}`,
         operation: 'rent',
@@ -79,26 +82,26 @@ export class RoomverStrategy implements ExtractionStrategy {
       .toArray()
       .map((element) => {
         const card = $(element);
-        const title = card.find('h2.title a').first();
-        const href = title.attr('href') ?? '';
+        const link = card.find('h2.title a').first();
+        const title = link.text();
+        const href = link.attr('href') ?? '';
         const { origin, pathname } = new URL(URL.canParse(href, pageUrl) ? href : '', pageUrl);
-        const listingId = idFromPath(pathname);
+        const source = {
+          listingId: card.find('a.homey_compare').attr('class')?.match(COMPARE_ID)?.[1],
+          domain: this.domain,
+          url: LISTING_PATH.test(pathname) ? `${origin}${pathname}` : undefined,
+        };
+        if (SOMEONE_LOOKING.test(plain(title))) return source;
 
         return {
-          listingId,
-          domain: this.domain,
-          url: listingId && `${origin}${pathname}`,
+          ...source,
           operation: 'rent',
           price: readMonthlySoles(card.find('span.item-price').first().text()),
           district: districtOf(card.find('address.item-address').first().text(), districtSlug),
-          title: title.text(),
+          title,
         };
       });
   }
-}
-
-function idFromPath(pathname: string): string | undefined {
-  return pathname.match(LISTING_PATH)?.[1].toLowerCase();
 }
 
 function readMonthlySoles(text: string): { amount: string; currency: 'PEN' } | undefined {
