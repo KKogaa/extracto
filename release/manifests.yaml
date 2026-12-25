@@ -229,7 +229,9 @@ spec:
               name: turso-secret
         - name: NODE_ENV
           value: production
-        image: ghcr.io/kkogaa/extracto/storage-service:f461d42fc517
+        - name: PERMISSION_RECORDS_PATH
+          value: /etc/extracto/permissions.json
+        image: ghcr.io/kkogaa/extracto/storage-service:e7e17edc45a2
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
@@ -239,8 +241,17 @@ spec:
           requests:
             cpu: 100m
             memory: 128Mi
+        volumeMounts:
+        - mountPath: /etc/extracto
+          name: permissions
+          readOnly: true
       nodeSelector:
         kubernetes.io/hostname: raspberrypi
+      volumes:
+      - configMap:
+          name: extracto-permissions
+          optional: true
+        name: permissions
 ---
 apiVersion: apps/v1
 kind: StatefulSet
