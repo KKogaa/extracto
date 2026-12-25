@@ -44,9 +44,10 @@ The queue listener inspects the scraped `url`:
 - If the domain matches a known real-estate site → real-estate extractor
 - Otherwise → product extractor
 
-Only `urbania.pe` has a property parser. URLs from `adondevivir.com`,
-`properati.com.pe` and `nexoinmobiliario.pe` also take the real-estate path, but no
-parser handles them: only the raw result is saved in `scrape_jobs`.
+`urbania.pe` and `adondevivir.com` are read from their posting cards, and
+`roommatesperu.com` and `roomver.com` from the labels on a listing's page.
+`properati.com.pe` and `nexoinmobiliario.pe` are read only from schema.org
+structured data: a page without it ends as `needs_review`.
 
 ## Installation
 

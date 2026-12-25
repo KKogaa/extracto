@@ -64,12 +64,12 @@ const REGIONS_AND_CITIES = [
   'Pucallpa',
 ];
 
-const OPERATION_WORDS: WordTable<RealEstateListing['operation']> = [
+export const OPERATION_WORDS: WordTable<RealEstateListing['operation']> = [
   [/vacacional|\btemporal\b|\btemporada\b/i, 'vacation_rental'],
   [/^(?!.*(?:vacacional|\btemporal\b|\btemporada\b)).*(?:alquiler|\brent)/i, 'rent'],
   [/\bventas?\b|\bsale\b/i, 'sale'],
 ];
-const PROPERTY_TYPE_WORDS: WordTable<RealEstateListing['propertyType']> = [
+export const PROPERTY_TYPE_WORDS: WordTable<RealEstateListing['propertyType']> = [
   [/departamento|apartment/i, 'apartment'],
   [/\bcasas?\b|\bhouse\b/i, 'house'],
   [/terreno|\bland\b/i, 'land'],
@@ -188,7 +188,7 @@ function readEntities($: CheerioAPI, site: string): { entities: JsonObject[]; un
   return { entities, unreadable: blocks.filter((block) => block === undefined).length };
 }
 
-function parseJson(text: string, site: string): unknown {
+export function parseJson(text: string, site: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
@@ -202,7 +202,7 @@ function idFromLink(link: string | undefined): string | undefined {
   return link ? new URL(link).pathname.match(/(\d+)\/?$/)?.[1] : undefined;
 }
 
-function findWord<T>(table: WordTable<T>, texts: (string | undefined)[]): T | undefined {
+export function findWord<T>(table: WordTable<T>, texts: (string | undefined)[]): T | undefined {
   return texts.map((text) => onlyMatch(table, text ?? '')).find((value) => value !== undefined);
 }
 
@@ -231,7 +231,7 @@ function readMaintenance(text: string): unknown {
   return /inclu[ií]d[oa]/i.test(text) && !/\bno\b/i.test(text) ? 'included' : undefined;
 }
 
-function readOffer(offers: unknown): unknown {
+export function readOffer(offers: unknown): unknown {
   if (!isJsonObject(offers)) return undefined;
   const amount = offers['@type'] === 'AggregateOffer' ? [offers.lowPrice, offers.highPrice] : offers.price;
   return { amount, currency: offers.priceCurrency };
@@ -241,7 +241,7 @@ function readLabel(labels: string[], pattern: RegExp): string | undefined {
   return labels.map((label) => label.match(pattern)?.[1]).find((value) => value !== undefined);
 }
 
-function ownDistrict(location: string, widerPlaces: string[]): string | undefined {
+export function ownDistrict(location: string, widerPlaces: string[]): string | undefined {
   const parts = location.split(',').map((part) => part.trim()).filter(Boolean);
   const wider = new Set([...REGIONS_AND_CITIES, ...widerPlaces].map(plain));
   const narrower = parts.filter((part) => !wider.has(plain(part)));
