@@ -222,6 +222,34 @@ test('a page that cannot be trusted is recorded with its problem', async (t) => 
   ]);
 });
 
+test('a page with its number in the path is part of the search', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const search = 'https://www.adondevivir.com/invented.html';
+  const collection = { ...COLLECTION, search, page: 2, pages: 3, pageParam: '/invented-pagina-{{page}}.html' };
+  const linked = `${CARDS}<a href="/invented-pagina-3.html">3</a>`;
+
+  await fetched('https://www.adondevivir.com/invented-pagina-2.html', linked, undefined, collection);
+  await fetched('https://www.adondevivir.com/other-pagina-2.html', linked, undefined, collection);
+
+  assert.deepEqual(
+    pages.map(({ reading }) => [reading.problem, reading.hasNextPage]),
+    [[null, true], ['the page left the search', false]],
+  );
+});
+
+test('a page after the first that does not exist is empty, not a problem', async (t) => {
+  const { outcomes, pages } = setUp(t);
+  const fail = (page: number, status: number) =>
+    outcomes.recordFailure({ jobId: 'job', url: SEARCH, collection: { ...COLLECTION, page } }, `HTTP status ${status}`, status);
+
+  await fail(2, 404);
+  await fail(1, 404);
+  await fail(2, 500);
+
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), [null, 'HTTP status 404', 'HTTP status 500']);
+  assert.deepEqual(pages[0].reading, { problem: null, listings: [], unread: [], hasNextPage: false });
+});
+
 test('a run of one page has a next page when a link of the search has any higher number', async (t) => {
   const { fetched, pages } = setUp(t);
   const linked = `${CARDS}<a href="?pagina=2">2</a>`;

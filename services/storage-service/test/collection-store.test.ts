@@ -39,14 +39,23 @@ async function setUp(t: TestContext) {
   };
   const record = (search: string, day: number, page: number, pages: number, read: PageReading) =>
     collections.recordPage({ search, startedAt: at(day).toISOString(), page, pages }, read, at(day, 1));
+  const run = async (search: string, day: number, read: PageReading) => {
+    await record(search, day, 1, 3, { ...read, hasNextPage: true });
+    await record(search, day, 2, 3, reading(['on the last page']));
+    await record(search, day, 3, 3, reading([]));
+  };
+  const runToTheCap = async (search: string, day: number, read: PageReading) => {
+    await record(search, day, 1, 2, { ...read, hasNextPage: true });
+    await record(search, day, 2, 2, reading(['on the last page']));
+  };
   const collect = async (day: number, ids: string[], search = SEARCH) => {
     await save(ids, day);
-    await record(search, day, 1, 1, reading(ids));
+    await run(search, day, reading(ids));
   };
   const rows = async (sql: string) => (await client.execute(sql)).rows.map((row) => Object.values({ ...row }));
   const active = async () => (await rows('SELECT listing_id FROM home_sources WHERE active = 1 ORDER BY 1')).flat();
   const states = () => rows('SELECT state, reason FROM collections ORDER BY search, started_at');
-  return { homes, save, record, collect, rows, active, states };
+  return { homes, save, record, run, runToTheCap, collect, rows, active, states };
 }
 
 test('a listing is inactive when the third complete collection in a row without it ends', async (t) => {
@@ -84,11 +93,12 @@ test('an incomplete collection marks nothing inactive, and neither counts nor re
 test('a collection is judged only when its last page arrives, in any order', async (t) => {
   const { record, rows, states } = await setUp(t);
 
-  await record(SEARCH, 1, 2, 2, reading(['b']));
+  await record(SEARCH, 1, 3, 3, reading([]));
+  await record(SEARCH, 1, 2, 3, reading(['b']));
   assert.deepEqual(await states(), [['open', null]]);
-  assert.deepEqual(await rows('SELECT page FROM collection_pages'), [[2]]);
+  assert.deepEqual(await rows('SELECT page FROM collection_pages ORDER BY page'), [[2], [3]]);
 
-  await record(SEARCH, 1, 1, 2, reading(['a'], { hasNextPage: true }));
+  await record(SEARCH, 1, 1, 3, reading(['a'], { hasNextPage: true }));
   assert.deepEqual(await states(), [['complete', null]]);
 });
 
@@ -128,12 +138,12 @@ test('a sighting starts the count again', async (t) => {
 });
 
 test('an advert that is listed but unreadable stays active', async (t) => {
-  const { save, collect, record, active } = await setUp(t);
+  const { save, collect, run, active } = await setUp(t);
   await collect(1, ['a', 'b']);
 
   for (const day of [2, 3, 4]) {
     await save(['b'], day);
-    await record(SEARCH, day, 1, 1, reading(['b', 'a'], { unread: [key('a')] }));
+    await run(SEARCH, day, reading(['b', 'a'], { unread: [key('a')] }));
   }
 
   assert.deepEqual(await active(), ['a', 'b']);
@@ -160,6 +170,34 @@ test('a listing still found by another search stays active', async (t) => {
   assert.deepEqual(await active(), ['a', 'b']);
 });
 
+test('runs that stop at the page cap mark nothing inactive', async (t) => {
+  const { collect, runToTheCap, active, states } = await setUp(t);
+  await collect(1, ['a', 'b']);
+
+  for (const day of [2, 3, 4, 5]) await runToTheCap(SEARCH, day, reading(['b']));
+
+  assert.deepEqual(await active(), ['a', 'b']);
+  assert.deepEqual((await states()).at(-1), ['incomplete', 'the run stops at page 2, so the search may have more']);
+});
+
+test('a listing that a capped search also found stays active until that search is read to its end', async (t) => {
+  const { collect, runToTheCap, active } = await setUp(t);
+  await collect(1, ['a', 'b']);
+  await runToTheCap(OTHER_SEARCH, 1, reading(['a']));
+
+  for (const day of [2, 3, 4, 5]) {
+    await runToTheCap(OTHER_SEARCH, day, reading(['b']));
+    await collect(day, ['b']);
+  }
+  assert.deepEqual(await active(), ['a', 'b']);
+
+  for (const day of [6, 7, 8]) {
+    await collect(day, ['b'], OTHER_SEARCH);
+    await collect(day, ['b']);
+  }
+  assert.deepEqual(await active(), ['b']);
+});
+
 test('recording a page again changes nothing', async (t) => {
   const { collect, record, rows } = await setUp(t);
   for (const day of [1, 2, 3]) await collect(day, day === 1 ? ['a', 'b'] : ['b']);
@@ -171,8 +209,8 @@ test('recording a page again changes nothing', async (t) => {
   ];
   const before = await everything();
 
-  await record(SEARCH, 3, 1, 1, reading(['b']));
-  await record(SEARCH, 3, 1, 1, reading([], { problem: 'invented failure' }));
+  await record(SEARCH, 3, 1, 3, reading(['b']));
+  await record(SEARCH, 3, 1, 3, reading([], { problem: 'invented failure' }));
 
   assert.deepEqual(await everything(), before);
 });

@@ -1,0 +1,86 @@
+{
+  "id": "properati-lima-24h",
+  "name": "Properati Lima Rentals - Every 24 Hours",
+  "description": "Scrape rentals of every type in each district of Lima, once a day",
+  "enabled": true,
+  "schedule": "0 10 * * *",
+  "scrapeConfig": {
+    "baseUrl": "https://www.properati.com.pe/s/{{search}}/alquiler",
+    "searches": [
+      "ancon",
+      "ate",
+      "barranco",
+      "brena",
+      "carabayllo",
+      "chaclacayo",
+      "chorrillos",
+      "cieneguilla",
+      "comas",
+      "el-agustino",
+      "independencia",
+      "jesus-maria",
+      "la-molina",
+      "la-victoria",
+      "lima-cercado",
+      "lince",
+      "los-olivos",
+      "lurigancho",
+      "lurin",
+      "magdalena-del-mar",
+      "miraflores",
+      "pachacamac",
+      "pucusana",
+      "pueblo-libre",
+      "puente-piedra",
+      "punta-hermosa",
+      "punta-negra",
+      "rimac",
+      "san-bartolo",
+      "san-borja",
+      "san-isidro",
+      "san-juan-de-lurigancho",
+      "san-juan-de-miraflores",
+      "san-luis",
+      "san-martin-de-porres",
+      "san-miguel",
+      "santa-anita",
+      "santa-maria-del-mar",
+      "santa-rosa",
+      "santiago-de-surco",
+      "surquillo",
+      "villa-el-salvador",
+      "villa-maria-del-triunfo"
+    ],
+    "pagination": {
+      "enabled": true,
+      "startPage": 1,
+      "endPage": 10,
+      "pageParam": "/s/{{search}}/alquiler/{{page}}"
+    },
+    "actions": [
+      {
+        "type": "navigate",
+        "url": "{{url}}",
+        "waitUntil": "networkidle",
+        "timeout": 30000
+      },
+      {
+        "type": "waitForTimeout",
+        "timeout": 3000
+      },
+      {
+        "type": "getText",
+        "selector": "body",
+        "saveTo": "data"
+      }
+    ],
+    "rateLimit": {
+      "delayBetweenPages": 3000,
+      "delayBetweenBatches": 8000,
+      "batchSize": 3
+    },
+    "options": {
+      "timeout": 30000
+    }
+  }
+}

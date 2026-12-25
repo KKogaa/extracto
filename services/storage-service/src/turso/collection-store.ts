@@ -7,6 +7,9 @@ const COLLECTIONS_BEFORE_DELISTING = 3;
 
 const LISTED_KEYS = '(domain, listing_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
 
+const THIRD_LATEST_COMPLETE_START = `(SELECT started_at FROM collections WHERE search = :search AND state = 'complete'
+  ORDER BY started_at DESC LIMIT 1 OFFSET ${COLLECTIONS_BEFORE_DELISTING - 1})`;
+
 export interface PageReading extends Omit<PageRecord, 'page'> {
   unread: ListingKey[];
 }
@@ -94,11 +97,13 @@ function setState({ search, startedAt }: CollectionKey, reason: string | null): 
 function delist(search: string, delistedAt: string): InStatement[] {
   return [
     {
-      sql: `UPDATE home_sources SET active = 0, delisted_at = ? WHERE active = 1
-        AND (domain, listing_id) IN (SELECT domain, listing_id FROM home_source_searches WHERE search = ?)
-        AND last_seen_at < (SELECT started_at FROM collections WHERE search = ? AND state = 'complete'
-          ORDER BY started_at DESC LIMIT 1 OFFSET ?)`,
-      args: [delistedAt, search, search, COLLECTIONS_BEFORE_DELISTING - 1],
+      sql: `UPDATE home_sources SET active = 0, delisted_at = :delistedAt WHERE active = 1
+        AND (domain, listing_id) IN (SELECT domain, listing_id FROM home_source_searches WHERE search = :search)
+        AND last_seen_at < ${THIRD_LATEST_COMPLETE_START}
+        AND (domain, listing_id) NOT IN (
+          SELECT domain, listing_id FROM home_source_searches JOIN collections USING (search)
+            WHERE search <> :search AND state <> 'complete' AND started_at >= ${THIRD_LATEST_COMPLETE_START})`,
+      args: { delistedAt, search },
     },
     {
       sql: `UPDATE homes SET active = 0, delisted_at = ? WHERE active = 1

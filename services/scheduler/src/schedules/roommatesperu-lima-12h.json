@@ -1,17 +1,11 @@
 {
-  "id": "urbania-san-isidro-12h",
-  "name": "Urbania San Isidro Apartments - Every 12 Hours",
-  "description": "Scrape apartment rentals in San Isidro, Lima every 12 hours",
-  "enabled": false,
-  "schedule": "0 */12 * * *",
+  "id": "roommatesperu-lima-12h",
+  "name": "Roommates Peru Lima and Callao - Every 12 Hours",
+  "description": "Scrape room rentals in Lima and Callao every 12 hours",
+  "enabled": true,
+  "schedule": "0 9,21 * * *",
   "scrapeConfig": {
-    "baseUrl": "https://urbania.pe/buscar/alquiler-de-departamentos-en-san-isidro--lima--lima",
-    "pagination": {
-      "enabled": true,
-      "startPage": 1,
-      "endPage": 50,
-      "pageParam": "page"
-    },
+    "baseUrl": "https://roommatesperu.com/",
     "actions": [
       {
         "type": "navigate",

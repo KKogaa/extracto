@@ -1,0 +1,67 @@
+{
+  "id": "nexoinmobiliario-lima-12h",
+  "name": "Nexo Inmobiliario Lima New Apartments - Every 12 Hours",
+  "description": "Scrape new apartments for sale in each district of Lima where the site lists any, every 12 hours",
+  "enabled": false,
+  "schedule": "15 9,21 * * *",
+  "scrapeConfig": {
+    "baseUrl": "https://nexoinmobiliario.pe/departamentos/{{search}}",
+    "searches": [
+      "ancon",
+      "ate",
+      "barranco",
+      "brena",
+      "carabayllo",
+      "chorrillos",
+      "comas",
+      "independencia",
+      "jesus-maria",
+      "la-molina",
+      "la-victoria",
+      "cercado-de-lima",
+      "lince",
+      "los-olivos",
+      "lurin",
+      "magdalena-del-mar",
+      "miraflores",
+      "pueblo-libre",
+      "punta-hermosa",
+      "rimac",
+      "san-bartolo",
+      "san-borja",
+      "san-isidro",
+      "san-juan-de-lurigancho",
+      "san-luis",
+      "san-martin-de-porres",
+      "san-miguel",
+      "santa-anita",
+      "santiago-de-surco",
+      "surquillo"
+    ],
+    "actions": [
+      {
+        "type": "navigate",
+        "url": "{{url}}",
+        "waitUntil": "networkidle",
+        "timeout": 30000
+      },
+      {
+        "type": "waitForTimeout",
+        "timeout": 3000
+      },
+      {
+        "type": "getText",
+        "selector": "body",
+        "saveTo": "data"
+      }
+    ],
+    "rateLimit": {
+      "delayBetweenPages": 3000,
+      "delayBetweenBatches": 8000,
+      "batchSize": 3
+    },
+    "options": {
+      "timeout": 30000
+    }
+  }
+}
