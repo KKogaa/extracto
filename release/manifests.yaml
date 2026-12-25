@@ -142,7 +142,7 @@ spec:
           value: America/Lima
         - name: NODE_ENV
           value: production
-        image: ghcr.io/kkogaa/extracto/scheduler:fba82c738207
+        image: ghcr.io/kkogaa/extracto/scheduler:b14ae4edc245
         imagePullPolicy: IfNotPresent
         name: scheduler
         resources:
@@ -248,7 +248,7 @@ spec:
           value: production
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:080df23f0b32
+        image: ghcr.io/kkogaa/extracto/storage-service:b14ae4edc245
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
