@@ -1,10 +1,12 @@
 import type { ListingCandidate, Money, RealEstateListing } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
+import { addressKey } from './address-key';
 import { detectRental, type AdvertText } from './roommate-detector';
 
 type RejectionReason = 'no stable id' | 'no link of its own' | 'no price, area or bedrooms';
 type RoomFacts = RealEstateListing & { roomAreaM2: number | null };
-type ListingFacts = RoomFacts & AdvertText & { rentalStated: boolean };
+type AddressFacts = RoomFacts & { address: string | null };
+type ListingFacts = AddressFacts & AdvertText & { rentalStated: boolean };
 type SharedArea = NonNullable<RealEstateListing['sharedAreas']>[number];
 type Options<T extends string> = Record<T, true>;
 
@@ -69,7 +71,7 @@ export function normalizeListings(candidates: ListingCandidate[]): {
     factsById.set(facts.listingId, earlier ? fillMissing(facts, earlier) : facts);
   }
 
-  const joined = [...factsById.values()].map(fillRental).map(applyRoomRule);
+  const joined = [...factsById.values()].map(fillRental).map(fillAddressKey).map(applyRoomRule);
   const listings = joined.filter(hasMainFact);
   const unread = joined.length - listings.length;
   if (unread > 0) rejected.set('no price, area or bedrooms', unread);
@@ -117,6 +119,7 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     smokingAllowed: readYesNo(candidate.smokingAllowed),
     sharedAreas: readSharedAreas(candidate.sharedAreas),
     addressKey: null,
+    address: readText(candidate.address),
     roomAreaM2: readPositive(candidate.roomAreaM2),
     rentalStated: readOption(RENTAL_UNITS, candidate.rentalUnit) !== null || rental.roommateOption !== null,
     category: readText(candidate.category),
@@ -148,8 +151,12 @@ function statesRental({ rentalUnit, roommateOption }: ListingFacts): boolean {
   return rentalUnit !== 'unknown' || roommateOption !== null;
 }
 
-function fillRental({ rentalStated, category, title, description, ...facts }: ListingFacts): RoomFacts {
+function fillRental({ rentalStated, category, title, description, ...facts }: ListingFacts): AddressFacts {
   return rentalStated ? facts : { ...facts, ...detectRental({ category, title, description }) };
+}
+
+function fillAddressKey({ address, ...facts }: AddressFacts): RoomFacts {
+  return facts.rentalUnit === 'whole_home' ? { ...facts, addressKey: addressKey(address, facts.district) } : facts;
 }
 
 function applyRoomRule({ roomAreaM2, ...listing }: RoomFacts): RealEstateListing {
@@ -160,7 +167,10 @@ function hasMainFact({ price, areaM2, bedrooms }: RealEstateListing): boolean {
   return price !== null || areaM2 !== null || bedrooms !== null;
 }
 
-function isRoomLike({ rentalUnit, roommateOption }: RealEstateListing): boolean {
+export function isRoomLike({
+  rentalUnit,
+  roommateOption,
+}: Pick<RealEstateListing, 'rentalUnit' | 'roommateOption'>): boolean {
   if (rentalUnit === 'unknown') return roommateOption === true;
   return rentalUnit !== 'whole_home';
 }
