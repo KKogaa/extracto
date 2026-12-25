@@ -135,6 +135,27 @@ test('a price that comes back after a page without it adds nothing', () => {
   assert.deepEqual(newPrices, []);
 });
 
+test('while the lead asks no price the home shows the current price of the next link, outside the history', () => {
+  const [home] = sharedHome();
+  const collect = (from: Home, day: number, page: RealEstateListing) => {
+    const { changedHomes, newPrices } = plan([from], day, page);
+    assert.deepEqual(newPrices, []);
+    return changedHomes[0];
+  };
+
+  const silentLead = collect(home, 3, listing({ price: null }));
+  const first = collect(silentLead, 4, elsewhere(asking(1800)));
+  const second = collect(first, 5, elsewhere(asking(1700)));
+  const again = collect(second, 6, listing({ price: null }));
+  const nobody = collect(again, 7, elsewhere({ price: null }));
+
+  assert.deepEqual(
+    [first, second, again, nobody].map(({ price }) => price?.amount),
+    [1800, 1700, 1700, undefined],
+  );
+  assert.equal(collect(nobody, 8, listing()).price?.amount, 1500);
+});
+
 test('when the lead is delisted the next link leads from its next collection', () => {
   const [home] = sharedHome();
   const left = delist(home, 'one.example.test');

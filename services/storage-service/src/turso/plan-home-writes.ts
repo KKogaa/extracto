@@ -96,12 +96,13 @@ function collect(home: Home, listing: RealEstateListing, firstSeenAt: string, ob
   const seen = { active: true, delistedAt: null, lastSeenAt: observedAt };
   const link: HomeLink = { domain, listingId, url, price, firstSeenAt, ...seen };
   const others = linksWithout(home, listing);
-  const activeOthers = others.filter(({ active }) => active);
-  const leads = activeOthers.every((other) => isSeenBefore(link, other));
+  const active = [...others.filter((other) => other.active), link].sort(bySeen);
+  const leads = active[0] === link;
 
   return {
     ...home,
-    ...nextFacts(home, factsOf(listing), leads, activeOthers.length > 0),
+    ...nextFacts(home, factsOf(listing), leads, active.length > 1),
+    price: active.find((other) => other.price)?.price ?? null,
     ...seen,
     links: [...others, link],
     lastPrice: leads ? nextPrice(home.lastPrice, price, observedAt) : home.lastPrice,
@@ -146,8 +147,8 @@ function isSamePrice(a: Price, b: Price): boolean {
   return a.amount === b.amount && a.currency === b.currency;
 }
 
-function isSeenBefore(a: HomeLink, b: HomeLink): boolean {
-  return a.firstSeenAt === b.firstSeenAt ? a.domain < b.domain : a.firstSeenAt < b.firstSeenAt;
+function bySeen(a: HomeLink, b: HomeLink): number {
+  return `${a.firstSeenAt} ${a.domain}` < `${b.firstSeenAt} ${b.domain}` ? -1 : 1;
 }
 
 function linksWithout({ links }: Home, listing: ListingId): HomeLink[] {
