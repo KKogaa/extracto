@@ -8,7 +8,7 @@ This is a **stateless, strategy-based** product extraction system that can handl
 
 1. **ExtractionStrategy Interface** - Each website implements this
 2. **ProductExtractorService** - Stateless orchestrator that auto-detects formats
-3. **ProductStorageService** - MongoDB persistence with upsert logic
+3. **TursoProductStore** - stores clean products in Turso
 4. **Website Strategies** - Pluggable extractors (Falabella, Generic, etc.)
 
 ### Benefits
@@ -16,7 +16,7 @@ This is a **stateless, strategy-based** product extraction system that can handl
 - ✅ **Stateless**: Pure functions, no side effects
 - ✅ **Extensible**: Add new sites by registering strategies
 - ✅ **Auto-detection**: Automatically selects the right parser
-- ✅ **Upsert logic**: Updates existing products, tracks price history
+- ✅ **One row per product**: Collecting it again updates it, price changes are kept
 - ✅ **Unique IDs**: Uses `domain:productId` composite key
 
 ## Usage
@@ -25,13 +25,9 @@ This is a **stateless, strategy-based** product extraction system that can handl
 
 \`\`\`typescript
 import { ProductExtractorService } from './services/product-extractor.service';
-import { ProductStorageService } from './services/product-storage.service';
+import { normalizeProducts } from './services/product-normalizer';
 
-// Initialize (stateless)
 const extractor = new ProductExtractorService();
-const storage = new ProductStorageService();
-
-await storage.connect();
 
 // Extract products (auto-detects format)
 const result = extractor.extractProducts(
@@ -43,9 +39,9 @@ const result = extractor.extractProducts(
 console.log(`Extracted ${result.metadata.totalExtracted} products`);
 console.log(`Strategy used: ${result.metadata.strategyUsed}`);
 
-// Store with upsert logic
-const stats = await storage.upsertProducts(result.products);
-console.log(`${stats.inserted} new, ${stats.updated} updated`);
+// Clean, then store with a TursoProductStore
+const { products } = normalizeProducts(result.products);
+await store.saveProducts(products, new Date());
 \`\`\`
 
 ### Adding a New Website Strategy
@@ -84,28 +80,6 @@ export class AmazonStrategy extends BaseExtractionStrategy implements Extraction
 extractor.registerStrategy(new AmazonStrategy());
 \`\`\`
 
-### Querying Products
-
-\`\`\`typescript
-// Get specific product
-const product = await storage.getProduct('falabella', '20897639');
-
-// Search products
-const products = await storage.searchProducts({
-  domain: 'falabella',
-  brand: 'XIAOMI',
-  minPrice: 500,
-  maxPrice: 1000,
-  limit: 20
-});
-
-// Get statistics
-const stats = await storage.getStats();
-console.log(stats.totalProducts);
-console.log(stats.byDomain);
-console.log(stats.byBrand);
-\`\`\`
-
 ## Data Model
 
 ### Product Schema
@@ -129,21 +103,10 @@ interface Product {
 }
 \`\`\`
 
-### Stored Product Schema
+### Stored data
 
-\`\`\`typescript
-interface StoredProduct extends Product {
-  uniqueKey: string;           // "domain:productId"
-  firstSeenAt: Date;
-  lastSeenAt: Date;
-  lastUpdatedAt: Date;
-  priceHistory: Array<{
-    price: ProductPrice;
-    recordedAt: Date;
-  }>;
-  version: number;             // Increments on update
-}
-\`\`\`
+See [the Turso tables](../../services/storage-service/README.md#turso-tables). `rawData` is
+not stored.
 
 ## Supported Formats
 
@@ -159,62 +122,13 @@ interface StoredProduct extends Product {
 - Supports various field naming conventions
 - Auto-detects product-like objects
 
-## Running the Example
+## Running the Check
 
-\`\`\`bash
-# Build
-npm run build
-
-# Run example with your data
-npm run dev src/example.ts
-\`\`\`
-
-## Integration with Queue System
-
-The product extraction can be integrated into your existing queue listener:
-
-\`\`\`typescript
-// In queue-listener.service.ts
-import { ProductExtractorService } from './product-extractor.service';
-import { ProductStorageService } from './product-storage.service';
-
-const productExtractor = new ProductExtractorService();
-const productStorage = new ProductStorageService();
-
-await productStorage.connect();
-
-worker.on('completed', async (job) => {
-  const result = job.returnvalue;
-  
-  // Extract products from scraped data
-  const extraction = productExtractor.extractProducts(
-    result.extractedData,
-    result.url,
-    result.jobId
-  );
-  
-  // Store products
-  if (extraction.products.length > 0) {
-    await productStorage.upsertProducts(extraction.products);
-    console.log(\`Stored \${extraction.products.length} products\`);
-  }
-});
-\`\`\`
-
-## MongoDB Indexes
-
-The system creates optimized indexes:
-- `uniqueKey` (unique)
-- `productId`
-- `source.domain`
-- `brand`
-- `price.amount`
-- `rating.value`
-- Text search on `name` and `brand`
+```bash
+# Extraction only, no database
+npx tsx src/test-extraction.ts
+```
 
 ## Price History
 
-The system automatically tracks price changes:
-- Adds entry to `priceHistory` when price changes
-- Keeps last 100 price entries
-- Useful for price tracking and trend analysis
+A price row is added when the amount or currency changes. The newest 100 are kept.

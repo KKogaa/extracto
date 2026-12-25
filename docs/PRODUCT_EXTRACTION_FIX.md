@@ -139,7 +139,7 @@ curl -X POST http://localhost:3000/api/jobs \
 ### Expected Result
 
 ```
-Job 12 completed, saving to MongoDB...
+Job 12 completed, storing its records...
 [DEBUG] extractedData exists: true
 [DEBUG] extractedData keys: [ 'productData' ]
 ✅ Extracted 48 products using Falabella strategy
