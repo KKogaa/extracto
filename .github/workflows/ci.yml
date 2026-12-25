@@ -115,6 +115,20 @@ jobs:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
 
+  probe:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          docker buildx version
+          docker buildx imagetools inspect ghcr.io/kkogaa/extracto/scheduler:000000000000 || true
+          docker buildx imagetools inspect ghcr.io/kkogaa/extracto-scheduler:000000000000 || true
+
   publish:
     needs: [changes, ci]
     if: "!cancelled() && github.event_name == 'push' && needs.ci.result == 'success'"
