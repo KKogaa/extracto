@@ -168,7 +168,7 @@ spec:
           value: /etc/extracto/permissions.json
         - name: QUEUE_CONCURRENCY
           value: "1"
-        image: ghcr.io/kkogaa/extracto/spider-worker:f461d42fc517
+        image: ghcr.io/kkogaa/extracto/spider-worker:c33a632f4caf
         imagePullPolicy: IfNotPresent
         name: worker
         resources:
