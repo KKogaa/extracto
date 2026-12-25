@@ -1,0 +1,184 @@
+import { contradicts, findHome } from '../services/home-matcher';
+import type { RealEstateListing } from '../types/real-estate.types';
+
+export type OfferFacts = Omit<RealEstateListing, 'listingId' | 'domain' | 'url'>;
+type Price = NonNullable<RealEstateListing['price']>;
+type ListingId = Pick<RealEstateListing, 'domain' | 'listingId'>;
+
+interface Sighting {
+  active: boolean;
+  delistedAt: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+export interface HomeLink extends ListingId, Sighting {
+  url: string;
+  price: Price | null;
+}
+
+export interface PricePoint extends Price {
+  observedAt: string;
+}
+
+export interface Home extends OfferFacts, Sighting {
+  homeId: string;
+  links: HomeLink[];
+  lastPrice: PricePoint | null;
+}
+
+export interface HomePage {
+  listings: RealEstateListing[];
+  homes: Home[];
+  observedAt: string;
+  newHomeId: () => string;
+}
+
+export type InHome<Row> = Row & Pick<Home, 'homeId'>;
+
+export interface HomeWrites {
+  newHomes: Home[];
+  changedHomes: Home[];
+  newLinks: InHome<HomeLink>[];
+  changedLinks: InHome<HomeLink>[];
+  newPrices: InHome<PricePoint>[];
+}
+
+export function planHomeWrites({ listings, homes, observedAt, newHomeId }: HomePage): HomeWrites {
+  const current = new Map(homes.map((home) => [home.homeId, home]));
+
+  for (const listing of listings) {
+    const changed = placeListing(listing, [...current.values()], observedAt, newHomeId);
+    changed.forEach((home) => current.set(home.homeId, home));
+  }
+
+  return compare(homes, [...current.values()]);
+}
+
+function placeListing(
+  listing: RealEstateListing,
+  homes: Home[],
+  observedAt: string,
+  newHomeId: () => string,
+): Home[] {
+  const home = homes.find(({ links }) => links.some((link) => isSameListing(link, listing)));
+  const known = home?.links.find((link) => isSameListing(link, listing));
+  if (known && known.lastSeenAt >= observedAt) return [];
+
+  const firstSeenAt = known?.firstSeenAt ?? observedAt;
+  if (home && !mustLeave(home, listing)) return [collect(home, listing, firstSeenAt, observedAt)];
+
+  const match = findHome(listing, homes) ?? emptyHome(newHomeId(), listing, observedAt);
+  const joined = collect(match, listing, firstSeenAt, observedAt);
+  return home ? [{ ...home, links: linksWithout(home, listing) }, joined] : [joined];
+}
+
+function mustLeave(home: Home, listing: RealEstateListing): boolean {
+  const others = linksWithout(home, listing).filter(({ active }) => active);
+  return others.length > 0 && (contradicts(listing, home) || others.some(({ domain }) => domain === listing.domain));
+}
+
+function emptyHome(homeId: string, listing: RealEstateListing, observedAt: string): Home {
+  return {
+    ...factsOf(listing),
+    homeId,
+    links: [],
+    lastPrice: null,
+    active: true,
+    delistedAt: null,
+    firstSeenAt: observedAt,
+    lastSeenAt: observedAt,
+  };
+}
+
+function collect(home: Home, listing: RealEstateListing, firstSeenAt: string, observedAt: string): Home {
+  const { domain, listingId, url, price } = listing;
+  const seen = { active: true, delistedAt: null, lastSeenAt: observedAt };
+  const link: HomeLink = { domain, listingId, url, price, firstSeenAt, ...seen };
+  const others = linksWithout(home, listing);
+  const activeOthers = others.filter(({ active }) => active);
+  const leads = activeOthers.every((other) => isSeenBefore(link, other));
+
+  return {
+    ...home,
+    ...nextFacts(home, factsOf(listing), leads, activeOthers.length > 0),
+    ...seen,
+    links: [...others, link],
+    lastPrice: leads ? nextPrice(home.lastPrice, price, observedAt) : home.lastPrice,
+    firstSeenAt: observedAt < home.firstSeenAt ? observedAt : home.firstSeenAt,
+    lastSeenAt: observedAt > home.lastSeenAt ? observedAt : home.lastSeenAt,
+  };
+}
+
+function nextFacts(home: Home, stated: OfferFacts, leads: boolean, shared: boolean): OfferFacts {
+  if (!shared) return stated;
+  return leads ? fillMissing(stated, home) : fillMissing(home, stated);
+}
+
+function fillMissing(preferred: OfferFacts, other: OfferFacts): OfferFacts {
+  const stated: Partial<OfferFacts> = Object.fromEntries(
+    Object.entries(preferred).filter(([, value]) => value !== null),
+  );
+  const { rentalUnit, roommateOption, rentalEvidence } = statesRental(preferred) ? preferred : other;
+  return {
+    ...other,
+    ...stated,
+    operation: preferred.operation === 'other' ? other.operation : preferred.operation,
+    propertyType: preferred.propertyType === 'other' ? other.propertyType : preferred.propertyType,
+    rentalUnit,
+    roommateOption,
+    rentalEvidence,
+  };
+}
+
+function statesRental({ rentalUnit, roommateOption }: OfferFacts): boolean {
+  return rentalUnit !== 'unknown' || roommateOption !== null;
+}
+
+function nextPrice(last: PricePoint | null, price: Price | null, observedAt: string): PricePoint | null {
+  if (!price) return last;
+  if (last && (last.observedAt >= observedAt || isSamePrice(last, price))) return last;
+  return { ...price, observedAt };
+}
+
+function isSamePrice(a: Price, b: Price): boolean {
+  if (a.usdAmount !== null && b.usdAmount !== null) return a.usdAmount === b.usdAmount;
+  return a.amount === b.amount && a.currency === b.currency;
+}
+
+function isSeenBefore(a: HomeLink, b: HomeLink): boolean {
+  return a.firstSeenAt === b.firstSeenAt ? a.domain < b.domain : a.firstSeenAt < b.firstSeenAt;
+}
+
+function linksWithout({ links }: Home, listing: ListingId): HomeLink[] {
+  return links.filter((link) => !isSameListing(link, listing));
+}
+
+function isSameListing(a: ListingId, b: ListingId): boolean {
+  return a.domain === b.domain && a.listingId === b.listingId;
+}
+
+function factsOf({ listingId, domain, url, ...facts }: RealEstateListing): OfferFacts {
+  return facts;
+}
+
+function compare(before: Home[], after: Home[]): HomeWrites {
+  const storedHomes = new Map(before.map((home) => [home.homeId, home]));
+  const storedLinks = before.flatMap(({ links }) => links);
+  const changed = after.filter((home) => home !== storedHomes.get(home.homeId));
+  const links = changed
+    .flatMap(({ homeId, links }) => links.map((link) => ({ homeId, link })))
+    .filter(({ link }) => !storedLinks.includes(link))
+    .map(({ homeId, link }) => ({ ...link, homeId }));
+  const isStored = (link: HomeLink) => storedLinks.some((stored) => isSameListing(stored, link));
+
+  return {
+    newHomes: changed.filter(({ homeId }) => !storedHomes.has(homeId)),
+    changedHomes: changed.filter(({ homeId }) => storedHomes.has(homeId)),
+    newLinks: links.filter((link) => !isStored(link)),
+    changedLinks: links.filter(isStored),
+    newPrices: changed.flatMap(({ homeId, lastPrice }) =>
+      lastPrice && lastPrice !== storedHomes.get(homeId)?.lastPrice ? [{ ...lastPrice, homeId }] : [],
+    ),
+  };
+}
