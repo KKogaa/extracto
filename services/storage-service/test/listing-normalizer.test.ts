@@ -239,6 +239,16 @@ test("drops the home's facts from a room-like offer and keeps the room's own are
   assert.deepEqual(facts({}), [3, 2, 90, 1500]);
 });
 
+test('rejects a room left with no main fact after the room rule', () => {
+  const room = candidate({ price: undefined, rentalUnit: 'private_room', bedrooms: 3 });
+
+  assert.deepEqual(normalizeListings([room]), {
+    listings: [],
+    rejections: [{ reason: 'no price, area or bedrooms', count: 1 }],
+  });
+  assert.equal(normalizeListings([{ ...room, roomAreaM2: 12 }]).listings[0].areaM2, 12);
+});
+
 test('drops a flag without evidence', () => {
   const listing = normalize({ roommateOption: true, bedrooms: 3 });
 

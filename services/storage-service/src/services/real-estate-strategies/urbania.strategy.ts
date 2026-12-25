@@ -11,7 +11,7 @@ interface Search {
 }
 
 const SITE = 'https://urbania.pe';
-const NUMBER = String.raw`\d(?:[\d.,]*\d)?`;
+const NUMBER = String.raw`\d(?:(?:[\d.,]|\s(?=\d{3}(?!\d)))*\d)?`;
 const SOLES = String.raw`S\/\.?`;
 const DOLLARS = String.raw`(?<![A-Z])(?:USD|US\$|U\$S|\$)`;
 const NO_SIGN = '';
@@ -24,15 +24,58 @@ const STUDIO = /^(?:monoambiente|studio)$/i;
 const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
 const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
+const REGIONS_AND_CITIES = [
+  'Perú',
+  'Amazonas',
+  'Áncash',
+  'Apurímac',
+  'Arequipa',
+  'Ayacucho',
+  'Cajamarca',
+  'Callao',
+  'Cusco',
+  'Huancavelica',
+  'Huánuco',
+  'Ica',
+  'Junín',
+  'La Libertad',
+  'Lambayeque',
+  'Lima',
+  'Loreto',
+  'Madre de Dios',
+  'Moquegua',
+  'Pasco',
+  'Piura',
+  'Puno',
+  'San Martín',
+  'Tacna',
+  'Tumbes',
+  'Ucayali',
+  'Chachapoyas',
+  'Huaraz',
+  'Abancay',
+  'Trujillo',
+  'Huancayo',
+  'Chiclayo',
+  'Iquitos',
+  'Puerto Maldonado',
+  'Cerro de Pasco',
+  'Moyobamba',
+  'Tarapoto',
+  'Pucallpa',
+];
+
 const OPERATION_WORDS: WordTable<RealEstateListing['operation']> = [
-  [/alquiler|\brent/i, 'rent'],
+  [/vacacional|\btemporal\b|\btemporada\b/i, 'vacation_rental'],
+  [/^(?!.*(?:vacacional|\btemporal\b|\btemporada\b)).*(?:alquiler|\brent)/i, 'rent'],
   [/\bventas?\b|\bsale\b/i, 'sale'],
 ];
 const PROPERTY_TYPE_WORDS: WordTable<RealEstateListing['propertyType']> = [
   [/departamento|apartment/i, 'apartment'],
-  [/\bcasas?\b|house/i, 'house'],
+  [/\bcasas?\b|\bhouse\b/i, 'house'],
   [/terreno|\bland\b/i, 'land'],
   [/oficina|office/i, 'office'],
+  [/\blocal(?:es)?[ -]comercial/i, 'commercial'],
 ];
 
 export class UrbaniaStrategy implements ExtractionStrategy {
@@ -42,10 +85,13 @@ export class UrbaniaStrategy implements ExtractionStrategy {
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
     const search = readSearch(url);
-    const entities = readEntities($);
+    const { entities, unreadable } = readEntities($);
     const cards = $('div[data-to-posting]').toArray();
     console.log(`Found ${cards.length} Urbania posting cards and ${entities.length} structured listings`);
 
+    if (cards.length === 0 && entities.length === 0 && unreadable > 0) {
+      throw new Error(`${unreadable} structured data blocks are not valid JSON`);
+    }
     if (cards.length === 0) return entities.map((entity) => this.readEntity(entity, search));
 
     const entitiesById = new Map(entities.map((entity) => [idFromLink(linkOf(entity.url)), entity]));
@@ -101,6 +147,7 @@ export class UrbaniaStrategy implements ExtractionStrategy {
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url, name]),
       price: readOffer(entity.offers),
       district: typeof location === 'string' ? ownDistrict(location, search.widerPlaces) : undefined,
+      publishedAt: isoDate(entity.datePosted),
       category: search.category,
       title: name,
       description: entity.description,
@@ -114,13 +161,15 @@ function readSearch(url: string): Search {
   return { category: category.replace(/-/g, ' '), widerPlaces: place.join('-en-').split('--').slice(1) };
 }
 
-function readEntities($: CheerioAPI): JsonObject[] {
-  return $('script[type="application/ld+json"]')
+function readEntities($: CheerioAPI): { entities: JsonObject[]; unreadable: number } {
+  const blocks = $('script[type="application/ld+json"]')
     .toArray()
-    .map((script) => parseJson($(script).text()))
+    .map((script) => parseJson($(script).text()));
+  const entities = blocks
     .filter(isJsonObject)
     .filter((block) => block['@type'] === 'RealEstateListing')
     .flatMap((block) => (Array.isArray(block.mainEntity) ? block.mainEntity.filter(isJsonObject) : [block]));
+  return { entities, unreadable: blocks.filter((block) => block === undefined).length };
 }
 
 function parseJson(text: string): unknown {
@@ -182,7 +231,7 @@ function readLabel(labels: string[], pattern: RegExp): string | undefined {
 
 function ownDistrict(location: string, widerPlaces: string[]): string | undefined {
   const parts = location.split(',').map((part) => part.trim()).filter(Boolean);
-  const wider = new Set(['Lima', 'Perú', ...widerPlaces].map(plain));
+  const wider = new Set([...REGIONS_AND_CITIES, ...widerPlaces].map(plain));
   const narrower = parts.filter((part) => !wider.has(plain(part)));
   const endsInUnknownCity = narrower.length === parts.length && parts.length >= 3;
   return narrower.at(endsInUnknownCity ? -2 : -1);

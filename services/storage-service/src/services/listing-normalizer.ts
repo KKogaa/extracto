@@ -67,8 +67,13 @@ export function normalizeListings(candidates: ListingCandidate[]): {
     factsById.set(facts.listingId, earlier ? fillMissing(facts, earlier) : facts);
   }
 
+  const joined = [...factsById.values()].map(applyRoomRule);
+  const listings = joined.filter(hasMainFact);
+  const unread = joined.length - listings.length;
+  if (unread > 0) rejected.set('no price, area or bedrooms', unread);
+
   return {
-    listings: [...factsById.values()].map(applyRoomRule),
+    listings,
     rejections: [...rejected].map(([reason, count]) => ({ reason, count })),
   };
 }
@@ -80,24 +85,16 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
   const url = readLink(candidate.url);
   if (url === null) return 'no link of its own';
 
-  const price = readPrice(candidate.price);
-  const areaM2 = readPositive(candidate.areaM2);
-  const bedrooms = readCount(candidate.bedrooms);
-  const roomAreaM2 = readPositive(candidate.roomAreaM2);
-  if (price === null && areaM2 === null && bedrooms === null && roomAreaM2 === null) {
-    return 'no price, area or bedrooms';
-  }
-
   return {
     listingId,
     domain: readText(candidate.domain) ?? url.hostname.replace(/^www\./, ''),
     url: url.href,
     operation: readOption(OPERATIONS, candidate.operation) ?? 'other',
     propertyType: readOption(PROPERTY_TYPES, candidate.propertyType) ?? 'other',
-    price,
+    price: readPrice(candidate.price),
     maintenance: candidate.maintenance === 'included' ? 'included' : readMoney(candidate.maintenance),
-    areaM2,
-    bedrooms,
+    areaM2: readPositive(candidate.areaM2),
+    bedrooms: readCount(candidate.bedrooms),
     bathrooms: readCount(candidate.bathrooms),
     district: readText(candidate.district, MAX_DISTRICT_LENGTH),
     balcony: readYesNo(candidate.balcony),
@@ -116,7 +113,7 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     smokingAllowed: readYesNo(candidate.smokingAllowed),
     sharedAreas: readSharedAreas(candidate.sharedAreas),
     addressKey: null,
-    roomAreaM2,
+    roomAreaM2: readPositive(candidate.roomAreaM2),
   };
 }
 
@@ -142,6 +139,10 @@ function statesRental({ rentalUnit, roommateOption }: ListingFacts): boolean {
 
 function applyRoomRule({ roomAreaM2, ...listing }: ListingFacts): RealEstateListing {
   return isRoomLike(listing) ? { ...listing, bedrooms: null, bathrooms: null, areaM2: roomAreaM2 } : listing;
+}
+
+function hasMainFact({ price, areaM2, bedrooms }: RealEstateListing): boolean {
+  return price !== null || areaM2 !== null || bedrooms !== null;
 }
 
 function isRoomLike({ rentalUnit, roommateOption }: RealEstateListing): boolean {

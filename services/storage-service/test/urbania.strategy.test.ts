@@ -102,6 +102,9 @@ test("uses the listing's own district, not the search's", () => {
   ].map((location) => read({ location }).district);
 
   assert.deepEqual(new Set(districts), new Set(['Otro Distrito']));
+  assert.equal(read({ location: 'La Punta, Callao' }).district, 'La Punta');
+  assert.equal(read({ location: 'La Punta, Callao, Callao' }).district, 'La Punta');
+  assert.equal(read({ location: 'Miraflores, Arequipa' }).district, 'Miraflores');
   assert.equal(read({ location: '' }).district, null);
   assert.equal(read({ location: 'Lima, Perú' }).district, null);
 });
@@ -136,6 +139,7 @@ test('keeps the price and currency the card shows', () => {
     ['US$ 1,500', { amount: 1500, currency: 'USD', usdAmount: null }],
     ['S/. 1,500', { amount: 1500, currency: 'PEN', usdAmount: null }],
     ['S/ 1,500 - USD 400', { amount: 1500, currency: 'PEN', usdAmount: 400 }],
+    ['S/ 3 500', null],
     ['EUR 500', { amount: 500, currency: null, usdAmount: null }],
     ['S/ 1,000 - S/ 2,000', null],
     ['S/ 1,000 - 2,000', null],
@@ -191,6 +195,32 @@ test('reads the type from the listing when the search does not state one', () =>
 
   assert.deepEqual([operation, propertyType], ['rent', 'office']);
   assert.equal(read({}, search('alquiler-de-casas-o-departamentos')).propertyType, 'other');
+});
+
+test('reads the operation and type that the search states', () => {
+  const stated = (slug: string) => {
+    const { operation, propertyType } = read({}, search(slug));
+    return [operation, propertyType];
+  };
+
+  assert.deepEqual(stated('alquiler-temporal-de-departamentos'), ['vacation_rental', 'apartment']);
+  assert.deepEqual(stated('alquiler-vacacional-de-casas'), ['vacation_rental', 'house']);
+  assert.deepEqual(stated('alquiler-de-locales-comerciales'), ['rent', 'commercial']);
+  assert.deepEqual(stated('venta-de-penthouse'), ['sale', 'other']);
+});
+
+test('reads the published date of a structured listing', () => {
+  const entity = { url: '/inmueble/900000003', offers: { price: 900 }, datePosted: '3/4/26' };
+
+  assert.equal(extract(structured(entity)).listings[0].publishedAt, '2026-03-04');
+});
+
+test('reports a page whose only source is not valid JSON', () => {
+  mock.method(console, 'error', () => {});
+  const { listings, metadata } = extract('<script type="application/ld+json">{ broken</script>');
+
+  assert.deepEqual(listings, []);
+  assert.match(metadata.errors?.join() ?? '', /1 structured data blocks are not valid JSON/);
 });
 
 test('skips a structured data block that is not valid JSON', () => {
