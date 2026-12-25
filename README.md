@@ -158,6 +158,9 @@ The container has `node dist/export-cli.js <file.csv>`. It only reads the databa
 - No file is written, and the reason is shown, when the latest collection of an included
   search is not complete, or when there is nothing to export. An older file at that path is
   left as it was, so check the exit code before importing it.
+- A search that was changed or removed after an incomplete run never runs again, so it keeps
+  blocking the file. To clear it, delete its rows from `home_source_searches`; homes that only
+  it found are then left out as without permission.
 - **Importing again in encaja does not remove anything.** A home the file leaves out (gone,
   delisted or no longer permitted) stays there with its last facts. Withdraw or expire the
   source in encaja to hide its homes.

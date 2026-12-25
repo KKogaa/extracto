@@ -109,7 +109,7 @@ function readableMoney(money: Money | null): { amount: string; currency: string 
 }
 
 function readableDistrict(district: string | null): string {
-  return district && district.length <= MAX_DISTRICT_LENGTH && !/[\d@]/.test(district) ? district : '';
+  return district && district.length <= MAX_DISTRICT_LENGTH && !/[\d@\uFFFD]/.test(district) ? district : '';
 }
 
 function yesOrNo(value: boolean | null): string {

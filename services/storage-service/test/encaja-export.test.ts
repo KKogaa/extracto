@@ -71,6 +71,8 @@ test('leaves a link encaja would reject, and a district holding digits, empty', 
   const [, row] = exported(planEncajaExport(snapshot([home('abc', { links, district: 'Lima 999' })]), permitted));
 
   assert.equal(row, 'abc,,2500,PEN,,,,,,,,,');
+  const [, misencoded] = exported(planEncajaExport(snapshot([home('def', { district: 'Jes\uFFFDs Mar\u00eda' })]), permitted));
+  assert.equal(misencoded, 'def,https://one.example.test/def,2500,PEN,,,,,,,,,');
 });
 
 test('leaves out and counts rooms, unknown units, sales and homes without facts', () => {
