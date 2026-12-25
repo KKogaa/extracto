@@ -104,6 +104,17 @@ test('a card from a list page keeps what the listing page said and updates the p
   assert.deepEqual(newPrices.map(({ amount }) => amount), [800]);
 });
 
+test('a card title of another kind adds no bedrooms and splits no shared home', () => {
+  const [room] = homesAfter(plan([], 1, listing({ rentalUnit: 'private_room', roommateOption: true, bedrooms: null })));
+  const studio = listing({ cardOnly: true, rentalUnit: 'whole_home', propertyType: 'apartment', bedrooms: 0 });
+
+  const [{ rentalUnit, bedrooms }] = plan([room], 2, studio).changedHomes;
+  const [shared] = sharedHome();
+  const { newHomes } = plan([shared], 3, listing({ cardOnly: true, rentalUnit: 'private_room', roommateOption: true }));
+
+  assert.deepEqual([rentalUnit, bedrooms, newHomes], ['private_room', null, []]);
+});
+
 test('a card without a price keeps the one already saved', () => {
   const [home] = homesAfter(plan([], 1, listing(asking(700))));
 

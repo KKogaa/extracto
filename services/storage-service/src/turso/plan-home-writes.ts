@@ -66,12 +66,21 @@ function placeListing(
   if (known && known.lastSeenAt >= observedAt) return [];
 
   const firstSeenAt = known?.firstSeenAt ?? observedAt;
-  const sighted = listing.cardOnly ? { ...listing, price: listing.price ?? known?.price ?? null } : listing;
+  const sighted = listing.cardOnly ? addToStored(listing, home, known) : listing;
   if (home && !mustLeave(home, sighted)) return [collect(home, sighted, firstSeenAt, observedAt)];
 
   const match = findHome(sighted, homes) ?? emptyHome(newHomeId(), sighted, observedAt);
   const joined = collect(match, sighted, firstSeenAt, observedAt);
   return home ? [{ ...home, links: linksWithout(home, listing) }, joined] : [joined];
+}
+
+function addToStored(card: RealEstateListing, home?: Home, known?: HomeLink): RealEstateListing {
+  const price = card.price ?? known?.price ?? null;
+  if (!home || !statesRental(home)) return { ...card, price };
+
+  const { rentalUnit, roommateOption, rentalEvidence, propertyType } = home;
+  const bedrooms = home.bedrooms ?? (card.rentalUnit === rentalUnit ? card.bedrooms : null);
+  return { ...card, price, rentalUnit, roommateOption, rentalEvidence, propertyType, bedrooms };
 }
 
 function mustLeave(home: Home, listing: RealEstateListing): boolean {
@@ -118,12 +127,7 @@ function nextFacts(
   { leads, shared, cardOnly }: { leads: boolean; shared: boolean; cardOnly?: true },
 ): OfferFacts {
   if (!shared && !cardOnly) return stated;
-  if (!leads) return fillMissing(home, stated);
-
-  const facts = fillMissing(stated, home);
-  if (!cardOnly || !statesRental(home)) return facts;
-  const { rentalUnit, roommateOption, rentalEvidence } = home;
-  return { ...facts, rentalUnit, roommateOption, rentalEvidence };
+  return leads ? fillMissing(stated, home) : fillMissing(home, stated);
 }
 
 function fillMissing(preferred: OfferFacts, other: OfferFacts): OfferFacts {
