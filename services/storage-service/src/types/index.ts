@@ -10,6 +10,18 @@ export interface FetchResult {
   extractedData?: Record<string, any>;
 }
 
+export interface CollectionPage {
+  search: string;
+  startedAt: string;
+  page: number;
+  pages: number;
+  pageParam?: string;
+}
+
+export interface StoredJob extends Pick<FetchResult, 'jobId' | 'url'> {
+  collection?: CollectionPage;
+}
+
 export interface ActionResult {
   success: boolean;
   action: any;

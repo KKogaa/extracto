@@ -1,4 +1,5 @@
 import { initial } from './001-initial';
+import { collections } from './002-collections';
 
 export interface Migration {
   version: number;
@@ -6,4 +7,4 @@ export interface Migration {
   statements: string[];
 }
 
-export const MIGRATIONS: Migration[] = [initial];
+export const MIGRATIONS: Migration[] = [initial, collections];

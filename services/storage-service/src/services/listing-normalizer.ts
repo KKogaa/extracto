@@ -1,4 +1,4 @@
-import type { ListingCandidate, Money, RealEstateListing } from '../types/real-estate.types';
+import type { ListingCandidate, ListingKey, Money, RealEstateListing } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import { addressKey } from './address-key';
 import { detectRental, type AdvertText } from './roommate-detector';
@@ -57,6 +57,7 @@ const LINK_OR_EMAIL = /@|:\/\/|www\.|\S\.\p{L}{2,}/iu;
 export function normalizeListings(candidates: ListingCandidate[]): {
   listings: RealEstateListing[];
   rejections: Rejection[];
+  unread: ListingKey[];
 } {
   const factsById = new Map<string, ListingFacts>();
   const rejected = new Map<RejectionReason, number>();
@@ -73,12 +74,15 @@ export function normalizeListings(candidates: ListingCandidate[]): {
 
   const joined = [...factsById.values()].map(fillRental).map(fillAddressKey).map(applyRoomRule);
   const listings = joined.filter(hasMainFact);
-  const unread = joined.length - listings.length;
-  if (unread > 0) rejected.set('no price, area or bedrooms', unread);
+  const unread = joined
+    .filter((listing) => !hasMainFact(listing))
+    .map(({ domain, listingId }): ListingKey => [domain, listingId]);
+  if (unread.length > 0) rejected.set('no price, area or bedrooms', unread.length);
 
   return {
     listings,
     rejections: [...rejected].map(([reason, count]) => ({ reason, count })),
+    unread,
   };
 }
 

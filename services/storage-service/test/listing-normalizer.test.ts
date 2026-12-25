@@ -50,6 +50,7 @@ test('leaves every fact that is not stated missing', () => {
       },
     ],
     rejections: [],
+    unread: [],
   });
 });
 
@@ -325,6 +326,7 @@ test('rejects a room left with no main fact after the room rule', () => {
   assert.deepEqual(normalizeListings([room]), {
     listings: [],
     rejections: [{ reason: 'no price, area or bedrooms', count: 1 }],
+    unread: [['urbania.pe', '900000001']],
   });
   assert.equal(normalizeListings([{ ...room, roomAreaM2: 12 }]).listings[0].areaM2, 12);
 });
