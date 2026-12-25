@@ -168,7 +168,7 @@ spec:
           value: /etc/extracto/permissions.json
         - name: QUEUE_CONCURRENCY
           value: "1"
-        image: ghcr.io/kkogaa/extracto/spider-worker:5b1bb0af1d59
+        image: ghcr.io/kkogaa/extracto/spider-worker:37fa64088c05
         imagePullPolicy: IfNotPresent
         name: worker
         resources:
@@ -229,7 +229,7 @@ spec:
               name: turso-secret
         - name: NODE_ENV
           value: production
-        image: ghcr.io/kkogaa/extracto/storage-service:ad3f8111d088
+        image: ghcr.io/kkogaa/extracto/storage-service:37fa64088c05
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
