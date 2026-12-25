@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <title>Invented listings in structured data</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "RealEstateListing",
+        "url": "/inmueble/alquiler-invented-111",
+        "datePosted": "2026-03-04",
+        "offers": { "@type": "Offer", "price": 2345, "priceCurrency": "PEN" },
+        "mainEntity": {
+          "@type": "Apartment",
+          "identifier": { "@type": "PropertyValue", "value": "INV-1" },
+          "name": "Departamento ficticio en alquiler",
+          "description": "Departamento inventado para pruebas.",
+          "numberOfBedrooms": 2,
+          "numberOfBathroomsTotal": 1,
+          "floorSize": { "@type": "QuantitativeValue", "value": 64, "unitCode": "MTK" },
+          "petsAllowed": true,
+          "amenityFeature": [
+            { "name": "Cochera", "value": true },
+            { "name": "Balcón", "value": true },
+            { "name": "Amoblado", "value": true }
+          ],
+          "additionalProperty": { "@type": "PropertyValue", "name": "Mantenimiento", "value": 150, "unitCode": "PEN" },
+          "address": {
+            "@type": "PostalAddress",
+            "streetAddress": "Calle Imaginaria 123",
+            "addressLocality": "Valle Inventado",
+            "addressRegion": "Lima"
+          }
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          { "@type": "Organization", "name": "Sitio inventado", "identifier": "ORG-1" },
+          {
+            "@type": "House",
+            "url": "/inmueble/venta-invented-222",
+            "name": "Casa ficticia en venta",
+            "offers": { "@type": "Offer", "price": 98765, "priceCurrency": "USD" }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body></body>
+</html>

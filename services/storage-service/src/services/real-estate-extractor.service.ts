@@ -3,6 +3,7 @@ import { normalizeListings } from './listing-normalizer';
 import { PostingCardStrategy } from './real-estate-strategies/posting-card.strategy';
 import { RoommatesPeruStrategy } from './real-estate-strategies/roommates-peru.strategy';
 import { RoomverStrategy } from './real-estate-strategies/roomver.strategy';
+import { SchemaOrgStrategy } from './real-estate-strategies/schema-org.strategy';
 
 const PROPERTY_DOMAINS = ['urbania.pe', 'adondevivir.com', 'properati.com.pe', 'nexoinmobiliario.pe', 'roommatesperu.com', 'roomver.com'];
 
@@ -14,6 +15,8 @@ export class RealEstateExtractorService {
     this.registerStrategy(new PostingCardStrategy('Adondevivir', 'adondevivir.com'));
     this.registerStrategy(new RoommatesPeruStrategy());
     this.registerStrategy(new RoomverStrategy());
+    this.registerStrategy(new SchemaOrgStrategy('Properati', 'properati.com.pe'));
+    this.registerStrategy(new SchemaOrgStrategy('Nexoinmobiliario', 'nexoinmobiliario.pe'));
   }
 
   registerStrategy(strategy: ExtractionStrategy): void {
