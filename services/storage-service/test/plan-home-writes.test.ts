@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { planHomeWrites, type Home, type HomeWrites } from '../src/turso/plan-home-writes';
+import type { RealEstateListing } from '../src/types/real-estate.types';
+
+const at = (day: number) => new Date(Date.UTC(2026, 0, day)).toISOString();
+const listing = (facts: Partial<RealEstateListing> = {}): RealEstateListing => ({
+  listingId: '900000001',
+  domain: 'one.example.test',
+  url: 'https://one.example.test/900000001',
+  operation: 'rent',
+  propertyType: 'apartment',
+  price: { amount: 1500, currency: 'PEN', usdAmount: null },
+  maintenance: null,
+  areaM2: 60.5,
+  bedrooms: 2,
+  bathrooms: 1,
+  district: 'Distrito Inventado',
+  balcony: null,
+  parking: null,
+  petsAllowed: null,
+  furnished: null,
+  publishedAt: null,
+  rentalUnit: 'whole_home',
+  roommateOption: null,
+  rentalEvidence: null,
+  bathroomType: null,
+  maxOccupants: null,
+  currentHousemates: null,
+  tenantPreference: null,
+  billsIncluded: null,
+  minimumStayMonths: null,
+  visitorsAllowed: null,
+  smokingAllowed: null,
+  sharedAreas: null,
+  addressKey: 'key-of-unit-502',
+  ...facts,
+});
+const elsewhere = (facts: Partial<RealEstateListing> = {}) =>
+  listing({ listingId: '800000001', domain: 'two.example.test', url: 'https://two.example.test/800000001', ...facts });
+const asking = (amount: number, currency: 'PEN' | 'USD' | null = 'PEN', usdAmount: number | null = null) => ({
+  price: { amount, currency, usdAmount },
+});
+
+function plan(homes: Home[], day: number, ...listings: RealEstateListing[]): HomeWrites {
+  const ids = Array.from({ length: listings.length }, (_, index) => `home-${day}-${index}`);
+  return planHomeWrites({ listings, homes, observedAt: at(day), newHomeId: () => ids.shift() ?? 'no-more-ids' });
+}
+
+const homesAfter = ({ newHomes, changedHomes }: HomeWrites) => [...changedHomes, ...newHomes];
+const sharedHome = () => homesAfter(plan(homesAfter(plan([], 1, listing())), 2, elsewhere()));
+const delist = (home: Home, ...domains: string[]): Home => ({
+  ...home,
+  links: home.links.map((link) =>
+    domains.includes(link.domain) ? { ...link, active: false, delistedAt: at(3) } : link,
+  ),
+});
+const linkIds = (home: Home) => home.links.map(({ listingId }) => listingId);
+
+test('a new listing gets a home, a link and a first price', () => {
+  const writes = plan([], 1, listing());
+
+  assert.deepEqual(writes.newHomes.map(({ homeId }) => homeId), ['home-1-0']);
+  assert.deepEqual(writes.newLinks.map(({ homeId, listingId }) => [homeId, listingId]), [['home-1-0', '900000001']]);
+  assert.deepEqual(writes.newPrices, [
+    { homeId: 'home-1-0', observedAt: at(1), amount: 1500, currency: 'PEN', usdAmount: null },
+  ]);
+  assert.deepEqual([writes.changedHomes, writes.changedLinks], [[], []]);
+});
+
+test('a home with one active link becomes what the newest page says, missing facts too', () => {
+  const [home] = homesAfter(plan([], 1, listing({ petsAllowed: true })));
+
+  const { changedHomes, newPrices } = plan([home], 2, listing({ bathrooms: null, areaM2: 61, price: null }));
+
+  const [{ petsAllowed, bathrooms, areaM2, price }] = changedHomes;
+  assert.deepEqual([petsAllowed, bathrooms, areaM2, price], [null, null, 61, null]);
+  assert.deepEqual(newPrices, []);
+});
+
+test('in a shared home the lead updates what it states and the others only fill what is missing', () => {
+  const [home] = sharedHome();
+
+  const [filled] = homesAfter(plan([home], 3, elsewhere({ petsAllowed: true, district: 'Otro Distrito' })));
+  assert.deepEqual([filled.petsAllowed, filled.district], [true, 'Distrito Inventado']);
+
+  const [led] = homesAfter(plan([filled], 4, listing({ petsAllowed: false, district: null })));
+  assert.deepEqual([led.petsAllowed, led.district], [false, 'Distrito Inventado']);
+
+  const [again] = homesAfter(plan([led], 5, elsewhere({ petsAllowed: true })));
+  assert.equal(again.petsAllowed, false);
+});
+
+test('an unstated operation or property type never replaces a stated one', () => {
+  const [home] = homesAfter(plan(sharedHome(), 3, listing({ operation: 'other', propertyType: 'other' })));
+
+  assert.deepEqual([home.operation, home.propertyType], ['rent', 'apartment']);
+});
+
+test('what is rented, the flag and the evidence come together from one link', () => {
+  const [home] = sharedHome();
+  const rental = ({ rentalUnit, roommateOption, rentalEvidence }: Home) => [rentalUnit, roommateOption, rentalEvidence];
+  const evidence = { source: 'words', value: 'departamento completo' } as const;
+  const stated = { roommateOption: false, rentalEvidence: evidence };
+
+  const [silentLead] = homesAfter(plan([home], 3, listing({ rentalUnit: 'unknown' })));
+  assert.deepEqual(rental(silentLead), ['whole_home', null, null]);
+
+  const [follower] = homesAfter(plan([home], 3, elsewhere(stated)));
+  assert.deepEqual(rental(follower), ['whole_home', null, null]);
+
+  const [lead] = homesAfter(plan([home], 3, listing(stated)));
+  assert.deepEqual(rental(lead), ['whole_home', false, evidence]);
+});
+
+test('only a real change of the price the lead asks adds a price', () => {
+  const [home] = homesAfter(plan([], 1, listing(asking(3700, 'PEN', 1000))));
+  const added = (facts: Partial<RealEstateListing>) => plan([home], 2, listing(facts)).newPrices.length;
+
+  assert.equal(added(asking(3700, 'PEN', 1000)), 0);
+  assert.equal(added(asking(3800, 'PEN', 1000)), 0);
+  assert.equal(added(asking(3700, 'PEN', 1100)), 1);
+  assert.equal(added(asking(3700, 'PEN')), 0);
+  assert.equal(added(asking(3700, 'USD')), 1);
+  assert.equal(added(asking(3800, 'PEN')), 1);
+  assert.equal(added({ price: null }), 0);
+});
+
+test('a price that comes back after a page without it adds nothing', () => {
+  const [home] = homesAfter(plan(homesAfter(plan([], 1, listing())), 2, listing({ price: null })));
+
+  const { changedHomes, newPrices } = plan([home], 3, listing());
+
+  assert.equal(changedHomes[0].price?.amount, 1500);
+  assert.deepEqual(newPrices, []);
+});
+
+test('while the lead asks no price the home shows the current price of the next link, outside the history', () => {
+  const [home] = sharedHome();
+  const collect = (from: Home, day: number, page: RealEstateListing) => {
+    const { changedHomes, newPrices } = plan([from], day, page);
+    assert.deepEqual(newPrices, []);
+    return changedHomes[0];
+  };
+
+  const silentLead = collect(home, 3, listing({ price: null }));
+  const first = collect(silentLead, 4, elsewhere(asking(1800)));
+  const second = collect(first, 5, elsewhere(asking(1700)));
+  const again = collect(second, 6, listing({ price: null }));
+  const nobody = collect(again, 7, elsewhere({ price: null }));
+
+  assert.deepEqual(
+    [first, second, again, nobody].map(({ price }) => price?.amount),
+    [1800, 1700, 1700, undefined],
+  );
+  assert.equal(collect(nobody, 8, listing()).price?.amount, 1500);
+});
+
+test('when the lead is delisted the next link leads from its next collection', () => {
+  const [home] = sharedHome();
+  const left = delist(home, 'one.example.test');
+
+  const { changedHomes, newPrices } = plan([left], 4, elsewhere({ ...asking(1800), petsAllowed: true }));
+
+  assert.deepEqual([changedHomes[0].price?.amount, changedHomes[0].petsAllowed], [1800, true]);
+  assert.deepEqual(newPrices.map(({ amount }) => amount), [1800]);
+});
+
+test('a link that contradicts its shared home leaves, whether it leads or not', () => {
+  const [home] = sharedHome();
+
+  for (const leaving of [listing({ bedrooms: 3 }), elsewhere({ parking: true, areaM2: 80 })]) {
+    const { newHomes, changedHomes, newLinks, changedLinks } = plan([home], 3, leaving);
+
+    assert.deepEqual(newHomes.map(linkIds), [[leaving.listingId]]);
+    assert.deepEqual(changedHomes.map(({ homeId }) => homeId), [home.homeId]);
+    assert.equal(changedHomes[0].links.some(({ listingId }) => listingId === leaving.listingId), false);
+    assert.deepEqual(newLinks, []);
+    assert.deepEqual(changedLinks.map(({ homeId }) => homeId), ['home-3-0']);
+  }
+});
+
+test('a link that leaves joins another home when exactly one matches', () => {
+  const other = homesAfter(plan([], 2, elsewhere({ listingId: '800000009', addressKey: 'key-of-unit-503' })));
+  const [home] = sharedHome();
+
+  const { newHomes, changedHomes } = plan([home, ...other], 3, listing({ addressKey: 'key-of-unit-503' }));
+
+  assert.deepEqual(newHomes, []);
+  assert.deepEqual(changedHomes.map(linkIds), [['800000001'], ['800000009', '900000001']]);
+});
+
+test('a missing address or area does not make a link leave', () => {
+  const [home, ...others] = homesAfter(plan(sharedHome(), 3, listing({ addressKey: null, areaM2: null })));
+
+  assert.deepEqual(others, []);
+  assert.deepEqual([home.links.length, home.addressKey, home.areaM2], [2, 'key-of-unit-502', 60.5]);
+});
+
+test('a listing with a new id joins the home whose old link of that site is delisted', () => {
+  const [home] = sharedHome();
+  const returned = listing({ listingId: '900000002' });
+
+  assert.equal(plan([home], 4, returned).newHomes.length, 1);
+
+  const { newHomes, changedHomes } = plan([delist(home, 'one.example.test')], 4, returned);
+  assert.deepEqual(newHomes, []);
+  assert.deepEqual(changedHomes.map(linkIds), [['900000001', '800000001', '900000002']]);
+});
+
+test('an old link leaves when it returns to a home with a newer active link of its site', () => {
+  const [home] = sharedHome();
+  const [replaced] = homesAfter(plan([delist(home, 'one.example.test')], 4, listing({ listingId: '900000002' })));
+
+  const { newHomes, changedHomes } = plan([replaced], 5, listing());
+
+  assert.deepEqual(newHomes.map(linkIds), [['900000001']]);
+  assert.deepEqual(changedHomes.map(linkIds), [['800000001', '900000002']]);
+});
+
+test('the link seen first leads even when its page is stored later', () => {
+  const [home] = homesAfter(plan([], 2, elsewhere(asking(1800))));
+
+  const { changedHomes, newPrices } = plan([home], 1, listing());
+
+  assert.deepEqual(
+    [changedHomes[0].price?.amount, changedHomes[0].firstSeenAt, changedHomes[0].lastSeenAt],
+    [1500, at(1), at(2)],
+  );
+  assert.deepEqual(newPrices, []);
+  assert.deepEqual(plan(changedHomes, 3, listing()).newPrices.map(({ amount }) => amount), [1500]);
+});
+
+test('a listing already seen at that time or later changes nothing', () => {
+  const [home] = homesAfter(plan([], 2, listing()));
+  const nothing: HomeWrites = { newHomes: [], changedHomes: [], newLinks: [], changedLinks: [], newPrices: [] };
+
+  assert.deepEqual(plan([home], 2, listing(asking(1400))), nothing);
+  assert.deepEqual(plan([home], 1, listing(asking(1400))), nothing);
+});
+
+test('two active listings of one site at one address stay as two homes', () => {
+  const { newHomes } = plan([], 1, listing(), listing({ listingId: '900000002' }));
+
+  assert.deepEqual(newHomes.map(linkIds), [['900000001'], ['900000002']]);
+});

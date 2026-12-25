@@ -1,0 +1,388 @@
+import assert from 'node:assert/strict';
+import { test, TestContext } from 'node:test';
+import type { Client } from '@libsql/client';
+import { createTursoClient } from '../src/turso/client';
+import { TursoHomeStore } from '../src/turso/home-store';
+import { migrate } from '../src/turso/migrate';
+import { MIGRATIONS } from '../src/turso/migrations';
+import type { RealEstateListing } from '../src/types/real-estate.types';
+
+const at = (day: number) => new Date(Date.UTC(2026, 0, day));
+const seen = (day: number) => at(day).toISOString();
+const asking = (amount: number): Pick<RealEstateListing, 'price'> => ({
+  price: { amount, currency: 'PEN', usdAmount: null },
+});
+const bare = (facts: Partial<RealEstateListing> = {}): RealEstateListing => ({
+  listingId: '900000001',
+  domain: 'one.example.test',
+  url: 'https://one.example.test/900000001',
+  operation: 'other',
+  propertyType: 'other',
+  price: null,
+  maintenance: null,
+  areaM2: null,
+  bedrooms: null,
+  bathrooms: null,
+  district: null,
+  balcony: null,
+  parking: null,
+  petsAllowed: null,
+  furnished: null,
+  publishedAt: null,
+  rentalUnit: 'unknown',
+  roommateOption: null,
+  rentalEvidence: null,
+  bathroomType: null,
+  maxOccupants: null,
+  currentHousemates: null,
+  tenantPreference: null,
+  billsIncluded: null,
+  minimumStayMonths: null,
+  visitorsAllowed: null,
+  smokingAllowed: null,
+  sharedAreas: null,
+  addressKey: null,
+  ...facts,
+});
+const flat = (facts: Partial<RealEstateListing> = {}) =>
+  bare({
+    operation: 'rent',
+    propertyType: 'apartment',
+    ...asking(1500),
+    areaM2: 60.5,
+    bedrooms: 2,
+    bathrooms: 1,
+    district: 'Distrito Inventado',
+    rentalUnit: 'whole_home',
+    addressKey: 'key-of-unit-502',
+    ...facts,
+  });
+const elsewhere = (facts: Partial<RealEstateListing> = {}) =>
+  flat({ listingId: '800000001', domain: 'two.example.test', url: 'https://two.example.test/800000001', ...facts });
+const room = (facts: Partial<RealEstateListing> = {}) =>
+  bare({
+    operation: 'rent',
+    propertyType: 'apartment',
+    ...asking(700),
+    areaM2: 12,
+    district: 'Distrito Inventado',
+    rentalUnit: 'private_room',
+    roommateOption: true,
+    rentalEvidence: { source: 'category', value: 'habitaciones' },
+    ...facts,
+  });
+
+async function emptyStore(t: TestContext): Promise<{ client: Client; store: TursoHomeStore }> {
+  const client = createTursoClient({ url: ':memory:', authToken: '' });
+  t.after(() => client.close());
+  await migrate(client, MIGRATIONS);
+  let homes = 0;
+  return { client, store: new TursoHomeStore(client, () => `home-${++homes}`) };
+}
+
+async function rowsOf(client: Client, sql: string) {
+  const { rows } = await client.execute(sql);
+  return rows.map((row) => ({ ...row }));
+}
+
+const homeRows = (client: Client) => rowsOf(client, 'SELECT * FROM homes ORDER BY home_id');
+const linkRows = (client: Client) => rowsOf(client, 'SELECT * FROM home_sources ORDER BY domain, listing_id');
+const priceRows = (client: Client) => rowsOf(client, 'SELECT * FROM home_prices ORDER BY home_id, observed_at');
+const allRows = async (client: Client) => [await homeRows(client), await linkRows(client), await priceRows(client)];
+const linksOfHomes = async (client: Client) =>
+  (await linkRows(client)).map(({ home_id, listing_id }) => [home_id, listing_id]);
+const states = async (client: Client) => ({
+  home: (await homeRows(client)).map(({ active, delisted_at }) => [active, delisted_at !== null]),
+  links: (await linkRows(client)).map(({ active, delisted_at }) => [active, delisted_at !== null]),
+});
+
+test('missing facts are stored as NULL', async (t) => {
+  const { client, store } = await emptyStore(t);
+
+  assert.equal(await store.saveListings([bare({ areaM2: 60.5 })], at(1)), 1);
+
+  const [row] = await homeRows(client);
+  const stated = Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null));
+  assert.deepEqual(stated, {
+    home_id: 'home-1',
+    operation: 'other',
+    property_type: 'other',
+    area_m2: 60.5,
+    rental_unit: 'unknown',
+    active: 1,
+    first_seen_at: seen(1),
+    last_seen_at: seen(1),
+  });
+  assert.deepEqual(await priceRows(client), []);
+});
+
+test('maintenance included, an amount and nothing are told apart', async (t) => {
+  const { client, store } = await emptyStore(t);
+  const page = (['included', { amount: 250, currency: 'PEN' }, null] as const).map((maintenance, index) =>
+    flat({ listingId: `90000000${index}`, addressKey: null, maintenance }),
+  );
+
+  await store.saveListings(page, at(1));
+
+  assert.deepEqual(
+    (await homeRows(client)).map((row) => [row.maintenance_included, row.maintenance_amount, row.maintenance_currency]),
+    [
+      [1, null, null],
+      [0, 250, 'PEN'],
+      [null, null, null],
+    ],
+  );
+});
+
+test('a room keeps every fact and is told apart by rental_unit', async (t) => {
+  const { client, store } = await emptyStore(t);
+  const facts = room({
+    bathroomType: 'shared',
+    maxOccupants: 1,
+    currentHousemates: 0,
+    tenantPreference: 'estudiantes',
+    billsIncluded: 'some',
+    minimumStayMonths: 6,
+    visitorsAllowed: false,
+    smokingAllowed: true,
+    sharedAreas: ['kitchen', 'laundry'],
+  });
+
+  await store.saveListings([facts, flat({ listingId: '900000002' })], at(1));
+
+  const [row, ...others] = await rowsOf(client, "SELECT * FROM homes WHERE rental_unit <> 'whole_home'");
+  assert.deepEqual(others, []);
+  assert.deepEqual(
+    [row.rental_unit, row.roommate_option, row.rental_evidence_source, row.rental_evidence, row.area_m2, row.bedrooms],
+    ['private_room', 1, 'category', 'habitaciones', 12, null],
+  );
+  assert.deepEqual(
+    [row.bathroom_type, row.max_occupants, row.current_housemates, row.tenant_preference, row.bills_included],
+    ['shared', 1, 0, 'estudiantes', 'some'],
+  );
+  assert.deepEqual(
+    [row.minimum_stay_months, row.visitors_allowed, row.smoking_allowed, row.shared_areas],
+    [6, 0, 1, '["kitchen","laundry"]'],
+  );
+});
+
+test('stored facts of a shared home are the same after another site is collected', async (t) => {
+  const { client, store } = await emptyStore(t);
+  const stated = flat({
+    price: { amount: 3700, currency: 'PEN', usdAmount: 1000 },
+    maintenance: { amount: 250, currency: 'USD' },
+    balcony: true,
+    parking: false,
+    petsAllowed: false,
+    furnished: true,
+    publishedAt: '2026-01-01',
+    roommateOption: false,
+    rentalEvidence: { source: 'words', value: 'departamento completo' },
+    bathroomType: 'private',
+    maxOccupants: 4,
+    currentHousemates: 0,
+    tenantPreference: 'familias',
+    billsIncluded: 'none',
+    minimumStayMonths: 12,
+    visitorsAllowed: true,
+    smokingAllowed: false,
+    sharedAreas: ['terrace'],
+  });
+  await store.saveListings([stated], at(1));
+  const [before] = await homeRows(client);
+
+  await store.saveListings([elsewhere()], at(2));
+
+  assert.deepEqual(await homeRows(client), [{ ...before, last_seen_at: seen(2) }]);
+});
+
+test('rooms of one home and that home are separate, and a room collected again is one', async (t) => {
+  const { client, store } = await emptyStore(t);
+  const page = [room(), room({ listingId: '900000002' }), flat({ listingId: '900000003' })];
+
+  await store.saveListings(page, at(1));
+  await store.saveListings([room()], at(2));
+
+  assert.deepEqual(await linksOfHomes(client), [
+    ['home-1', '900000001'],
+    ['home-2', '900000002'],
+    ['home-3', '900000003'],
+  ]);
+  assert.equal((await homeRows(client)).length, 3);
+});
+
+test('a link of a shared home that now offers a room gets its own record', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+  await store.saveListings([elsewhere()], at(2));
+
+  await store.saveListings([elsewhere(room({ listingId: '800000001', domain: 'two.example.test' }))], at(3));
+
+  assert.deepEqual(await linksOfHomes(client), [
+    ['home-1', '900000001'],
+    ['home-2', '800000001'],
+  ]);
+  assert.deepEqual(
+    (await homeRows(client)).map(({ rental_unit, bedrooms }) => [rental_unit, bedrooms]),
+    [
+      ['whole_home', 2],
+      ['private_room', null],
+    ],
+  );
+});
+
+test('the same page twice and overlapping pages leave the same rows', async (t) => {
+  const { client, store } = await emptyStore(t);
+  const page = [flat(), room({ listingId: '900000002' })];
+  await store.saveListings(page, at(1));
+  const once = await allRows(client);
+
+  assert.equal(await store.saveListings(page, at(1)), 0);
+  assert.deepEqual(await allRows(client), once);
+
+  await store.saveListings([page[1], room({ listingId: '900000003' })], at(2));
+
+  assert.deepEqual(await linksOfHomes(client), [
+    ['home-1', '900000001'],
+    ['home-2', '900000002'],
+    ['home-3', '900000003'],
+  ]);
+  assert.equal((await priceRows(client)).length, 3);
+});
+
+test('a listing collected again updates its row and keeps its home_id', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+
+  await store.saveListings([flat({ ...asking(1400), petsAllowed: true, bathrooms: null })], at(2));
+
+  const [home, ...others] = await homeRows(client);
+  assert.deepEqual(others, []);
+  assert.deepEqual(
+    [home.home_id, home.price_amount, home.pets_allowed, home.bathrooms, home.first_seen_at, home.last_seen_at],
+    ['home-1', 1400, 1, null, seen(1), seen(2)],
+  );
+  assert.deepEqual((await priceRows(client)).map(({ amount }) => amount), [1500, 1400]);
+});
+
+test('the same home on two sites is one home with two links, and any doubt keeps two', async (t) => {
+  const { client, store } = await emptyStore(t);
+
+  await store.saveListings([flat()], at(1));
+  await store.saveListings([elsewhere(), elsewhere({ listingId: '800000002', addressKey: null })], at(2));
+
+  assert.deepEqual(await linksOfHomes(client), [
+    ['home-1', '900000001'],
+    ['home-1', '800000001'],
+    ['home-2', '800000002'],
+  ]);
+});
+
+test('the home and the history have the price of the lead, and each link has its own', async (t) => {
+  const { client, store } = await emptyStore(t);
+  const prices = async () => ({
+    home: (await homeRows(client)).map(({ price_amount }) => price_amount),
+    links: (await linkRows(client)).map(({ price_amount }) => price_amount),
+    history: (await priceRows(client)).map(({ amount }) => amount),
+  });
+  await store.saveListings([flat()], at(1));
+  await store.saveListings([elsewhere(asking(1800))], at(2));
+  assert.deepEqual(await prices(), { home: [1500], links: [1500, 1800], history: [1500] });
+
+  await store.saveListings([elsewhere(asking(1400))], at(3));
+  await store.saveListings([flat(asking(1400))], at(4));
+  assert.deepEqual(await prices(), { home: [1400], links: [1400, 1400], history: [1500, 1400] });
+
+  await store.saveListings([flat({ price: null })], at(5));
+  assert.deepEqual((await prices()).history, [1500, 1400]);
+});
+
+test('a link that contradicts its shared home leaves, and the first home keeps its id', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+  await store.saveListings([elsewhere()], at(2));
+
+  await store.saveListings([flat({ bedrooms: 3 })], at(3));
+
+  assert.deepEqual(await linksOfHomes(client), [
+    ['home-2', '900000001'],
+    ['home-1', '800000001'],
+  ]);
+});
+
+test('a home is active until its last link is stale, and again when one returns', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+  await store.saveListings([elsewhere()], at(3));
+
+  assert.equal(await store.markStaleListingsInactive(at(2)), 1);
+  assert.deepEqual(await states(client), { home: [[1, false]], links: [[0, true], [1, false]] });
+
+  assert.equal(await store.markStaleListingsInactive(at(4)), 1);
+  assert.deepEqual(await states(client), { home: [[0, true]], links: [[0, true], [0, true]] });
+  assert.deepEqual(await store.getStats(), { activeHomes: 0, delistedHomes: 1 });
+
+  await store.saveListings([flat()], at(5));
+  assert.deepEqual(await states(client), { home: [[1, false]], links: [[1, false], [0, true]] });
+  assert.deepEqual(await store.getStats(), { activeHomes: 1, delistedHomes: 0 });
+});
+
+test('a listing that returns with a new id joins its delisted home', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+  await store.markStaleListingsInactive(at(2));
+
+  await store.saveListings([flat({ listingId: '900000002' })], at(3));
+
+  assert.deepEqual(await linksOfHomes(client), [
+    ['home-1', '900000001'],
+    ['home-1', '900000002'],
+  ]);
+  assert.deepEqual((await states(client)).home, [[1, false]]);
+});
+
+test('an older page stored after a newer one changes nothing', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(2));
+  const newest = await allRows(client);
+
+  assert.equal(await store.saveListings([flat(asking(1400))], at(1)), 0);
+
+  assert.deepEqual(await allRows(client), newest);
+});
+
+test('when one write of a page fails, nothing from the page is stored', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+  const before = await allRows(client);
+  const refused = room({ listingId: '900000003', bedrooms: 2 });
+
+  await assert.rejects(
+    store.saveListings([flat(asking(1400)), room({ listingId: '900000002' }), refused], at(2)),
+    /CHECK constraint failed/,
+  );
+
+  assert.deepEqual(await allRows(client), before);
+  assert.equal(await store.saveListings([flat(asking(1400))], at(2)), 1);
+});
+
+test('saves and delistings started together run one at a time', async (t) => {
+  const { client, store } = await emptyStore(t);
+
+  await Promise.all([
+    store.saveListings([flat()], at(1)),
+    store.saveListings([elsewhere()], at(2)),
+    store.markStaleListingsInactive(at(2)),
+  ]);
+
+  assert.deepEqual(await states(client), { home: [[1, false]], links: [[0, true], [1, false]] });
+});
+
+test('a new home gets an id of 24 lowercase letters', async (t) => {
+  const { client } = await emptyStore(t);
+
+  await new TursoHomeStore(client).saveListings([flat()], at(1));
+
+  const [{ home_id }] = await homeRows(client);
+  assert.match(String(home_id), /^[a-z]{24}$/);
+});
