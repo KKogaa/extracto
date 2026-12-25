@@ -25,6 +25,7 @@ const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
 const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
 const ANY_PROPERTY = /\bpropiedades\b/;
+const HOME_LINK = /\/[a-z]+-(alquiler-de-(?:departamento|casa))-en-[^/]*$/;
 
 const REGIONS_AND_CITIES = [
   'Perú',
@@ -183,7 +184,10 @@ function readSearch(url: string): Search {
 }
 
 function categoryOf(search: Search, link: string | undefined): string {
-  return link && ANY_PROPERTY.test(search.category) ? readSearch(link).category : search.category;
+  if (!link || !ANY_PROPERTY.test(search.category)) return search.category;
+
+  const [, statedHome = search.category] = new URL(link).pathname.match(HOME_LINK) ?? [];
+  return statedHome.replace(/-/g, ' ');
 }
 
 function readEntities($: CheerioAPI, site: string): { entities: JsonObject[]; unreadable: number } {

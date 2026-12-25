@@ -66,17 +66,24 @@ const postingCard = (link: string) => `<div data-id="900000001" data-to-posting=
 const readCard = (link: string, search: string) =>
   new RealEstateExtractorService().extractListings(postingCard(link), search).listings[0];
 
-test('Urbania: a search of every property type takes the category from each link', () => {
-  const read = (type: string) => {
-    const link = `/inmueble/clasificado/invented-alquiler-de-${type}-en-casas-inventadas-900000001`;
+test('Urbania: in a search of every property type, only a link that states a home gives a whole home', () => {
+  const read = (slug: string) => {
+    const link = `/inmueble/clasificado/${slug}-900000001`;
     const listing = readCard(link, 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lima?page=2');
     return [listing.operation, listing.rentalUnit];
   };
+  const homes = ['invented-alquiler-de-departamento-en-valle-inventado', 'invented-alquiler-de-casa-en-valle-inventado'];
+  const others = [
+    'invented-alquiler-de-habitacion-en-casas-inventadas',
+    'invented-alquiler-de-oficina-en-valle-inventado',
+    'invented-habitacion-amoblada-casa-familiar',
+    'invented-alquiler-de-casa-oficina-en-valle-inventado',
+    'invented-habitacion-alquiler-de-casa-en-valle-inventado',
+    'invented',
+  ];
 
-  assert.deepEqual(read('departamento'), ['rent', 'whole_home']);
-  assert.deepEqual(read('casa'), ['rent', 'whole_home']);
-  assert.deepEqual(read('habitacion'), ['rent', 'unknown']);
-  assert.deepEqual(read('oficina'), ['rent', 'unknown']);
+  for (const slug of homes) assert.deepEqual(read(slug), ['rent', 'whole_home'], slug);
+  for (const slug of others) assert.deepEqual(read(slug), ['rent', 'unknown'], slug);
 });
 
 test('Adondevivir: every page of the search gives the operation and the type', () => {
