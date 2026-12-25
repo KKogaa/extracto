@@ -12,6 +12,7 @@ export const CONFIG = {
     authToken: process.env.TURSO_AUTH_TOKEN || '',
   },
   nodeEnv: process.env.NODE_ENV || 'development',
+  permissionRecordsPath: process.env.PERMISSION_RECORDS_PATH || '',
   queue: {
     name: 'fetch-queue',
   },

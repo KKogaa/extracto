@@ -9,3 +9,11 @@ const copy = (service: string) =>
 test('the API and the worker apply the same permission check', () => {
   assert.equal(copy('spider-worker'), copy('fetch-api'));
 });
+
+test('the export applies the same permission check, without the job actions', () => {
+  const check = copy('fetch-api')
+    .replace("import type { Action } from '../types/actions';\n", '')
+    .replace(/\nexport function requestedUrls[^]*$/, '');
+
+  assert.equal(copy('storage-service'), check);
+});
