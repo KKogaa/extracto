@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { addressKey } from '../src/services/address-key';
 import { normalizeListings } from '../src/services/listing-normalizer';
 import type { ListingCandidate } from '../src/types/real-estate.types';
 
@@ -131,6 +132,36 @@ test('never stores the address, texts, photos or contacts', () => {
     rentalUnit: 'whole_home',
     rentalEvidence: { source: 'category', value: 'departamentos' },
   });
+});
+
+test('gives a whole home the fingerprint of its address and drops the address', () => {
+  const home = { address: 'Av. Imaginaria 123, Dpto. 502', district: 'Valle Inventado', category: 'departamentos' };
+  const listing = normalize({ ...home, title: 'Aviso inventado' });
+
+  assert.equal(listing.addressKey, addressKey(home.address, home.district));
+  assert.match(listing.addressKey ?? '', /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(JSON.stringify(listing), /imaginaria|dpto/i);
+});
+
+test('reads the fingerprint after joining the same id', () => {
+  const [listing] = normalizeListings([
+    candidate({ address: 'Av. Imaginaria 123, Dpto. 502', rentalUnit: 'whole_home' }),
+    candidate({ district: 'Valle Inventado' }),
+  ]).listings;
+
+  assert.equal(listing.addressKey, addressKey('Av. Imaginaria 123, Dpto. 502', 'Valle Inventado'));
+});
+
+test('gives no fingerprint to a room or an offer of unknown kind', () => {
+  const home = { address: 'Av. Imaginaria 123, Dpto. 502', district: 'Valle Inventado' };
+  const offers: ListingCandidate[] = [
+    { rentalUnit: 'private_room' },
+    { rentalUnit: 'shared_room' },
+    { rentalUnit: 'unknown' },
+    { category: 'departamentos', title: 'Alquilo habitación' },
+  ];
+
+  for (const offer of offers) assert.equal(normalize({ ...home, ...offer }).addressKey, null);
 });
 
 test('reads a room from the words of the advert and keeps only the matched ones', () => {
