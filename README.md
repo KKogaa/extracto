@@ -158,7 +158,9 @@ Each service has its own `Dockerfile`; run `docker build` from the service folde
 requests build the images of the changed services for `linux/arm64` and smoke test them.
 
 ### Kubernetes
-Each service includes a `k8s/` directory with its deployment manifests.
+Each service has its manifests in `k8s/`. [`deploy/pi`](./deploy/pi) combines them with Redis
+for a Raspberry Pi running k3s, where Flux applies each release. The setup, rollback and
+everyday steps are in [`docs/DEPLOY.md`](./docs/DEPLOY.md).
 
 ## Tech Stack
 
@@ -167,7 +169,7 @@ Each service includes a `k8s/` directory with its deployment manifests.
 - **Scraping:** Playwright (Chromium)
 - **Database:** Turso (libSQL)
 - **API:** Fastify
-- **Infra:** Docker, Kubernetes (per-service `k8s/` manifests)
+- **Infra:** Docker, Kubernetes (k3s), Flux
 
 ## CI
 
@@ -176,9 +178,10 @@ whose folder changed (`fixtures/` changes also count for `storage-service`), and
 tests the shared type shapes in `contracts/`.
 
 On `master` it always tests all four services. If everything passes, `publish` pushes the
-missing images to GHCR for `linux/arm64` as `ghcr.io/kkogaa/extracto/<service>`, and `release` commits the rendered manifests to
-branch `deploy`, one commit per release. To go back, run the **Roll back** workflow. By
-default it restores the release before the latest. Only these workflows write to `deploy`.
+missing images to GHCR for `linux/arm64` as `ghcr.io/kkogaa/extracto/<service>`, and
+`release` commits the rendered manifests to branch `deploy`, one commit per release. Only
+workflows write to `deploy`. Once the Pi is [set up](./docs/DEPLOY.md#one-time-setup), Flux
+applies each release there. To go back, see [Rolling back](./docs/DEPLOY.md#rolling-back).
 
 ## Project Layout
 
@@ -189,11 +192,12 @@ extracto/
 │   ├── fetch-api/         # REST API + queue producer
 │   ├── spider-worker/     # Playwright scraping worker
 │   └── storage-service/   # queue consumer + extraction + Turso
-├── docs/                  # execution flow, extraction notes, per-service docs
+├── deploy/                # what runs on the Pi, and its one-time setup
+├── docs/                  # deployment guide, execution flow, per-service docs
 ├── contracts/             # shared type shape check
 ├── permissions.example.json  # invented permission records
 ├── fixtures/              # captured pages and payloads for offline extraction checks
-├── .github/workflows/     # CI (build and test)
+├── .github/workflows/     # CI, releases and rollback
 └── README.md              # (this file)
 ```
 
