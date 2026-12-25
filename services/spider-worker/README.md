@@ -21,7 +21,7 @@ Redis Queue (fetch-queue)  ──►  Spider Worker  ──►  result (HTML + e
   build (not the headless shell), `navigator.webdriver` is `false`, and the user agent
   is the browser's own with `HeadlessChrome` replaced by `Chrome`. A job's `User-Agent`
   and `sec-ch-ua*` headers replace the browser's. Shared workers still report
-  `HeadlessChrome`
+  `HeadlessChrome`, and on arm64 the architecture client hint says `x86`
 - **Action workflows** — declarative JSON sequence of browser actions
 - **Data extraction** — `saveTo` captures text, attributes, HTML or screenshots per step
 - **Configurable concurrency** — process N jobs in parallel per worker instance
