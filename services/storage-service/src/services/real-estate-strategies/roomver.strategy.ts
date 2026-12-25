@@ -16,6 +16,7 @@ const ACCENTED_DISTRICTS = new Map([
   ['jesus-maria', 'Jesús María'],
   ['rimac', 'Rímac'],
   ['san-martin-de-porres', 'San Martín de Porres'],
+  ['villa-maria-del-triunfo', 'Villa María del Triunfo'],
 ]);
 const PERSON_LOOKING = 'personas buscando habitacion';
 const COUNTRY = 'peru';

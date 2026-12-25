@@ -89,9 +89,10 @@ test('takes the district from the page, spelled as in the address when it is the
 });
 
 test('spells a district with its accents when the address does not name it', () => {
-  const { listings } = extract(DISTRICT_PAGE, 'https://www.roomver.com/distrito/san-martin-de-porres/');
+  const districtOn = (slug: string) => extract(DISTRICT_PAGE, `https://www.roomver.com/distrito/${slug}/`).listings[1].district;
 
-  assert.equal(listings[1].district, 'San Martín de Porres');
+  assert.equal(districtOn('san-martin-de-porres'), 'San Martín de Porres');
+  assert.equal(districtOn('villa-maria-del-triunfo'), 'Villa María del Triunfo');
 });
 
 test('only words that offer a room say what a card rents, not its place in an apartment', () => {
