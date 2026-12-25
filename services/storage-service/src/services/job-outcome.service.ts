@@ -1,20 +1,29 @@
+import type { PageReading, TursoCollectionStore } from '../turso/collection-store';
 import type { TursoHomeStore } from '../turso/home-store';
 import type { TursoProductStore } from '../turso/product-store';
-import type { FetchResult } from '../types';
+import type { CollectionPage, FetchResult, StoredJob } from '../types';
+import type { ListingKey } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
+import { hasNextPage } from './next-page';
 import { logJobOutcome, type JobOutcome } from './outcome-log';
 import { ProductExtractorService } from './product-extractor.service';
 import { normalizeProducts } from './product-normalizer';
 import { RealEstateExtractorService } from './real-estate-extractor.service';
 
+type PageListings = Omit<PageReading, 'hasNextPage'>;
+
+const UNIDENTIFIED_LISTING = new Set(['no stable id', 'no link of its own']);
+
 interface CleanRecords {
   kind: 'records';
   rejections: Rejection[];
   save: (observedAt: Date) => Promise<number>;
+  page?: PageListings;
 }
 
 interface NoRecords extends Pick<JobOutcome, 'state' | 'reason' | 'rejections'> {
   kind: 'none';
+  page?: PageListings;
 }
 
 type Reading = CleanRecords | NoRecords;
@@ -25,11 +34,24 @@ export class JobOutcomeService {
 
   constructor(
     private readonly productStore: Pick<TursoProductStore, 'saveProducts'>,
-    private readonly homeStore: Pick<TursoHomeStore, 'saveListings'>
+    private readonly homeStore: Pick<TursoHomeStore, 'saveListings'>,
+    private readonly collectionStore: Pick<TursoCollectionStore, 'recordPage'>
   ) {}
 
-  async recordFetched(result: FetchResult): Promise<void> {
+  async recordFetched(result: FetchResult, collection?: CollectionPage): Promise<void> {
     const reading = this.readRecords(result);
+    await this.storeRecords(result, reading);
+    if (collection) {
+      await this.recordPage(collection, this.readPage(result, reading, collection), new Date(result.fetchedAt));
+    }
+  }
+
+  async recordFailure({ jobId, url, collection }: StoredJob, reason: string, statusCode?: number): Promise<void> {
+    logJobOutcome({ jobId, url, state: 'failed', reason, statusCode: statusCode ?? null, saved: 0, rejections: [] });
+    if (collection) await this.recordPage(collection, unusablePage(reason), new Date());
+  }
+
+  private async storeRecords(result: FetchResult, reading: Reading): Promise<void> {
     const { rejections } = reading;
     const job = { jobId: result.jobId, url: result.url, statusCode: result.statusCode ?? null, rejections };
 
@@ -47,8 +69,18 @@ export class JobOutcomeService {
     }
   }
 
-  recordFailure(jobId: string, url: string, reason: string, statusCode?: number): void {
-    logJobOutcome({ jobId, url, state: 'failed', reason, statusCode: statusCode ?? null, saved: 0, rejections: [] });
+  private async recordPage(collection: CollectionPage, reading: PageReading, observedAt: Date): Promise<void> {
+    if (!this.realEstateExtractor.isRealEstateSite(collection.search)) return;
+    await this.collectionStore.recordPage(collection, reading, observedAt);
+  }
+
+  private readPage({ html, url }: FetchResult, reading: Reading, collection: CollectionPage): PageReading {
+    const { search, page, pageParam } = collection;
+    const isSameSite = this.realEstateExtractor.realEstateSiteOf(url) === this.realEstateExtractor.realEstateSiteOf(search);
+    if (!reading.page || !isSameSite) return unusablePage('the page left the site of the search');
+
+    const isUsable = reading.page.problem === null;
+    return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pageParam) };
   }
 
   private readRecords(result: FetchResult): Reading {
@@ -58,7 +90,8 @@ export class JobOutcomeService {
         : this.readProducts(result);
     } catch (error) {
       console.error(`Failed to extract the records of job ${result.jobId}:`, error);
-      return { kind: 'none', state: 'failed', reason: `Step extraction failed: ${messageOf(error)}`, rejections: [] };
+      const reason = `Step extraction failed: ${messageOf(error)}`;
+      return { kind: 'none', state: 'failed', reason, rejections: [], page: unusablePage(reason) };
     }
   }
 
@@ -79,11 +112,18 @@ export class JobOutcomeService {
   }
 
   private readListings({ html, url }: FetchResult): Reading {
-    const { listings, rejections, metadata } = this.realEstateExtractor.extractListings(html, url);
+    const { listings, rejections, unread, metadata } = this.realEstateExtractor.extractListings(html, url);
+    const errors = metadata.errors?.join('; ');
+    const unidentified = rejections.find(({ reason }) => UNIDENTIFIED_LISTING.has(reason));
+    const page: PageListings = {
+      problem: errors ?? (unidentified ? `${unidentified.count} listings with ${unidentified.reason}` : null),
+      listings: [...listings.map(({ domain, listingId }): ListingKey => [domain, listingId]), ...unread],
+      unread,
+    };
 
     return listings.length === 0
-      ? needsReview(metadata.errors?.join('; ') ?? 'no listings on the page', rejections)
-      : { kind: 'records', rejections, save: (observedAt) => this.homeStore.saveListings(listings, observedAt) };
+      ? { ...needsReview(errors ?? 'no listings on the page', rejections), page }
+      : { kind: 'records', rejections, page, save: (observedAt) => this.homeStore.saveListings(listings, observedAt) };
   }
 
   private prepareDataForExtraction(extractedData: Record<string, any>): any {
@@ -119,6 +159,10 @@ function needsReview(emptyCause: string, rejections: Rejection[] = []): NoRecord
   const rejected = rejections.map(({ reason, count }) => `${count} with ${reason}`).join(', ');
   const cause = rejected ? `every listing was rejected (${rejected})` : emptyCause;
   return { kind: 'none', state: 'needs_review', reason: `No listings extracted: ${cause}`, rejections };
+}
+
+function unusablePage(problem: string): PageReading {
+  return { problem, listings: [], unread: [], hasNextPage: false };
 }
 
 function messageOf(error: unknown): string {

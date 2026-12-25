@@ -6,11 +6,12 @@ import { setImmediate as settle } from 'node:timers/promises';
 import { JobOutcomeService } from '../src/services/job-outcome.service';
 import { QueueDrainer } from '../src/services/queue-drainer';
 import { createTursoClient } from '../src/turso/client';
+import { TursoCollectionStore } from '../src/turso/collection-store';
 import { TursoHomeStore } from '../src/turso/home-store';
 import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
 import { TursoProductStore } from '../src/turso/product-store';
-import type { FetchResult } from '../src/types';
+import type { CollectionPage, FetchResult } from '../src/types';
 
 const SEARCH = 'https://urbania.pe/buscar/alquiler-de-departamentos-en-valle-inventado--ciudad-ficticia--ciudad-ficticia';
 const CARDS = readFileSync(join(__dirname, 'fixtures', 'property-search-cards.html'), 'utf-8');
@@ -22,6 +23,7 @@ interface FakeJob {
   finishedOn: number;
   returnvalue?: FetchResult;
   failedReason?: string;
+  collection?: CollectionPage;
 }
 
 const page = (id: string, facts: Partial<FetchResult> = {}): FetchResult => ({
@@ -60,7 +62,7 @@ class FakeQueue {
     this.loaded.push(id);
     return (
       job && {
-        data: { jobId: id, url: SEARCH },
+        data: { jobId: id, url: SEARCH, collection: job.collection },
         returnvalue: job.returnvalue,
         remove: async () => {
           if (this.refusedRemovals.has(id)) throw new Error('invented Redis outage');
@@ -97,7 +99,9 @@ function setUp(t: TestContext, jobs?: Record<string, FakeJob>) {
       if (refused.has(jobId)) throw new Error('invented Turso outage');
       stored.push(jobId);
     },
-    recordFailure: (jobId, _url, reason) => failures.push(`${jobId}: ${reason}`),
+    recordFailure: async ({ jobId }, reason) => {
+      failures.push(`${jobId}: ${reason}`);
+    },
   });
   t.after(() => drainer.stop());
   return { ...logged, queue, drainer, stored, failures, refused };
@@ -108,10 +112,10 @@ async function setUpTurso(t: TestContext, jobs: Record<string, FakeJob>) {
   const client = createTursoClient({ url: ':memory:', authToken: '' });
   t.after(() => client.close());
   await migrate(client, MIGRATIONS);
-  const homeStore = new TursoHomeStore(client);
   const queue = new FakeQueue(jobs);
   const restart = () => {
-    const drainer = drainerOf(queue, new JobOutcomeService(new TursoProductStore(client), homeStore));
+    const stores = [new TursoProductStore(client), new TursoHomeStore(client), new TursoCollectionStore(client)] as const;
+    const drainer = drainerOf(queue, new JobOutcomeService(...stores));
     t.after(() => drainer.stop());
     return drainer;
   };
@@ -121,7 +125,7 @@ async function setUpTurso(t: TestContext, jobs: Record<string, FakeJob>) {
     links: await rowsOf('home_sources'),
     prices: await rowsOf('home_prices'),
   });
-  return { ...logged, queue, homeStore, restart, rows };
+  return { ...logged, queue, restart, rows, rowsOf };
 }
 
 test('jobs that completed while the service was stopped are stored and removed at start', async (t) => {
@@ -133,15 +137,24 @@ test('jobs that completed while the service was stopped are stored and removed a
   assert.equal(queue.jobs.size, 0);
 });
 
-test('jobs waiting at start are stored before start ends, so a stale sweep keeps their listings', async (t) => {
-  const { queue, homeStore, restart, rows } = await setUpTurso(t, { a: completed('a', 1, { fetchedAt: day(1) }) });
+test('three complete collections drained at start mark a missing listing inactive', async (t) => {
+  const { queue, restart, rows, rowsOf } = await setUpTurso(t, { a: completed('a', 1) });
   await restart().drain();
-  queue.jobs.set('b', completed('b', 2, { fetchedAt: day(9) }));
+  const oneCard = CARDS.replaceAll('900000002', '900000001');
+  const run = (number: number, html: string): FakeJob => ({
+    ...completed(`run-${number}`, number, { html, fetchedAt: day(number) }),
+    collection: { search: SEARCH, startedAt: day(number).toISOString(), page: 1, pages: 1 },
+  });
+  queue.jobs.set('run-2', run(2, CARDS));
+  [3, 4, 5].forEach((number) => queue.jobs.set(`run-${number}`, run(number, oneCard)));
 
   await restart().start();
 
-  assert.equal(await homeStore.markStaleListingsInactive(day(8)), 0);
-  assert.ok((await rows()).links.every(({ active }) => active === 1));
+  assert.deepEqual((await rowsOf('collections')).map(({ state }) => state), Array(4).fill('complete'));
+  assert.deepEqual((await rows()).links.map(({ listing_id, active }) => [listing_id, active]), [
+    ['900000001', 1],
+    ['900000002', 0],
+  ]);
 });
 
 test('a job stored but not removed changes nothing when it is processed again', async (t) => {
@@ -236,7 +249,7 @@ test('events during a pass never process a job twice at once, and one more pass 
       running.delete(jobId);
       stored.push(jobId);
     },
-    recordFailure: () => {},
+    recordFailure: async () => {},
   });
 
   await drainer.drain();
@@ -257,7 +270,7 @@ test('stopping waits for the job being stored and leaves the rest in the queue',
       await settle();
       stored.push(jobId);
     },
-    recordFailure: () => {},
+    recordFailure: async () => {},
   });
 
   await drainer.drain();
