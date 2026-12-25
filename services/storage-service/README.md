@@ -110,8 +110,8 @@ SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORD
 
 For a run of one page, any link of the same search with a higher whole number in its query
 counts as a next page. A page number in the link's **path** is recognised only when `pageParam`
-holds [the path of a page](../scheduler/README.md#-pagination): before turning pagination off,
-check by hand that the search really has one page.
+holds [the path of a page](../scheduler/README.md#-pagination). A run of one page is never
+complete either way, so without pagination nothing the search found is delisted.
 
 A page after the first that answers `404` counts as empty, not as failed, so `endPage` can be
 above the last page of the search.

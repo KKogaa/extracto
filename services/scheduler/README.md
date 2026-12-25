@@ -177,8 +177,9 @@ The first page of a run that starts at page 1 or 0 is always `baseUrl` itself.
 Every page of a search carries the same `collection`: the search's URL, the start time of the
 run and the number of pages. A property listing is delisted only by
 [complete collections](../storage-service/README.md#when-a-link-is-delisted), so start at
-page 1. A search with a page past its last one within `endPage` can be complete; one that
-`endPage` cuts short never is, so its listings are never delisted.
+page 1. A search of two pages or more can be complete when `endPage` is above its last page. One
+that `endPage` cuts short, or that fits on a single page, never is, so its listings are never
+delisted.
 
 **Example:**
 - `startPage: 1, endPage: 20, batchSize: 5`
