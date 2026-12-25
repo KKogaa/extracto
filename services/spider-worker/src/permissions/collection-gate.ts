@@ -17,7 +17,7 @@ export class CollectionGate {
       return refused;
     }
     const reasons = await Promise.all(urls.map((url) => this.robotsRefusal(new URL(url))));
-    return reasons.find((reason) => reason !== undefined);
+    return permissionRefusal(this.recordsPath, urls) ?? reasons.find((reason) => reason !== undefined);
   }
 
   async waitTurn(url: string, wanted: () => boolean): Promise<boolean> {

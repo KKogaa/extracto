@@ -61,7 +61,9 @@ export class NavigationGuard {
   }
 
   private async visit<T>(watch: Watch, url: string, open: () => Promise<T>): Promise<T> {
-    await this.gate.waitTurn(url, () => !watch.refusal);
+    if (!(await this.gate.waitTurn(url, () => !watch.refusal))) {
+      throw new Error(watch.refusal);
+    }
     watch.turnTaken = new URL(url).hostname;
     try {
       return await open();
@@ -155,11 +157,10 @@ export class NavigationGuard {
   }
 
   private async refuse(watch: Watch, requestId: string, refusal: string): Promise<void> {
-    const alreadyStopped = watch.refusal !== undefined;
     watch.refusal ??= refusal;
-    await this.session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
-    if (!alreadyStopped) {
-      await watch.context.close();
-    }
+    await Promise.all([
+      this.session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }),
+      watch.context.close(),
+    ]);
   }
 }

@@ -16,7 +16,7 @@ const record = { source: 'localhost', collect: ['/'], startDate: '2000-01-01', e
 
 const service = new FetchService(recordsPath, { ...CONFIG.robots, keepMs: 0, retryMs: 0, timeoutMs: 500 });
 let visits: { path: string; at: number }[] = [];
-let robots: { status: number; text: string };
+let robots: { status: number; text: string; delayMs?: number };
 let onVisit: () => void;
 let server: Server;
 let origin: string;
@@ -35,7 +35,8 @@ before(async () => {
   server = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url!, 'http://ignored');
     if (pathname === '/robots.txt') {
-      response.writeHead(robots.status, { 'content-type': 'text/plain' }).end(robots.text);
+      const { status, text, delayMs = 0 } = robots;
+      setTimeout(() => response.writeHead(status, { 'content-type': 'text/plain' }).end(text), delayMs);
       return;
     }
     if (pathname === '/favicon.ico') {
@@ -125,6 +126,18 @@ test('stops the job when the permission ends while a request waits for its turn'
   onVisit = () => void setTimeout(withdraw, 400);
 
   await assert.rejects(run(redirect(`${origin}/new`)), /Collection stopped: Permission for localhost was withdrawn/);
+  assert.deepEqual(paths(), ['/open']);
+});
+
+test('stops the job although the page replaced the refused request during its check', async () => {
+  robots = { ...disallow('Crawl-delay: 1'), delayMs: 200 };
+  const insistent = page(`<script>setInterval(() => { location.href = '${origin}/closed?' + Date.now(); }, 50)</script>`);
+  const next = (path: string): Action => ({ type: 'navigate', url: `${origin}${path}`, waitUntil: 'load' });
+
+  await assert.rejects(
+    run(insistent, [{ type: 'navigate', url: insistent, waitUntil: 'load' }, next('/next1'), next('/next2')]),
+    /Collection stopped: robots\.txt of localhost disallows \/closed/,
+  );
   assert.deepEqual(paths(), ['/open']);
 });
 

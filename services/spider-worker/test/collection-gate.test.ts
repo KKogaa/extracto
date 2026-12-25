@@ -40,6 +40,20 @@ test('does not ask for robots.txt without permission', async () => {
   assert.deepEqual(asked, []);
 });
 
+test('refuses when the permission ends while robots.txt is read', async () => {
+  const recordsPath = join(directory, 'ending.json');
+  writeFileSync(recordsPath, JSON.stringify([record]));
+  const read = async () => {
+    writeFileSync(recordsPath, JSON.stringify([{ ...record, withdrawnDate: '2000-01-02' }]));
+    return robots();
+  };
+
+  assert.equal(
+    await new CollectionGate(recordsPath, { read }, 60).refusal([rental]),
+    'Permission for site.test was withdrawn on 2000-01-02',
+  );
+});
+
 test('refuses a path that robots.txt disallows, the query included', async () => {
   const { gate, asked } = gateFor(robots('Disallow: /rentals/closed', 'Disallow: /*?sort='), record);
 
