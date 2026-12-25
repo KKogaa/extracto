@@ -117,7 +117,10 @@ test('takes a whole home only from the category of a home whose advert has text'
     ...wholeHome,
     rentalEvidence: { source: 'category', value: 'condominio' },
   });
-  for (const category of ['alquiler de oficinas', 'alquiler de habitaciones', null]) {
+  for (const category of ['Apartment', 'House', 'SingleFamilyResidence']) {
+    assert.equal(detectRental({ category, ...advert }).rentalUnit, 'whole_home', category);
+  }
+  for (const category of ['alquiler de oficinas', 'alquiler de habitaciones', 'Residence', null]) {
     assert.deepEqual(detectRental({ category, ...advert }), unknown);
   }
 });

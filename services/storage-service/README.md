@@ -43,8 +43,9 @@ structured data: a page without it ends as `needs_review`.
 
 Each listing says what is rented: `whole_home`, `private_room`, `shared_room` (a bed or a
 shared bedroom) or `unknown`. It comes from the words of the advert, then from its
-category. `roommate_option` says the home is offered for sharing, and `rental_evidence`
-says why.
+category. The category is the search's, or the listing link's when the search covers every
+property type (`propiedades`). `roommate_option` says the home is offered for sharing, and
+`rental_evidence` says why.
 
 - Words that offer a room, a bed or a shared home win over the category.
 - `whole_home` needs a home category and no doubtful wording. Otherwise it is `unknown`.

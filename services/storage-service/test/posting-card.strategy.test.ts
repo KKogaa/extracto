@@ -57,3 +57,43 @@ for (const { name, domain, fixture } of SITES) {
     assert.deepEqual([state, reason], ['needs_review', 'No listings extracted: no listings on the page']);
   });
 }
+
+const postingCard = (link: string) => `<div data-id="900000001" data-to-posting="${link}">
+  <div data-qa="POSTING_CARD_PRICE">S/ 1,500</div>
+  <div data-qa="POSTING_CARD_LOCATION">Valle Inventado</div>
+  <div data-qa="POSTING_CARD_DESCRIPTION">Aviso inventado</div>
+</div>`;
+const readCard = (link: string, search: string) =>
+  new RealEstateExtractorService().extractListings(postingCard(link), search).listings[0];
+
+test('Urbania: a search of every property type takes the category from each link', () => {
+  const read = (type: string) => {
+    const link = `/inmueble/clasificado/invented-alquiler-de-${type}-en-casas-inventadas-900000001`;
+    const listing = readCard(link, 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lima?page=2');
+    return [listing.operation, listing.rentalUnit];
+  };
+
+  assert.deepEqual(read('departamento'), ['rent', 'whole_home']);
+  assert.deepEqual(read('casa'), ['rent', 'whole_home']);
+  assert.deepEqual(read('habitacion'), ['rent', 'unknown']);
+  assert.deepEqual(read('oficina'), ['rent', 'unknown']);
+});
+
+test('Adondevivir: every page of the search gives the operation and the type', () => {
+  for (const page of ['', '-pagina-2']) {
+    const search = `https://www.adondevivir.com/departamentos-en-alquiler-en-lima-provincia${page}.html`;
+    const listing = readCard('/propiedades/clasificado/invented-de-estreno-900000001.html', search);
+
+    assert.deepEqual([listing.operation, listing.propertyType, listing.rentalUnit], ['rent', 'apartment', 'whole_home']);
+  }
+});
+
+test('Adondevivir: the number before .html ties a card to its structured data', () => {
+  const link = '/propiedades/clasificado/invented-900000001.html';
+  const entity = { url: link, datePosted: '3/4/26' };
+  const data = JSON.stringify({ '@type': 'RealEstateListing', mainEntity: [entity] });
+  const html = `<script type="application/ld+json">${data}</script>${postingCard(link)}`;
+  const [candidate] = new PostingCardStrategy('Adondevivir', 'adondevivir.com').extract(html, 'https://www.adondevivir.com/invented.html');
+
+  assert.equal(candidate.publishedAt, '2026-03-04');
+});
