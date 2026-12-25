@@ -126,7 +126,56 @@ test('never stores the address, texts, photos or contacts', () => {
     contact: { name: 'Persona Inventada' },
   };
 
-  assert.deepEqual(normalize(extra), normalize({}));
+  assert.deepEqual(normalize(extra), {
+    ...normalize({}),
+    rentalUnit: 'whole_home',
+    rentalEvidence: { source: 'category', value: 'departamentos' },
+  });
+});
+
+test('reads a room from the words of the advert and keeps only the matched ones', () => {
+  const room = {
+    category: 'alquiler de departamentos',
+    title: 'Aviso inventado',
+    description: 'Alquilo habitación en casa ficticia, escribir a a@example.test',
+    bedrooms: 3,
+    areaM2: 90,
+  };
+
+  assert.deepEqual(normalize(room), {
+    ...normalize({}),
+    rentalUnit: 'private_room',
+    roommateOption: true,
+    rentalEvidence: evidence,
+  });
+});
+
+test('leaves what the candidate already states about the rental', () => {
+  const words = { category: 'departamentos', title: 'Alquilo habitación' };
+  const category = { source: 'category', value: 'departamento' };
+  const statements: ListingCandidate[] = [
+    { rentalUnit: 'whole_home', roommateOption: false, rentalEvidence: category },
+    { rentalUnit: 'shared_room', roommateOption: true, rentalEvidence: evidence },
+    { rentalUnit: 'unknown' },
+    { roommateOption: true, rentalEvidence: evidence },
+  ];
+
+  for (const stated of statements) {
+    assert.deepEqual(normalize({ ...words, ...stated }), normalize(stated));
+    assert.deepEqual(normalizeListings([candidate(stated), candidate(words)]).listings, [normalize(stated)]);
+  }
+});
+
+test('finds a room in any advert with the same id', () => {
+  const adverts = [
+    { title: 'Alquilo habitación' },
+    { title: 'Habitación en Valle Inventado' },
+    { title: 'Aviso inventado', description: 'Alquilo habitación' },
+  ].map((texts) => candidate({ category: 'departamentos', ...texts }));
+  const withoutRoom = candidate({ category: 'departamentos', title: 'Aviso inventado', description: 'Texto inventado' });
+
+  const orders = adverts.flatMap((advert) => [[advert, withoutRoom], [withoutRoom, advert]]);
+  for (const repeated of orders) assert.equal(normalizeListings(repeated).listings[0].rentalUnit, 'private_room');
 });
 
 test('reads prices without guessing', () => {
