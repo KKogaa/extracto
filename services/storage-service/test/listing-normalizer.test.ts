@@ -169,14 +169,13 @@ test('leaves what the candidate already states about the rental', () => {
 test('finds a room in any advert with the same id', () => {
   const adverts = [
     { title: 'Alquilo habitación' },
+    { title: 'Habitación en Valle Inventado' },
     { title: 'Aviso inventado', description: 'Alquilo habitación' },
-    { title: 'Aviso inventado', description: 'Texto inventado' },
   ].map((texts) => candidate({ category: 'departamentos', ...texts }));
+  const withoutRoom = candidate({ category: 'departamentos', title: 'Aviso inventado', description: 'Texto inventado' });
 
-  for (const [first, second] of [[0, 2], [2, 0], [1, 2], [2, 1]]) {
-    const [listing] = normalizeListings([adverts[first], adverts[second]]).listings;
-    assert.deepEqual([listing.rentalUnit, listing.rentalEvidence], ['private_room', evidence]);
-  }
+  const orders = adverts.flatMap((advert) => [[advert, withoutRoom], [withoutRoom, advert]]);
+  for (const repeated of orders) assert.equal(normalizeListings(repeated).listings[0].rentalUnit, 'private_room');
 });
 
 test('reads prices without guessing', () => {

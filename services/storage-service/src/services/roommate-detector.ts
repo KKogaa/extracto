@@ -22,9 +22,11 @@ const RENT = '(?:alquilo|alquilan?|arriendo|arriendan?|alquiler de)';
 const NUMBER = '(?:\\d{1,2}|dos|tres|cuatro|cinco|seis)';
 const HOME = '(?:depas?|dptos?|departamentos?|casas?)';
 
-const NOT_OFFERED = '(?<!\\b(?:no|sin)(?: se| es)? )';
-const NOT_WANTED = '(?<!\\b(?:no|sin)(?: [a-z0-9]+){0,4} )';
+const NOT_OFFERED = '(?<!\\b(?:no|sin|ni)(?: (?:se|es|son|hay|ofrezco|ofrecemos))?(?: una?)? )';
+const NOT_WANTED = '(?<!\\b(?:no|sin|ni)(?: [a-z0-9]+){0,4} )';
 const NOT_AN_AMENITY = '(?<!\\b(?:zona|area|sala|salon|espacio|ambiente)(?:e?s)?(?: comun(?:es)?)?(?: de| para)?(?: coworking y)? )';
+const AMENITY_LIST = '(?:(?:area|zona|espacio)s? (?:comun|social)(?:es)?|amenidades|amenities|coworking)';
+const NOT_LISTED = `(?<!\\b${AMENITY_LIST}(?: (?:[a-z0-9]+|\\|)){0,20} )`;
 
 const SHARED_ROOM = [
   '(?:habitacion compartida|habitaciones compartidas|cuarto compartido|cuartos compartidos)',
@@ -32,10 +34,9 @@ const SHARED_ROOM = [
   `camas? en ${ROOMS}${NOT_MAIN}`,
 ].join('|');
 const OFFERED_ROOM = `${RENT} ${ARTICLE}${ROOMS}`;
-const SHARED_HOME = [
+const SHARING = [
   'roommates?',
   'roomies?',
-  'coliving',
   `(?:comparto|compartir) ${ARTICLE}(?:mi )?${HOME}`,
   `${HOME} compartid[oa]s?`,
 ].join('|');
@@ -43,18 +44,18 @@ const SHARED_HOME = [
 const STATED_SHARED_ROOM = words(SHARED_ROOM, NOT_OFFERED);
 const STATED_ROOM = words(OFFERED_ROOM, NOT_OFFERED);
 const TITLE_OF_ROOM = new RegExp(`^${ARTICLE}${ROOM}${NOT_MAIN}`);
-const STATED_SHARED_HOME = words(SHARED_HOME, NOT_WANTED + NOT_AN_AMENITY);
-const DOUBTFUL = words([SHARED_ROOM, OFFERED_ROOM, SHARED_HOME, `${RENT} ${NUMBER} ${ROOMS}`].join('|'));
+const STATED_SHARED_HOME = words(`${SHARING}|${NOT_LISTED}coliving`, NOT_WANTED + NOT_AN_AMENITY);
+const DOUBTFUL = words([SHARED_ROOM, OFFERED_ROOM, SHARING, 'coliving', `${RENT} ${NUMBER} ${ROOMS}`].join('|'));
 const HOME_CATEGORY = words(`${HOME}|condominios?`);
 
 export function detectRental(advert: AdvertText): Rental {
-  const title = plain(advert.title);
-  const text = [title, plain(advert.description)].filter(Boolean).join(' | ');
+  const titles = (advert.title ?? '').split('\n').map(plain);
+  const text = [...titles, plain(advert.description)].filter(Boolean).join(' | ');
 
   const sharedRoom = find(STATED_SHARED_ROOM, text);
   if (sharedRoom) return offer('shared_room', sharedRoom);
 
-  const room = find(STATED_ROOM, text) ?? find(TITLE_OF_ROOM, title);
+  const room = find(STATED_ROOM, text) ?? titles.map((title) => find(TITLE_OF_ROOM, title)).find(Boolean);
   if (room) return offer('private_room', room);
 
   const sharedHome = find(STATED_SHARED_HOME, text);
@@ -84,7 +85,6 @@ function plain(text: string | null): string {
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
-    .replace(/[^a-z0-9 \t]+/g, ' | ')
-    .replace(/[ \t]+/g, ' ')
+    .replace(/[^a-z0-9]+/g, (gap) => (/[^ \t]/.test(gap) ? ' | ' : ' '))
     .replace(/^[ |]+|[ |]+$/g, '');
 }

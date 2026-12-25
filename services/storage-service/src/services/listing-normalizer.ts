@@ -139,7 +139,8 @@ function fillMissing(later: ListingFacts, earlier: ListingFacts): ListingFacts {
     roommateOption,
     rentalEvidence,
     rentalStated: earlier.rentalStated || later.rentalStated,
-    description: [earlier.title, earlier.description, later.description].filter(Boolean).join('\n'),
+    title: [earlier.title, later.title].filter(Boolean).join('\n') || null,
+    description: [earlier.description, later.description].filter(Boolean).join('\n'),
   };
 }
 
