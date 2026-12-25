@@ -18,8 +18,10 @@ async function main() {
 
   const client = createTursoClient(CONFIG.turso);
   let queueListener: QueueListenerService | undefined;
+  let stopping = false;
 
   const shutdown = async (signal: NodeJS.Signals) => {
+    stopping = true;
     console.log(`${signal} received, shutting down...`);
     await cleanup(client, queueListener);
     process.exit(0);
@@ -34,6 +36,7 @@ async function main() {
     const homeStore = new TursoHomeStore(client);
     queueListener = new QueueListenerService(new JobOutcomeService(productStore, homeStore));
     await queueListener.start();
+    if (stopping) return;
 
     setInterval(async () => {
       try {
