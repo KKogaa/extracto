@@ -1,111 +1,167 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, mock, test } from 'node:test';
+import { test, TestContext } from 'node:test';
 import { JobOutcomeService } from '../src/services/job-outcome.service';
 import type { FetchResult } from '../src/types';
+import type { Product } from '../src/types/product.types';
+import type { RealEstateListing } from '../src/types/real-estate.types';
 
-const search = 'https://urbania.pe/buscar/alquiler-de-departamentos-en-valle-inventado--ciudad-ficticia--ciudad-ficticia';
-const cards = readFileSync(join(__dirname, 'fixtures', 'property-search-cards.html'), 'utf-8');
+const SEARCH = 'https://urbania.pe/buscar/alquiler-de-departamentos-en-valle-inventado--ciudad-ficticia--ciudad-ficticia';
+const CATEGORY = 'https://www.falabella.com.pe/falabella-pe/category/cat000001/Inventada';
+const FETCHED_AT = '2026-01-02T03:04:05.000Z';
+const CARDS = readFileSync(join(__dirname, 'fixtures', 'property-search-cards.html'), 'utf-8');
 
-const saved: unknown[][] = [];
-const interim: string[] = [];
-let upserts = 0;
-let upsertErrors = 0;
-const upsert = async () => {
-  upserts += 1;
-  return { inserted: 1, updated: 0, errors: upsertErrors };
+const kettle = {
+  productId: '900001',
+  displayName: 'Invented kettle',
+  url: 'https://www.falabella.com.pe/falabella-pe/product/900001/invented-kettle',
+  prices: [{ type: 'internetPrice', price: ['99.90'], symbol: 'S/ ', crossed: false }],
 };
-const outcomes = new JobOutcomeService(
-  {
-    saveResult: async (result, state, reason) => {
-      if (state === 'unknown') {
-        interim.push(result.jobId);
-        return;
-      }
-      saved.push([result.statusCode, state, reason]);
+
+function setUp(t: TestContext, storeError?: Error) {
+  const log = t.mock.method(console, 'log', () => {});
+  const errors = t.mock.method(console, 'error', () => {});
+  const products: { ids: string[]; observedAt: string }[] = [];
+  const listings: { ids: string[]; observedAt: string }[] = [];
+  const outcomes = new JobOutcomeService(
+    {
+      saveProducts: async (saved: Product[], observedAt) => {
+        if (storeError) throw storeError;
+        products.push({ ids: saved.map(({ productId }) => productId), observedAt: observedAt.toISOString() });
+        return saved.length;
+      },
     },
-  },
-  { upsertProducts: upsert },
-  { upsertListings: upsert },
-);
+    {
+      saveListings: async (saved: RealEstateListing[], observedAt) => {
+        if (storeError) throw storeError;
+        listings.push({ ids: saved.map(({ listingId }) => listingId), observedAt: observedAt.toISOString() });
+        return saved.length;
+      },
+    },
+  );
+  const fetched = (url: string, html: string, extractedData?: FetchResult['extractedData']) => {
+    const result = { jobId: 'job', url, html, extractedData, statusCode: 200, fetchedAt: FETCHED_AT };
+    return outcomes.recordFetched(result as unknown as FetchResult);
+  };
+  const lines = () => log.mock.calls.map(({ arguments: [line] }) => String(line));
+  const logged = () => lines().filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
 
-const fetched = (url: string, html: string, extractedData?: FetchResult['extractedData']) =>
-  outcomes.recordFetched({ jobId: 'job', url, html, extractedData, fetchedAt: new Date() });
+  return { outcomes, fetched, products, listings, errors, lines, logged };
+}
 
-beforeEach(() => {
-  mock.method(console, 'log', () => {});
-  mock.method(console, 'error', () => {});
-  saved.length = 0;
-  interim.length = 0;
-  upserts = 0;
-  upsertErrors = 0;
+const outcomeOf = (url: string, facts: object) => ({
+  event: 'job_outcome',
+  jobId: 'job',
+  url,
+  state: 'completed',
+  reason: null,
+  statusCode: 200,
+  saved: 0,
+  rejections: [],
+  ...facts,
 });
 
-test('records a failed collection with its reason and status code, extracting nothing', async () => {
-  await outcomes.recordFailure('job', search, 'The site answered with HTTP status 403', 403);
+test('a failed collection is logged with its reason and status code, and stores nothing', (t) => {
+  const { outcomes, products, listings, logged } = setUp(t);
 
-  assert.deepEqual(saved, [[403, 'failed', 'The site answered with HTTP status 403']]);
-  assert.equal(upserts, 0);
+  outcomes.recordFailure('job', SEARCH, 'The site answered with HTTP status 403', 403);
+  outcomes.recordFailure('job', SEARCH, 'Failed to load page');
+
+  assert.deepEqual(logged(), [
+    outcomeOf(SEARCH, { state: 'failed', reason: 'The site answered with HTTP status 403', statusCode: 403 }),
+    outcomeOf(SEARCH, { state: 'failed', reason: 'Failed to load page', statusCode: null }),
+  ]);
+  assert.deepEqual([products, listings], [[], []]);
 });
 
-test('counts a page with listings as a success', async () => {
-  await fetched(search, cards);
-  await fetched('https://shop.example.test/list', '', { data: [{ id: '1', name: 'Invented' }] });
-  await fetched('https://shop.example.test/about', '<p>no listings expected</p>');
-
-  assert.deepEqual(saved.map(([, state]) => state), ['completed', 'completed', 'completed']);
-  assert.equal(upserts, 2);
-});
-
-test('flags a page that should have listings and yields none', async () => {
-  await fetched(search, '<p>nothing here</p>');
-  await fetched('https://www.falabella.com.pe/category', '<p>nothing here</p>');
-  await fetched('https://shop.example.test/list', '', { data: [] });
-
-  assert.deepEqual(saved.map(([, state]) => state), ['needs_review', 'needs_review', 'needs_review']);
-  assert.match(String(saved[0][2]), /^No listings extracted: /);
-  assert.equal(upserts, 0);
-});
-
-test('logs each rejection reason with its count', async () => {
-  const log = mock.method(console, 'log', () => {});
+test('only the accepted listings are stored, with the time the page was collected', async (t) => {
+  const { fetched, products, listings, logged } = setUp(t);
   const broken = '<div data-to-posting=""></div><div data-to-posting="/inmueble/invented"></div>';
   const unread = '<div data-id="900000004" data-to-posting="/inmueble/invented-900000004"></div>';
 
-  await fetched(search, cards + broken + unread);
+  await fetched(SEARCH, CARDS + broken + unread);
 
-  const lines = log.mock.calls.map(({ arguments: [line] }) => String(line));
-  assert.ok(lines.some((line) => line.endsWith('rejected: 2 with no stable id, 1 with no price, area or bedrooms')));
-  assert.deepEqual(saved, [[undefined, 'completed', undefined]]);
-});
-
-test('flags a page where every listing is rejected', async () => {
-  await fetched(search, '<div data-to-posting="/inmueble/invented"></div>');
-
-  assert.deepEqual(saved, [
-    [undefined, 'needs_review', 'No listings extracted: every listing was rejected (1 with no stable id)'],
+  assert.deepEqual(listings, [{ ids: ['900000001', '900000002'], observedAt: FETCHED_AT }]);
+  assert.deepEqual(products, []);
+  assert.deepEqual(logged(), [
+    outcomeOf(SEARCH, {
+      saved: 2,
+      rejections: [
+        { reason: 'no stable id', count: 2 },
+        { reason: 'no price, area or bedrooms', count: 1 },
+      ],
+    }),
   ]);
-  assert.equal(upserts, 0);
 });
 
-test('fails the job when its listings cannot be saved', async () => {
-  upsertErrors = 2;
+test('only the accepted Falabella products are stored, with the time the page was collected', async (t) => {
+  const { fetched, products, listings, logged } = setUp(t);
+  const unpriced = { ...kettle, productId: '900002', prices: [] };
 
-  await fetched(search, cards);
+  await fetched(CATEGORY, '', { productData: JSON.stringify([kettle, kettle, unpriced]) });
 
-  assert.deepEqual(saved, [[undefined, 'failed', 'Step storage failed: 2 listings were not saved']]);
+  assert.deepEqual(products, [{ ids: ['900001'], observedAt: FETCHED_AT }]);
+  assert.deepEqual(listings, []);
+  assert.deepEqual(logged(), [
+    outcomeOf(CATEGORY, { saved: 1, rejections: [{ reason: 'no price above 0', count: 1 }] }),
+  ]);
 });
 
-test('leaves a record when extraction never finishes', async () => {
-  const hanging = new JobOutcomeService(
-    { saveResult: async (result, state) => void interim.push(`${result.jobId} ${state}`) },
-    { upsertProducts: upsert },
-    { upsertListings: () => new Promise(() => {}) },
-  );
+test('a page with no usable record needs review and stores nothing', async (t) => {
+  const { fetched, products, listings, logged } = setUp(t);
 
-  void hanging.recordFetched({ jobId: 'job', url: search, html: cards, fetchedAt: new Date() });
-  await new Promise((resolve) => setImmediate(resolve));
+  await fetched(SEARCH, '<p>nothing here</p>');
+  await fetched(SEARCH, '<div data-to-posting="/inmueble/invented"></div>');
+  await fetched(CATEGORY, '<p>nothing here</p>');
+  await fetched('https://shop.example.test/list', '', { data: [] });
 
-  assert.deepEqual(interim, ['job unknown']);
+  assert.deepEqual(logged().map(({ state }) => state), Array(4).fill('needs_review'));
+  assert.deepEqual(logged().slice(1).map(({ reason }) => reason), [
+    'No listings extracted: every listing was rejected (1 with no stable id)',
+    'No listings extracted: the job saved no data',
+    'No listings extracted: no products in the saved data',
+  ]);
+  assert.deepEqual([products, listings], [[], []]);
+});
+
+test('a job that was not meant to save data is completed, and the log says it saved none', async (t) => {
+  const { fetched, logged } = setUp(t);
+  const url = 'https://shop.example.test/about';
+
+  await fetched(url, '<p>no listings expected</p>');
+
+  assert.deepEqual(logged(), [outcomeOf(url, { reason: 'the job saved no data' })]);
+});
+
+test('a failed extraction is logged as one and does not reach the caller', async (t) => {
+  const { fetched, products, logged } = setUp(t);
+  const broken = new Proxy({}, { ownKeys: () => { throw new Error('invented reader crash'); } });
+
+  await fetched(CATEGORY, '', broken);
+
+  assert.deepEqual(logged(), [
+    outcomeOf(CATEGORY, { state: 'failed', reason: 'Step extraction failed: invented reader crash' }),
+  ]);
+  assert.deepEqual(products, []);
+});
+
+test('a failed store reaches the caller and is not logged as a failed extraction', async (t) => {
+  const storeError = new Error('invented database outage');
+  const { fetched, errors, logged } = setUp(t, storeError);
+
+  await assert.rejects(fetched(SEARCH, CARDS), storeError);
+  await assert.rejects(fetched(CATEGORY, '', { data: [kettle] }), storeError);
+
+  const failure = { state: 'failed', reason: 'Step storage failed: invented database outage' };
+  assert.deepEqual(logged(), [outcomeOf(SEARCH, failure), outcomeOf(CATEGORY, failure)]);
+  assert.equal(errors.mock.callCount(), 0);
+});
+
+test('saved data that is not valid JSON is not quoted in the log', async (t) => {
+  const { fetched, lines } = setUp(t);
+
+  await fetched(CATEGORY, '', { productData: 'Invented page' });
+
+  assert.doesNotMatch(lines().join('\n'), /Invented/);
 });

@@ -1,113 +1,89 @@
-import type { StorageService } from './storage.service';
-import { ProductExtractorService } from './product-extractor.service';
-import type { ProductStorageService } from './product-storage.service';
-import { RealEstateExtractorService } from './real-estate-extractor.service';
-import type { RealEstateStorageService } from './real-estate-storage.service';
-import type { FetchResult, JobState } from '../types';
+import type { TursoHomeStore } from '../turso/home-store';
+import type { TursoProductStore } from '../turso/product-store';
+import type { FetchResult } from '../types';
 import type { Rejection } from '../types/rejection.types';
+import { logJobOutcome, type JobOutcome } from './outcome-log';
+import { ProductExtractorService } from './product-extractor.service';
+import { normalizeProducts } from './product-normalizer';
+import { RealEstateExtractorService } from './real-estate-extractor.service';
 
-interface Outcome {
-  state: JobState;
-  reason?: string;
+interface CleanRecords {
+  kind: 'records';
+  rejections: Rejection[];
+  save: (observedAt: Date) => Promise<number>;
 }
 
-interface UpsertStats {
-  inserted: number;
-  updated: number;
-  errors: number;
+interface NoRecords extends Pick<JobOutcome, 'state' | 'reason' | 'rejections'> {
+  kind: 'none';
 }
 
-const COMPLETED: Outcome = { state: 'completed' };
+type Reading = CleanRecords | NoRecords;
 
 export class JobOutcomeService {
   private productExtractor = new ProductExtractorService();
   private realEstateExtractor = new RealEstateExtractorService();
 
   constructor(
-    private readonly storageService: Pick<StorageService, 'saveResult'>,
-    private readonly productStorage: Pick<ProductStorageService, 'upsertProducts'>,
-    private readonly realEstateStorage: Pick<RealEstateStorageService, 'upsertListings'>
+    private readonly productStore: Pick<TursoProductStore, 'saveProducts'>,
+    private readonly homeStore: Pick<TursoHomeStore, 'saveListings'>
   ) {}
 
   async recordFetched(result: FetchResult): Promise<void> {
-    await this.storageService.saveResult(result, 'unknown');
-    const outcome = await this.storeListings(result).catch((error): Outcome => {
-      console.error(`❌ Failed to extract/save listings for job ${result.jobId}:`, error);
-      const message = error instanceof Error ? error.message : String(error);
-      return { state: 'failed', reason: `Step extraction failed: ${message}` };
-    });
-    await this.storageService.saveResult(result, outcome.state, outcome.reason);
-  }
+    const reading = this.readRecords(result);
+    const { rejections } = reading;
+    const job = { jobId: result.jobId, url: result.url, statusCode: result.statusCode ?? null, rejections };
 
-  async recordFailure(jobId: string, url: string, reason: string, statusCode?: number): Promise<void> {
-    const result: FetchResult = { jobId, url, html: '', fetchedAt: new Date(), ...(statusCode && { statusCode }) };
-    await this.storageService.saveResult(result, 'failed', reason);
-  }
-
-  private async storeListings(result: FetchResult): Promise<Outcome> {
-    return this.realEstateExtractor.isRealEstateSite(result.url)
-      ? this.extractAndSaveRealEstate(result)
-      : this.extractAndSaveProducts(result);
-  }
-
-  private async extractAndSaveProducts(result: FetchResult): Promise<Outcome> {
-    if (!result.extractedData || Object.keys(result.extractedData).length === 0) {
-      console.log(`⚠️  Job ${result.jobId} has no extractedData, skipping product extraction`);
-      console.log(`💡 Tip: Use actions with "saveTo" parameter to populate extractedData`);
-      return result.url.includes('falabella.com') ? this.needsReview(result, 'the job saved no data') : COMPLETED;
+    if (reading.kind === 'none') {
+      logJobOutcome({ ...job, state: reading.state, reason: reading.reason, saved: 0 });
+      return;
     }
 
-    const extraction = this.productExtractor.extractProducts(
-      this.prepareDataForExtraction(result.extractedData),
-      result.url,
-      result.jobId
-    );
+    try {
+      const saved = await reading.save(new Date(result.fetchedAt));
+      logJobOutcome({ ...job, state: 'completed', reason: null, saved });
+    } catch (error) {
+      logJobOutcome({ ...job, state: 'failed', reason: `Step storage failed: ${messageOf(error)}`, saved: 0 });
+      throw error;
+    }
+  }
 
-    if (extraction.products.length === 0) {
-      return this.needsReview(result, extraction.metadata.errors?.join('; ') ?? 'no products in the saved data');
+  recordFailure(jobId: string, url: string, reason: string, statusCode?: number): void {
+    logJobOutcome({ jobId, url, state: 'failed', reason, statusCode: statusCode ?? null, saved: 0, rejections: [] });
+  }
+
+  private readRecords(result: FetchResult): Reading {
+    try {
+      return this.realEstateExtractor.isRealEstateSite(result.url)
+        ? this.readListings(result)
+        : this.readProducts(result);
+    } catch (error) {
+      console.error(`Failed to extract the records of job ${result.jobId}:`, error);
+      return { kind: 'none', state: 'failed', reason: `Step extraction failed: ${messageOf(error)}`, rejections: [] };
+    }
+  }
+
+  private readProducts({ extractedData, url, jobId }: FetchResult): Reading {
+    if (!extractedData || Object.keys(extractedData).length === 0) {
+      const cause = 'the job saved no data';
+      return url.includes('falabella.com')
+        ? needsReview(cause)
+        : { kind: 'none', state: 'completed', reason: cause, rejections: [] };
     }
 
-    console.log(
-      `✅ Extracted ${extraction.products.length} products using ${extraction.metadata.strategyUsed} strategy`
-    );
+    const extraction = this.productExtractor.extractProducts(this.prepareDataForExtraction(extractedData), url, jobId);
+    const { products, rejections } = normalizeProducts(extraction.products);
 
-    const stats = await this.productStorage.upsertProducts(extraction.products);
-    return this.stored(result, 'products', stats);
+    return products.length === 0
+      ? needsReview(extraction.metadata.errors?.join('; ') ?? 'no products in the saved data', rejections)
+      : { kind: 'records', rejections, save: (observedAt) => this.productStore.saveProducts(products, observedAt) };
   }
 
-  private async extractAndSaveRealEstate(result: FetchResult): Promise<Outcome> {
-    const extraction = this.realEstateExtractor.extractListings(result.html, result.url);
-    const rejected = this.describeRejections(extraction.rejections);
+  private readListings({ html, url }: FetchResult): Reading {
+    const { listings, rejections, metadata } = this.realEstateExtractor.extractListings(html, url);
 
-    if (extraction.listings.length === 0) {
-      const cause = rejected ? `every listing was rejected (${rejected})` : 'no listings on the page';
-      return this.needsReview(result, extraction.metadata.errors?.join('; ') ?? cause);
-    }
-
-    console.log(
-      `✅ Extracted ${extraction.listings.length} real estate listings using ${extraction.metadata.strategyUsed} strategy, rejected: ${rejected || 'none'}`
-    );
-
-    const stats = await this.realEstateStorage.upsertListings(extraction.listings);
-    return this.stored(result, 'listings', stats);
-  }
-
-  private describeRejections(rejections: Rejection[]): string {
-    return rejections.map(({ reason, count }) => `${count} with ${reason}`).join(', ');
-  }
-
-  private needsReview(result: FetchResult, cause: string): Outcome {
-    console.log(`⚠️  Job ${result.jobId} needs review, no listings extracted: ${cause}`);
-    return { state: 'needs_review', reason: `No listings extracted: ${cause}` };
-  }
-
-  private stored(result: FetchResult, kind: string, stats: UpsertStats): Outcome {
-    console.log(
-      `✅ Upsert of ${kind} complete for job ${result.jobId}: ${stats.inserted} new, ${stats.updated} updated, ${stats.errors} errors`
-    );
-    return stats.errors === 0
-      ? COMPLETED
-      : { state: 'failed', reason: `Step storage failed: ${stats.errors} ${kind} were not saved` };
+    return listings.length === 0
+      ? needsReview(metadata.errors?.join('; ') ?? 'no listings on the page', rejections)
+      : { kind: 'records', rejections, save: (observedAt) => this.homeStore.saveListings(listings, observedAt) };
   }
 
   private prepareDataForExtraction(extractedData: Record<string, any>): any {
@@ -123,8 +99,8 @@ export class JobOutcomeService {
             const parsed = JSON.parse(value);
             console.log(`[DEBUG] Successfully parsed ${key}`);
             return parsed;
-          } catch (e) {
-            console.log(`[DEBUG] Failed to parse ${key} as JSON:`, e instanceof Error ? e.message : e);
+          } catch {
+            console.log(`[DEBUG] Failed to parse ${key} as JSON`);
             continue;
           }
         } else if (typeof value === 'object' && value !== null) {
@@ -137,4 +113,14 @@ export class JobOutcomeService {
     console.log(`[DEBUG] No known data keys found, using extractedData as-is`);
     return extractedData;
   }
+}
+
+function needsReview(emptyCause: string, rejections: Rejection[] = []): NoRecords {
+  const rejected = rejections.map(({ reason, count }) => `${count} with ${reason}`).join(', ');
+  const cause = rejected ? `every listing was rejected (${rejected})` : emptyCause;
+  return { kind: 'none', state: 'needs_review', reason: `No listings extracted: ${cause}`, rejections };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

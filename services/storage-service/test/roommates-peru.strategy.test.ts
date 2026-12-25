@@ -92,12 +92,9 @@ test('reads no listing on any other path', () => {
 });
 
 test('ends a page that was not rendered as needs_review', async () => {
-  const saved: [string, string | undefined][] = [];
-  const storage = { upsertListings: async () => assert.fail('nothing to store') };
   const outcomes = new JobOutcomeService(
-    { saveResult: async (_result, state, reason) => void saved.push([state, reason]) },
-    { upsertProducts: async () => assert.fail('not a product page') },
-    storage,
+    { saveProducts: async () => assert.fail('not a product page') },
+    { saveListings: async () => assert.fail('nothing to store') },
   );
 
   await outcomes.recordFetched({
@@ -107,9 +104,9 @@ test('ends a page that was not rendered as needs_review', async () => {
     fetchedAt: new Date(),
   });
 
-  const [state, reason] = saved.at(-1) ?? [];
+  const { state, reason } = JSON.parse(logged.at(-1) ?? '{}');
   assert.equal(state, 'needs_review');
-  assert.match(reason ?? '', /the page was not rendered/);
+  assert.match(reason, /the page was not rendered/);
 });
 
 test('keeps the advertiser out of the listing, the rejections and the log', () => {

@@ -1,94 +1,79 @@
-import { StorageService } from './services/storage.service';
-import { ProductStorageService } from './services/product-storage.service';
-import { RealEstateStorageService } from './services/real-estate-storage.service';
-import { QueueListenerService } from './services/queue-listener.service';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { Client } from '@libsql/client';
 import { CONFIG } from './config';
+import { JobOutcomeService } from './services/job-outcome.service';
+import { QueueListenerService } from './services/queue-listener.service';
+import { createTursoClient } from './turso/client';
+import { TursoHomeStore } from './turso/home-store';
+import { assertMigrated } from './turso/migrate';
+import { MIGRATIONS } from './turso/migrations';
+import { TursoProductStore } from './turso/product-store';
+
+const SHUTDOWN_WAIT_MS = 10_000;
 
 async function main() {
   console.log('Starting Extracto Storage Service...');
   console.log(`Environment: ${CONFIG.nodeEnv}`);
-  console.log(`MongoDB: ${CONFIG.mongodb.database}`);
   console.log(`Redis: ${CONFIG.redis.host}:${CONFIG.redis.port}`);
 
-  const storageService = new StorageService();
-  const productStorage = new ProductStorageService();
-  const realEstateStorage = new RealEstateStorageService();
-  const queueListener = new QueueListenerService(storageService, productStorage, realEstateStorage);
+  const client = createTursoClient(CONFIG.turso);
+  let queueListener: QueueListenerService | undefined;
+
+  const shutdown = async (signal: NodeJS.Signals) => {
+    console.log(`${signal} received, shutting down...`);
+    await cleanup(client, queueListener);
+    process.exit(0);
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 
   try {
-    await storageService.connect();
-    await productStorage.connect();
-    await realEstateStorage.connect();
+    await assertMigrated(client, MIGRATIONS);
 
+    const productStore = new TursoProductStore(client);
+    const homeStore = new TursoHomeStore(client);
+    queueListener = new QueueListenerService(new JobOutcomeService(productStore, homeStore));
     await queueListener.start();
 
     setInterval(async () => {
       try {
-        await queueListener.getQueueStats();
-        const mongoStats = await storageService.getStats();
-        console.log('MongoDB Stats (Scrape Jobs):', mongoStats);
-        
-        const productStats = await productStorage.getStats();
-        console.log('MongoDB Stats (Products):', productStats);
-
-        const realEstateStats = await realEstateStorage.getStats();
-        console.log('MongoDB Stats (Real Estate):', realEstateStats);
+        await queueListener?.getQueueStats();
       } catch (error) {
-        console.error('Failed to get stats:', error);
+        console.error('Failed to get queue stats:', error);
       }
     }, 30000);
 
     const sweepStale = async () => {
       try {
         const cutoff = new Date(Date.now() - CONFIG.staleListingHours * 60 * 60 * 1000);
-        await realEstateStorage.markStaleListingsInactive(cutoff);
+        const delisted = await homeStore.markStaleListingsInactive(cutoff);
+        console.log(`Stale-listing sweep: ${delisted} listings marked inactive`);
+        console.log('Turso Stats (Products):', await productStore.getStats());
+        console.log('Turso Stats (Homes):', await homeStore.getStats());
       } catch (error) {
-        console.error('Stale-listing sweep failed:', error);
+        console.error('Stale-listing sweep or its stats failed:', error);
       }
     };
     await sweepStale();
     setInterval(sweepStale, CONFIG.staleSweepIntervalMinutes * 60 * 1000);
 
     console.log('Extracto Storage Service is running');
-    console.log('✓ Scrape jobs will be saved to: scrape_jobs collection');
-    console.log('✓ Products will be extracted and saved to: products collection');
-    console.log('✓ Real estate listings will be extracted and saved to: real_estate_listings collection');
     console.log(`✓ Listings unseen for ${CONFIG.staleListingHours}h are marked inactive (sweep every ${CONFIG.staleSweepIntervalMinutes}m)`);
   } catch (error) {
     console.error('Fatal error:', error);
-    await cleanup(storageService, productStorage, queueListener);
+    await cleanup(client, queueListener);
     process.exit(1);
   }
-
-  process.on('SIGTERM', async () => {
-    console.log('SIGTERM received, shutting down...');
-    await cleanup(storageService, productStorage, queueListener);
-    process.exit(0);
-  });
-
-  process.on('SIGINT', async () => {
-    console.log('SIGINT received, shutting down...');
-    await cleanup(storageService, productStorage, queueListener);
-    process.exit(0);
-  });
 }
 
-async function cleanup(
-  storageService: StorageService,
-  productStorage: ProductStorageService,
-  queueListener: QueueListenerService,
-  realEstateStorage?: RealEstateStorageService
-): Promise<void> {
+async function cleanup(client: Client, queueListener?: QueueListenerService): Promise<void> {
   try {
-    await queueListener.close();
-    await storageService.close();
-    await productStorage.close();
-    if (realEstateStorage) {
-      await realEstateStorage.close();
-    }
-    console.log('Cleanup completed');
+    await Promise.race([queueListener?.close(), sleep(SHUTDOWN_WAIT_MS)]);
   } catch (error) {
     console.error('Error during cleanup:', error);
+  } finally {
+    client.close();
+    console.log('Database client closed');
   }
 }
 

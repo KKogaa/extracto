@@ -8,6 +8,8 @@ metadata:
 spec:
   replicas: 1
   minReadySeconds: 45
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: extracto-storage-service
@@ -25,13 +27,16 @@ spec:
           value: "redis.extracto.svc.cluster.local"
         - name: REDIS_PORT
           value: "6379"
-        - name: MONGODB_URI
+        - name: TURSO_DATABASE_URL
           valueFrom:
             secretKeyRef:
-              name: mongodb-secret
-              key: MONGODB_URI
-        - name: MONGODB_DATABASE
-          value: "extracto"
+              name: turso-secret
+              key: TURSO_DATABASE_URL
+        - name: TURSO_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: turso-secret
+              key: TURSO_AUTH_TOKEN
         - name: NODE_ENV
           value: "production"
         resources:

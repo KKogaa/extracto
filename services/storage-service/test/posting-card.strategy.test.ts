@@ -47,16 +47,13 @@ for (const { name, domain, fixture } of SITES) {
   });
 
   test(`${name}: sends a page without cards or structured data to review`, async () => {
-    const saved: unknown[][] = [];
-    const upsert = async () => assert.fail('nothing to save');
-    const outcomes = new JobOutcomeService(
-      { saveResult: async (_result, state, reason) => void saved.push([state, reason]) },
-      { upsertProducts: upsert },
-      { upsertListings: upsert },
-    );
+    const log = mock.method(console, 'log', () => {});
+    const save = async () => assert.fail('nothing to save');
+    const outcomes = new JobOutcomeService({ saveProducts: save }, { saveListings: save });
 
     await outcomes.recordFetched({ jobId: 'job', url: search, html: '<p>nothing here</p>', fetchedAt: new Date() });
 
-    assert.deepEqual(saved.at(-1), ['needs_review', 'No listings extracted: no listings on the page']);
+    const { state, reason } = JSON.parse(String(log.mock.calls.at(-1)?.arguments[0]));
+    assert.deepEqual([state, reason], ['needs_review', 'No listings extracted: no listings on the page']);
   });
 }
