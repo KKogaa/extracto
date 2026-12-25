@@ -1,7 +1,7 @@
 import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
-
-type JsonObject = Record<string, unknown>;
+import { readFeatureLabels } from './feature-labels';
+import { isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
 type Card = ReturnType<CheerioAPI>;
 type WordTable<T> = [words: RegExp, value: T][];
 
@@ -113,6 +113,9 @@ export class UrbaniaStrategy implements ExtractionStrategy {
     const listingId = card.attr('data-id') || idFromLink(url);
     const entity = listingId ? entitiesById.get(listingId) : undefined;
 
+    const structured = entity ? readSchemaOrgListing(entity) : {};
+    const features = readFeatureLabels(labels);
+
     return {
       listingId,
       domain: this.domain,
@@ -121,13 +124,17 @@ export class UrbaniaStrategy implements ExtractionStrategy {
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url]),
       price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]')),
       maintenance: readMaintenance(textOf('[data-qa="expensas"]')),
-      areaM2: readLabel(labels, TOTAL_AREA) ?? readLabel(labels, BUILT_AREA),
-      bedrooms: readLabel(labels, BEDROOMS) ?? (labels.some((label) => STUDIO.test(label)) ? 0 : undefined),
-      bathrooms: readLabel(labels, BATHROOMS),
-      parking: readLabel(labels, PARKING),
+      areaM2: readLabel(labels, TOTAL_AREA) ?? readLabel(labels, BUILT_AREA) ?? structured.areaM2,
+      bedrooms:
+        readLabel(labels, BEDROOMS) ?? (labels.some((label) => STUDIO.test(label)) ? 0 : structured.bedrooms),
+      bathrooms: readLabel(labels, BATHROOMS) ?? structured.bathrooms,
+      parking: readLabel(labels, PARKING) ?? features.parking ?? structured.parking,
+      balcony: features.balcony ?? structured.balcony,
+      petsAllowed: features.petsAllowed ?? structured.petsAllowed,
+      furnished: features.furnished ?? structured.furnished,
       district: ownDistrict(textOf('[data-qa="POSTING_CARD_LOCATION"]'), search.widerPlaces),
-      publishedAt: isoDate(entity?.datePosted),
-      address: textOf('[class*="location-address"]'),
+      publishedAt: isoDate(entity?.datePosted) ?? structured.publishedAt,
+      address: textOf('[class*="location-address"]') || structured.address,
       category: search.category,
       title: entity?.name,
       description: textOf('[data-qa="POSTING_CARD_DESCRIPTION"]'),
@@ -139,7 +146,10 @@ export class UrbaniaStrategy implements ExtractionStrategy {
     const name = typeof entity.name === 'string' ? entity.name : undefined;
     const location = isJsonObject(entity.contentLocation) ? entity.contentLocation.name : undefined;
 
+    const structured = readSchemaOrgListing(entity);
+
     return {
+      ...structured,
       listingId: idFromLink(url),
       domain: this.domain,
       url,
@@ -147,7 +157,7 @@ export class UrbaniaStrategy implements ExtractionStrategy {
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url, name]),
       price: readOffer(entity.offers),
       district: typeof location === 'string' ? ownDistrict(location, search.widerPlaces) : undefined,
-      publishedAt: isoDate(entity.datePosted),
+      publishedAt: isoDate(entity.datePosted) ?? structured.publishedAt,
       category: search.category,
       title: name,
       description: entity.description,
@@ -244,8 +254,4 @@ function plain(place: string): string {
 function isoDate(usDate: unknown): string | undefined {
   const [, month, day, year] = (typeof usDate === 'string' && usDate.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/)) || [];
   return year && `${year.padStart(4, '20')}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-}
-
-function isJsonObject(value: unknown): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

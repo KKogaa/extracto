@@ -54,6 +54,7 @@ test('extracts every fact of the posting cards', () => {
   assert.equal(full.district, 'Valle Inventado');
   assert.deepEqual([full.areaM2, full.bedrooms, full.bathrooms, full.parking], [50, 2, 1, true]);
   assert.equal(full.publishedAt, '2026-03-04');
+  assert.deepEqual([full.balcony, full.furnished, full.petsAllowed], [true, true, true]);
   assert.deepEqual(sparse.price, { amount: 500, currency: 'USD', usdAmount: null });
   assert.deepEqual([sparse.areaM2, sparse.bedrooms, sparse.bathrooms, sparse.parking], [null, null, null, null]);
 });
@@ -236,4 +237,43 @@ test('recognises a property site by its host name', () => {
   assert.equal(extractor.isRealEstateSite('https://shop.example.test/?from=urbania.pe'), false);
   assert.equal(extractor.isRealEstateSite('https://noturbania.pe/'), false);
   assert.equal(extractor.isRealEstateSite('not a link'), false);
+});
+
+test('reads balcony, pets and furnished from card labels only', () => {
+  const stated = read({ features: ['Balcón', 'Sin amoblar', 'No acepta mascotas', 'Cochera'] });
+  const [described] = extract(
+    card({}).replace('</div>', '</div><div data-qa="POSTING_CARD_DESCRIPTION">Con balcón, amoblado</div>'),
+  ).listings;
+
+  assert.deepEqual(
+    [stated.balcony, stated.furnished, stated.petsAllowed, stated.parking],
+    [true, false, false, true],
+  );
+  assert.deepEqual([described.balcony, described.furnished], [null, null]);
+});
+
+test('fills the facts a card lacks from its structured data', () => {
+  const entity = {
+    url: '/inmueble/invented-900000009',
+    numberOfBedrooms: 3,
+    numberOfBathroomsTotal: 2,
+    floorSize: { value: 80 },
+    petsAllowed: true,
+    amenityFeature: [{ name: 'Balcón', value: true }],
+    datePosted: '2026-03-04',
+  };
+  const listing = extract(structured(entity) + card({ features: ['1 dorm.'] })).listings[0];
+
+  assert.deepEqual(
+    [listing.bedrooms, listing.bathrooms, listing.areaM2, listing.petsAllowed, listing.balcony, listing.publishedAt],
+    [1, 2, 80, true, true, '2026-03-04'],
+  );
+});
+
+test('reads the facts of a structured listing without cards', () => {
+  const [listing] = extract(fixture('property-search-jsonld.html'), search('venta-de-casas')).listings;
+  const [candidate] = new UrbaniaStrategy().extract(fixture('property-search-jsonld.html'), RENTALS);
+
+  assert.deepEqual([listing.bedrooms, listing.bathrooms, listing.areaM2, listing.balcony], [3, 2, 120, true]);
+  assert.equal(candidate.address, 'Calle Imaginaria 456');
 });
