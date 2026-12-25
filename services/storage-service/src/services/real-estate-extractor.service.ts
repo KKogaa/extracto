@@ -1,9 +1,10 @@
 import type { ExtractionStrategy, RealEstateExtractionResult } from '../types/real-estate.types';
 import { normalizeListings } from './listing-normalizer';
 import { RoommatesPeruStrategy } from './real-estate-strategies/roommates-peru.strategy';
+import { RoomverStrategy } from './real-estate-strategies/roomver.strategy';
 import { UrbaniaStrategy } from './real-estate-strategies/urbania.strategy';
 
-const PROPERTY_DOMAINS = ['urbania.pe', 'adondevivir.com', 'properati.com.pe', 'nexoinmobiliario.pe', 'roommatesperu.com'];
+const PROPERTY_DOMAINS = ['urbania.pe', 'adondevivir.com', 'properati.com.pe', 'nexoinmobiliario.pe', 'roommatesperu.com', 'roomver.com'];
 
 export class RealEstateExtractorService {
   private strategies: ExtractionStrategy[] = [];
@@ -11,6 +12,7 @@ export class RealEstateExtractorService {
   constructor() {
     this.registerStrategy(new UrbaniaStrategy());
     this.registerStrategy(new RoommatesPeruStrategy());
+    this.registerStrategy(new RoomverStrategy());
   }
 
   registerStrategy(strategy: ExtractionStrategy): void {

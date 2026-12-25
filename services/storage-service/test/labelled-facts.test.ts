@@ -63,10 +63,11 @@ test('ignores a label that is not on its list', () => {
   assert.deepEqual(facts({ Anunciante: 'Persona Ficticia', Teléfono: '900 000 000' }), {});
 });
 
-test('reads prices in soles, dollars or without a sign', () => {
+test('reads prices in soles or dollars, and guesses no currency', () => {
   assert.deepEqual(facts({ Precio: 'S/. 1,200' }).price, { amount: '1,200', currency: 'PEN' });
   assert.deepEqual(facts({ Precio: 'US$ 300 / mes' }).price, { amount: '300', currency: 'USD' });
   assert.deepEqual(facts({ Precio: '450' }).price, { amount: '450', currency: null });
+  assert.deepEqual(facts({ Precio: '$ 450' }).price, { amount: '450', currency: null });
 });
 
 test('gives a missing fact when two names of one fact disagree', () => {

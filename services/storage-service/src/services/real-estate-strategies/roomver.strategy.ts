@@ -1,0 +1,65 @@
+import { load } from 'cheerio';
+import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
+import { plain, readLabelledFacts, toRoomCandidate } from './labelled-facts';
+
+type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyType'> & {
+  bedrooms?: number;
+  bathrooms?: number;
+};
+
+const LISTING_PATH = /^\/aquilerhabitaciones\/.+/i;
+const SOURCE_ID = /^\d+$/;
+const PERSON_LOOKING = 'personas buscando habitacion';
+const COUNTRY = 'peru';
+
+const PRIVATE_ROOM: Kind = { rentalUnit: 'private_room', roommateOption: true, propertyType: 'other' };
+const APARTMENT: Kind = { rentalUnit: 'whole_home', roommateOption: false, propertyType: 'apartment' };
+const HOUSE: Kind = { ...APARTMENT, propertyType: 'house' };
+const TYPES = new Map<string, Kind>([
+  ['habitacion privada', PRIVATE_ROOM],
+  ['habitacion compartida', { ...PRIVATE_ROOM, rentalUnit: 'shared_room' }],
+  ['departamento', APARTMENT],
+  ['departamento completo', APARTMENT],
+  ['casa', HOUSE],
+  ['casa completa', HOUSE],
+  ['monoambiente', { ...APARTMENT, bedrooms: 0 }],
+  ['minidepa', APARTMENT],
+]);
+const UNKNOWN_KIND: Kind = {
+  rentalUnit: 'unknown',
+  roommateOption: null,
+  propertyType: 'other',
+  bedrooms: undefined,
+  bathrooms: undefined,
+};
+
+export class RoomverStrategy implements ExtractionStrategy {
+  readonly name = 'Roomver';
+  readonly domain = 'roomver.com';
+
+  extract(html: string, url: string): ListingCandidate[] {
+    const { origin, pathname } = new URL(url);
+    if (!LISTING_PATH.test(pathname)) return [];
+
+    const labels = readLabelledFacts(load(html));
+    if (plain(labels.get('categoria') ?? '') === PERSON_LOOKING) {
+      throw new Error('it is a person looking for a room, not a home');
+    }
+    if (plain(labels.get('pais') ?? '') !== COUNTRY) throw new Error('the page does not say it is in Peru');
+
+    const type = plain(labels.get('tipo') ?? '');
+    const kind = TYPES.get(type);
+
+    return [
+      {
+        ...toRoomCandidate(labels),
+        ...(kind ?? UNKNOWN_KIND),
+        rentalEvidence: kind ? { source: 'category', value: type } : null,
+        listingId: labels.get('id')?.match(SOURCE_ID)?.[0],
+        domain: this.domain,
+        url: `${origin}${pathname}`,
+        operation: 'rent',
+      },
+    ];
+  }
+}
