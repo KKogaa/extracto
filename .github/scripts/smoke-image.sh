@@ -30,6 +30,12 @@ case "$service" in
       test -f dist/index.js
       npm ls --omit=dev
     '
+    docker run --rm --network none "$image" node -e '
+      const { createClient } = require("@libsql/client");
+      createClient({ url: ":memory:" }).execute("SELECT 1").then(({ rows }) => {
+        if (rows[0][0] !== 1) process.exit(1);
+      });
+    '
     ;;
   *)
     echo "No smoke test for $service" >&2

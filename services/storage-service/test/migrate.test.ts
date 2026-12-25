@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { test, TestContext } from 'node:test';
+import type { Client, InValue } from '@libsql/client';
+import type { RealEstateListing } from '../src/types/real-estate.types';
+import { createTursoClient } from '../src/turso/client';
+import { assertMigrated, migrate } from '../src/turso/migrate';
+import { Migration, MIGRATIONS } from '../src/turso/migrations';
+
+const HOMES_COLUMNS: Record<Exclude<keyof RealEstateListing, 'listingId' | 'domain' | 'url'>, string[]> = {
+  operation: ['operation'],
+  propertyType: ['property_type'],
+  price: ['price_amount', 'price_currency', 'price_usd_amount'],
+  maintenance: ['maintenance_included', 'maintenance_amount', 'maintenance_currency'],
+  areaM2: ['area_m2'],
+  bedrooms: ['bedrooms'],
+  bathrooms: ['bathrooms'],
+  district: ['district'],
+  balcony: ['balcony'],
+  parking: ['parking'],
+  petsAllowed: ['pets_allowed'],
+  furnished: ['furnished'],
+  publishedAt: ['published_at'],
+  rentalUnit: ['rental_unit'],
+  roommateOption: ['roommate_option'],
+  rentalEvidence: ['rental_evidence_source', 'rental_evidence'],
+  bathroomType: ['bathroom_type'],
+  maxOccupants: ['max_occupants'],
+  currentHousemates: ['current_housemates'],
+  tenantPreference: ['tenant_preference'],
+  billsIncluded: ['bills_included'],
+  minimumStayMonths: ['minimum_stay_months'],
+  visitorsAllowed: ['visitors_allowed'],
+  smokingAllowed: ['smoking_allowed'],
+  sharedAreas: ['shared_areas'],
+  addressKey: ['address_key'],
+};
+
+async function emptyDatabase(t: TestContext): Promise<Client> {
+  const client = createTursoClient({ url: ':memory:', authToken: '' });
+  t.after(() => client.close());
+  return client;
+}
+
+async function migratedDatabase(t: TestContext): Promise<Client> {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS);
+  return client;
+}
+
+async function schemaOf(client: Client) {
+  const { rows } = await client.execute('SELECT type, name, sql FROM sqlite_schema ORDER BY name');
+  return rows.map((row) => ({ ...row }));
+}
+
+function insertHome(client: Client, facts: Record<string, InValue>) {
+  const row = {
+    home_id: 'inventedhome',
+    operation: 'rent',
+    property_type: 'apartment',
+    rental_unit: 'whole_home',
+    active: 1,
+    first_seen_at: '2026-01-01T00:00:00.000Z',
+    last_seen_at: '2026-01-01T00:00:00.000Z',
+    ...facts,
+  };
+  const columns = Object.keys(row);
+  return client.execute({
+    sql: `INSERT INTO homes (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+    args: Object.values(row),
+  });
+}
+
+test('homes has a column for every listing fact', async (t) => {
+  const client = await migratedDatabase(t);
+
+  const { rows } = await client.execute("SELECT name FROM pragma_table_info('homes')");
+
+  const columns = new Set(rows.map(({ name }) => name));
+  const missing = Object.values(HOMES_COLUMNS).flat().filter((column) => !columns.has(column));
+  assert.deepEqual(missing, []);
+});
+
+test('a room with bedrooms or bathrooms is refused', async (t) => {
+  const client = await migratedDatabase(t);
+  const roommate = { roommate_option: 1, rental_evidence_source: 'words', rental_evidence: 'roommate' };
+
+  for (const room of [
+    { rental_unit: 'private_room', bedrooms: 1 },
+    { rental_unit: 'shared_room', bathrooms: 1 },
+    { rental_unit: 'unknown', ...roommate, bedrooms: 2 },
+  ]) {
+    await assert.rejects(insertHome(client, room), /CHECK constraint failed/);
+  }
+  await insertHome(client, { rental_unit: 'private_room' });
+});
+
+test('a roommate flag without evidence is refused', async (t) => {
+  const client = await migratedDatabase(t);
+
+  await assert.rejects(insertHome(client, { roommate_option: 0 }), /CHECK constraint failed/);
+  await insertHome(client, { roommate_option: 0, rental_evidence: 'monoambiente' });
+});
+
+test('an empty database gets every table, and a second run changes nothing', async (t) => {
+  const client = await emptyDatabase(t);
+
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1]);
+  const schema = await schemaOf(client);
+  assert.deepEqual(await migrate(client, MIGRATIONS), []);
+
+  assert.deepEqual(await schemaOf(client), schema);
+  assert.deepEqual(
+    schema.filter(({ type }) => type === 'table').map(({ name }) => name),
+    ['home_prices', 'home_sources', 'homes', 'product_prices', 'products', 'schema_migrations'],
+  );
+});
+
+test('a migration that fails halfway applies nothing and is named', async (t) => {
+  const client = await emptyDatabase(t);
+  const broken: Migration = {
+    version: 1,
+    name: '001-broken',
+    statements: ['CREATE TABLE first_half (id TEXT)', 'CREATE TABLE ('],
+  };
+
+  await assert.rejects(migrate(client, [broken]), /^Error: Migration 001-broken failed: /);
+
+  assert.deepEqual(await schemaOf(client), []);
+});
+
+test('the check names a missing migration and changes nothing', async (t) => {
+  const client = await migratedDatabase(t);
+  const later: Migration = { version: 2, name: '002-later', statements: ['CREATE TABLE later (id TEXT)'] };
+  const schema = await schemaOf(client);
+
+  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 002-later\./);
+
+  assert.deepEqual(await schemaOf(client), schema);
+  await assertMigrated(client, MIGRATIONS);
+});
+
+test('the check leaves an empty database empty', async (t) => {
+  const client = await emptyDatabase(t);
+
+  await assert.rejects(assertMigrated(client, MIGRATIONS), /001-initial/);
+
+  assert.deepEqual(await schemaOf(client), []);
+});
