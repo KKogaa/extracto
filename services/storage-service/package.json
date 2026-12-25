@@ -24,7 +24,8 @@
     "@libsql/client": "0.18.0",
     "bullmq": "^5.28.2",
     "cheerio": "^1.1.2",
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "mongodb": "^7.10.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

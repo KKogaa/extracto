@@ -157,6 +157,11 @@ Copy `.env.example` to `.env` and set:
 | `TURSO_DATABASE_URL` | none, required | `libsql://…` for Turso, or `file:local.db` for a local database |
 | `TURSO_AUTH_TOKEN` | empty | Required for a remote database |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | The queue |
+| `MONGODB_URL` | empty | `mongodb://host:port` of the raw page store, without user or password |
+| `MONGODB_USER`, `MONGODB_PASSWORD` | empty | The raw page store's login |
+
+The `MONGODB_*` variables are for the raw page store in `src/raw-pages/`. Nothing uses it
+yet, so the service starts without them.
 
 ## Migrations
 
@@ -264,6 +269,7 @@ extracto-storage-service/
 │   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings)
 │   │   ├── extraction-strategies/             # falabella / generic / base
 │   │   └── real-estate-strategies/            # one per property portal
+│   ├── raw-pages/                             # MongoDB store of fetched pages, not used yet
 │   ├── turso/                                 # client, migrations, stores
 │   ├── types/
 │   ├── index.ts                               # entry point
