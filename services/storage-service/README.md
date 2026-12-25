@@ -34,10 +34,19 @@ The queue listener inspects the scraped `url`:
 - If the domain matches a known real-estate site → real-estate extractor
 - Otherwise → product extractor
 
-`urbania.pe` and `adondevivir.com` are read from their posting cards, and
-`roommatesperu.com` and `roomver.com` from the labels on a listing's page.
-`properati.com.pe` and `nexoinmobiliario.pe` are read only from schema.org
-structured data: a page without it ends as `needs_review`.
+`urbania.pe`, `adondevivir.com` and `properati.com.pe` are read from the cards of a search
+page. `roomver.com` is read from the cards of a district page (`/distrito/…`) or from the
+labels on a listing's page, and `roommatesperu.com` only from the labels on a listing's page.
+`nexoinmobiliario.pe` is read only from schema.org structured data: a page without it ends as
+`needs_review`.
+
+**Building projects are left out.** A card for a building with many units (Urbania and
+Adondevivir: `data-posting-type="DEVELOPMENT"`; Properati: "PROYECTO" or a price "Desde …")
+shows a starting price and ranges, not the facts of one home. It is counted in the log as
+`no price, area or bedrooms` and does not fail the page.
+
+**A Roomver listing's id is the last part of its link**, the only value known to be on both the
+district page and the listing's own page. If the site changes a link, the listing counts as new.
 
 ## Rooms and whole homes
 
@@ -121,23 +130,35 @@ never complete. Neither is one that fits on a single page, nor any search of a o
 (RoommatesPeru and Nexo Inmobiliario). Links found only by those searches stay active, also
 after the advert is gone; `last_seen_at` says when each was last seen.
 
+Urbania's pager has no links: its buttons are recognised by `data-qa` (`PAGING_2`, `PAGING_NEXT`).
+
 The next-page check is **unproven** on real sites. If every run of a search is incomplete,
 its links are never delisted.
 
 ## Sources that store nothing yet
 
-The parsers of `roommatesperu.com` and `roomver.com` read a listing's own page, but their
-schedules open only list pages. No plan opens the listings, so nothing is stored and no run is
-complete. Until that changes, a permission record for them only causes requests with no result:
+The parser of `roommatesperu.com` reads a listing's own page, but its schedule opens only list
+pages. No plan opens the listings, so nothing is stored and no run is complete. Until that
+changes, a permission record for it only causes requests with no result. None ships. Its WhatsApp
+button needs a login and has a bot check: never log in or pass it.
 
-- **roommatesperu.com:** no permission record ships. Its WhatsApp button needs a login and has a
-  bot check: never log in or pass it.
-- **roomver.com:** no permission record ships, and its terms forbid copying its content without
-  permission. A record may be added only after its owner agrees in writing and that is
-  recorded.
+`roomver.com` has no permission record either, and its terms forbid copying its content without
+permission. A record may be added only after its owner agrees in writing and that is recorded.
+
+## What the card readers have not proven
 
 Live collection is **unproven**: the property parsers are tested only with invented pages,
-and nothing here has run against a real site or the real database.
+and nothing here has run against a real site or the real database. The invented pages follow
+the structure seen on one search page per site on 2026-12-25. Not known yet:
+
+- **Urbania:** whether `PAGING_NEXT` disappears on the last page. If it stays, every run is
+  incomplete and nothing is delisted.
+- **Properati:** how bathrooms and area are marked. They are read only from a text such as
+  "2 baños" or "80 m²" inside `div.properties`; any other form leaves them empty.
+- **Roomver:** whether the number in `compare-<id>` is the "ID" of the listing's page, so neither
+  is used. A card does not say what is rented: "En departamento" is where the room is, so only the
+  title decides, and without words for a room it stays `unknown`. It is also not known whether a
+  district page mixes in people looking for a room.
 
 ## Where to see failures
 

@@ -1,4 +1,4 @@
-import { load } from 'cheerio';
+import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
 import { plain, readLabelledFacts, toRoomCandidate } from './labelled-facts';
 
@@ -7,8 +7,10 @@ type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyT
   bathrooms?: number;
 };
 
-const LISTING_PATH = /^\/aquilerhabitaciones\/.+/i;
-const SOURCE_ID = /^\d+$/;
+const LISTING_PATH = /^\/aquilerhabitaciones\/([^/]+)\/?$/i;
+const DISTRICT_PATH = /^\/distrito\/([^/]+)/i;
+const MONTHLY_SOLES = /^([\d.,]+) ?s\/\.? ?\/ ?mes$/;
+const LOWERCASE_WORDS = ['de', 'del'];
 const PERSON_LOOKING = 'personas buscando habitacion';
 const COUNTRY = 'peru';
 
@@ -39,6 +41,8 @@ export class RoomverStrategy implements ExtractionStrategy {
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
+    const [, districtSlug] = pathname.match(DISTRICT_PATH) ?? [];
+    if (districtSlug) return this.readCards(load(html), url, districtSlug);
     if (!LISTING_PATH.test(pathname)) return [];
 
     const labels = readLabelledFacts(load(html));
@@ -55,11 +59,52 @@ export class RoomverStrategy implements ExtractionStrategy {
         ...toRoomCandidate(labels),
         ...(kind ?? UNKNOWN_KIND),
         rentalEvidence: kind ? { source: 'category', value: type } : null,
-        listingId: labels.get('id')?.match(SOURCE_ID)?.[0],
+        listingId: idFromPath(pathname),
         domain: this.domain,
         url: `${origin}${pathname}`,
         operation: 'rent',
       },
     ];
   }
+
+  private readCards($: CheerioAPI, pageUrl: string, districtSlug: string): ListingCandidate[] {
+    return $('div.property-item')
+      .toArray()
+      .map((element) => {
+        const card = $(element);
+        const title = card.find('h2.title a').first();
+        const href = title.attr('href') ?? '';
+        const { origin, pathname } = new URL(URL.canParse(href, pageUrl) ? href : '', pageUrl);
+        const listingId = idFromPath(pathname);
+
+        return {
+          listingId,
+          domain: this.domain,
+          url: listingId && `${origin}${pathname}`,
+          operation: 'rent',
+          price: readMonthlySoles(card.find('span.item-price').first().text()),
+          district: districtOf(card.find('address.item-address').first().text(), districtSlug),
+          title: title.text(),
+        };
+      });
+  }
+}
+
+function idFromPath(pathname: string): string | undefined {
+  return pathname.match(LISTING_PATH)?.[1].toLowerCase();
+}
+
+function readMonthlySoles(text: string): { amount: string; currency: 'PEN' } | undefined {
+  const [, amount] = plain(text).match(MONTHLY_SOLES) ?? [];
+  return amount ? { amount, currency: 'PEN' } : undefined;
+}
+
+function districtOf(address: string, slug: string): string {
+  const words = slug.toLowerCase().split('-').filter(Boolean);
+  const spelled = address.split(',').find((part) => plain(part) === words.join(' '));
+  return spelled ?? words.map(capitalize).join(' ');
+}
+
+function capitalize(word: string, index: number): string {
+  return index > 0 && LOWERCASE_WORDS.includes(word) ? word : word.charAt(0).toUpperCase() + word.slice(1);
 }

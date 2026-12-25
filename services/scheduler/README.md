@@ -36,8 +36,8 @@ hours, so the four large ones run once a day. Each run ends before the next one 
 
 43 is every district of Lima province. Roomver and Nexo Inmobiliario have only the districts
 whose page was found. The addresses come from a web search and extracto never opened them, so
-every plan is **unproven**. Roomver and RoommatesPeru
-[store nothing yet](../storage-service/README.md#sources-that-store-nothing-yet).
+every plan is **unproven**. RoommatesPeru
+[stores nothing yet](../storage-service/README.md#sources-that-store-nothing-yet).
 
 A schedule with `"enabled": false` is not registered; `--execute-now <id>` still runs it.
 The scheduler does not check whether a site allows collection.

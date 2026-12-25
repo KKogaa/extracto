@@ -34,6 +34,26 @@ test('any other link is not a next page', () => {
   assert.equal(hasNextPage('<a>3</a>', PAGE_2, 2, 'page'), false);
 });
 
+test('finds the next page in a pager without links', () => {
+  const button = (name: string) => `<button data-qa="${name}">3</button>`;
+
+  for (const name of ['PAGING_3', 'PAGING_10', 'PAGING_NEXT']) {
+    assert.equal(hasNextPage(button(name), PAGE_2, 2, 'page'), true, name);
+  }
+  for (const name of ['PAGING_1', 'PAGING_2', 'PAGING_PREV']) {
+    assert.equal(hasNextPage(button(name), PAGE_2, 2, 'page'), false, name);
+  }
+});
+
+test('finds the next page of the Properati and Roomver searches', () => {
+  const searches = [
+    ['https://www.properati.com.pe/s/miraflores/alquiler', '/s/miraflores/alquiler/2', '/s/miraflores/alquiler/{{page}}'],
+    ['https://www.roomver.com/distrito/lince/', '/distrito/lince/page/2/', '/distrito/lince/page/{{page}}/'],
+  ];
+
+  for (const [search, second, pageParam] of searches) assert.equal(hasNextPage(linkTo(second), search, 1, pageParam), true, search);
+});
+
 test('without a page parameter, any higher whole number in a link of the same search is a next page', () => {
   const first = 'https://listings.example.test/search';
 

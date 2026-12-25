@@ -16,12 +16,14 @@ const DOLLARS = String.raw`(?<![A-Z])(?:USD|US\$|U\$S|\$)`;
 const NO_SIGN = '';
 const OPEN_ENDED_PRICE = /desde|hasta|a partir de/i;
 
-const TOTAL_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2](?!\s*cub)/i;
+export const TOTAL_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2](?!\s*cub)/i;
 const BUILT_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2]\s*cub/i;
 const BEDROOMS = /^(\d+)\s*(?:dorm|hab)/i;
 const STUDIO = /^(?:monoambiente|studio)$/i;
-const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
+export const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
 const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
+
+const MANY_HOMES = 'DEVELOPMENT';
 
 const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
 const ANY_PROPERTY = /\bpropiedades\b/;
@@ -118,6 +120,8 @@ export class PostingCardStrategy implements ExtractionStrategy {
       .map((label) => $(label).text().trim());
     const url = this.linkOf(card.attr('data-to-posting'));
     const listingId = card.attr('data-id') || idFromLink(url);
+    if (card.attr('data-posting-type') === MANY_HOMES) return { listingId, domain: this.domain, url };
+
     const entity = listingId ? entitiesById.get(listingId) : undefined;
 
     const structured = entity ? readSchemaOrgListing(entity) : {};
@@ -224,7 +228,7 @@ function onlyMatch<T>(table: WordTable<T>, text: string): T | undefined {
   return matches.length === 1 ? matches[0][1] : undefined;
 }
 
-function readMoney(text: string): { amount: string[]; currency?: string; usdAmount?: string[] } | undefined {
+export function readMoney(text: string): { amount: string[]; currency?: string; usdAmount?: string[] } | undefined {
   if (OPEN_ENDED_PRICE.test(text)) return undefined;
   const soles = amountsAfter(SOLES, text);
   const dollars = amountsAfter(DOLLARS, text);
@@ -250,7 +254,7 @@ export function readOffer(offers: unknown): unknown {
   return { amount, currency: offers.priceCurrency };
 }
 
-function readLabel(labels: string[], pattern: RegExp): string | undefined {
+export function readLabel(labels: string[], pattern: RegExp): string | undefined {
   return labels.map((label) => label.match(pattern)?.[1]).find((value) => value !== undefined);
 }
 

@@ -5,6 +5,8 @@ import { beforeEach, mock, test } from 'node:test';
 import { RealEstateExtractorService } from '../src/services/real-estate-extractor.service';
 
 const PAGE = readFileSync(join(__dirname, 'fixtures', 'roomver-listing.html'), 'utf-8');
+const DISTRICT_PAGE = readFileSync(join(__dirname, 'fixtures', 'roomver-district.html'), 'utf-8');
+const DISTRICT = 'https://www.roomver.com/distrito/valle-inventado/page/2/';
 const LINK = 'https://roomver.com/aquilerhabitaciones/cuarto-inventado';
 const ADVERTISER = /ficticia|900 ?000 ?000|wa\.me|whatsapp|example\.com|perfil|fotos|\.jpg/i;
 const extract = (html = PAGE, url = LINK) => new RealEstateExtractorService().extractListings(html, url);
@@ -22,7 +24,7 @@ test('reads every fact the page labels', () => {
   assert.deepEqual(rejections, []);
   assert.deepEqual(listings, [
     {
-      listingId: '1234',
+      listingId: 'cuarto-inventado',
       domain: 'roomver.com',
       url: LINK,
       operation: 'rent',
@@ -69,11 +71,59 @@ test('keeps bedrooms and bathrooms only for a whole home', () => {
   assert.deepEqual(kindOf('Local comercial'), ['unknown', null, 'other', null, null]);
 });
 
-test('rejects a page without an ID line and takes no id from the link', () => {
-  const { listings, rejections } = extract(PAGE.replace('ID: 1234', ''), `${LINK}-1234`);
+test('reads the cards of a district page', () => {
+  const { listings, rejections } = extract(DISTRICT_PAGE, DISTRICT);
+  const facts = listings.map((listing) => [listing.url, listing.operation, listing.price?.amount, listing.price?.currency]);
 
-  assert.deepEqual(listings, []);
-  assert.deepEqual(rejections, [{ reason: 'no stable id', count: 1 }]);
+  assert.deepEqual(rejections, []);
+  assert.deepEqual(facts, [
+    ['https://roomver.com/aquilerhabitaciones/cuarto-inventado/', 'rent', 600, 'PEN'],
+    ['https://www.roomver.com/aquilerhabitaciones/espacio-inventado/', 'rent', 1200, 'PEN'],
+  ]);
+});
+
+test('takes the district from the page, spelled as in the address when it is there', () => {
+  const { listings } = extract(DISTRICT_PAGE, DISTRICT);
+
+  assert.deepEqual(listings.map(({ district }) => district), ['Válle Inventado', 'Valle Inventado']);
+});
+
+test('only words that offer a room say what a card rents, not its place in an apartment', () => {
+  const { listings } = extract(DISTRICT_PAGE, DISTRICT);
+
+  assert.deepEqual(
+    listings.map(({ rentalUnit, roommateOption }) => [rentalUnit, roommateOption]),
+    [['private_room', true], ['unknown', null]],
+  );
+});
+
+test('a listing has the same id on a district page and on its own page', () => {
+  const [card] = extract(DISTRICT_PAGE, DISTRICT).listings;
+
+  for (const link of [LINK, `${LINK}/`]) assert.equal(extract(PAGE, link).listings[0].listingId, card.listingId);
+});
+
+test('leaves out a card whose price is not in soles a month', () => {
+  for (const [stated, other] of [['600<sup>S/</sup>', '600<sup>$</sup>'], ['<sub>/Mes</sub>', '<sub>/Noche</sub>']]) {
+    const { listings, unread } = extract(DISTRICT_PAGE.replace(stated, other), DISTRICT);
+
+    assert.deepEqual(listings.map(({ listingId }) => listingId), ['espacio-inventado']);
+    assert.deepEqual(unread, [['roomver.com', 'cuarto-inventado']]);
+  }
+});
+
+test('rejects a card that does not link to a listing', () => {
+  for (const link of ['https://roomver.com/perfil/inventado', 'https://[broken']) {
+    const { rejections } = extract(DISTRICT_PAGE.replace(`${LINK}/`, link), DISTRICT);
+
+    assert.deepEqual(rejections, [{ reason: 'no stable id', count: 1 }], link);
+  }
+});
+
+test('a district page without cards has no listings and no error', () => {
+  const { listings, rejections, metadata } = extract('<main><p>Sin resultados</p></main>', DISTRICT);
+
+  assert.deepEqual([listings, rejections, metadata.errors], [[], [], undefined]);
 });
 
 test('rejects a person looking for a room', () => {
@@ -105,7 +155,7 @@ test('reads no listing from a search page', () => {
 });
 
 test('keeps the advertiser out of the listing, the rejections and the log', () => {
-  const results = [extract(PAGE), extract(PAGE.replace('ID: 1234', '')), extract(PAGE.replace('Perú', 'Chile'))];
+  const results = [extract(PAGE), extract(DISTRICT_PAGE, DISTRICT), extract(PAGE.replace('Perú', 'Chile'))];
 
   const output = [...results.map((result) => JSON.stringify(result)), ...logged];
   assert.doesNotMatch(output.join('\n'), ADVERTISER);
