@@ -14,19 +14,29 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      services: ${{ steps.filter.outputs.changes }}
+      services: >-
+        ${{ github.event_name == 'push'
+        && '["fetch-api","scheduler","spider-worker","storage-service"]'
+        || steps.filter.outputs.changes }}
     steps:
       - uses: actions/checkout@v4
       - id: filter
         uses: dorny/paths-filter@v3
         with:
           filters: |
-            fetch-api: services/fetch-api/**
-            scheduler: services/scheduler/**
-            spider-worker: services/spider-worker/**
+            fetch-api:
+              - services/fetch-api/**
+              - .github/scripts/smoke-image.sh
+            scheduler:
+              - services/scheduler/**
+              - .github/scripts/smoke-image.sh
+            spider-worker:
+              - services/spider-worker/**
+              - .github/scripts/smoke-image.sh
             storage-service:
               - services/storage-service/**
               - fixtures/**
+              - .github/scripts/smoke-image.sh
 
   build:
     needs: changes
@@ -89,10 +99,58 @@ jobs:
       - run: deploy/check.sh
       - run: deploy/check.test.sh
 
+  release-scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/publish-image.test.sh
+      - run: .github/scripts/release.test.sh
+      - run: .github/scripts/rollback.test.sh
+
   ci:
     if: always()
-    needs: [changes, build, image-check, contracts, manifests]
+    needs: [changes, build, image-check, contracts, manifests, release-scripts]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+
+  publish:
+    needs: [changes, ci]
+    if: "!cancelled() && github.event_name == 'push' && needs.ci.result == 'success'"
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    concurrency:
+      group: publish-${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: .github/scripts/publish-image.sh ${{ matrix.service }}
+
+  release:
+    needs: publish
+    if: "!cancelled() && needs.publish.result == 'success'"
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - run: .github/scripts/release.sh

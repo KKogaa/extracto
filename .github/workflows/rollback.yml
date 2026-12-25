@@ -1,0 +1,29 @@
+name: Roll back
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Commit on branch deploy to restore
+        default: HEAD~1
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - run: .github/scripts/rollback.sh "$RELEASE"
+        env:
+          RELEASE: ${{ inputs.release }}

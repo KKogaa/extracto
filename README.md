@@ -16,8 +16,8 @@ monorepo under `services/`.
   normalize products and listings into a common schema.
 - **Tracks history** — products and homes keep their real price changes; homes are
   delisted when all their links stop appearing in crawls.
-- **Containerized** — each service ships a `Dockerfile` and `k8s/` manifests. There is
-  no deployment pipeline yet; CI builds and tests, and checks the images on pull requests.
+- **Containerized** — each service ships a `Dockerfile` and `k8s/` manifests. CI
+  checks the images on pull requests and publishes them on every merge to `master`.
 
 ## Architecture
 
@@ -173,7 +173,12 @@ Each service includes a `k8s/` directory with its deployment manifests.
 
 `.github/workflows/ci.yml` runs `npm ci`, `npm run build` and `npm test` for each service
 whose folder changed (`fixtures/` changes also count for `storage-service`), and always
-tests the shared type shapes in `contracts/`. No deploy step.
+tests the shared type shapes in `contracts/`.
+
+On `master` it always tests all four services. If everything passes, `publish` pushes the
+missing images to GHCR for `linux/arm64` as `ghcr.io/kkogaa/extracto/<service>`, and `release` commits the rendered manifests to
+branch `deploy`, one commit per release. To go back, run the **Roll back** workflow. By
+default it restores the release before the latest. Only these workflows write to `deploy`.
 
 ## Project Layout
 
