@@ -6,6 +6,7 @@ import {
   findWord,
   OPEN_ENDED_PRICE,
   OPERATION_WORDS,
+  plain,
   PROPERTY_TYPE_WORDS,
   readLabel,
   readMoney,
@@ -18,11 +19,22 @@ const KIND_IN_TITLE = /^(\p{L}+(?: \p{L}+)?) en\b/iu;
 const BEDROOMS = /^(\d+) dormitorios?$/i;
 const PROJECT = /^proyecto$/i;
 const PROJECT_TITLE = /^lima,/i;
+const LIMA_DISTRICTS = new Set(
+  [
+    'Ancón', 'Ate', 'Ate Vitarte', 'Barranco', 'Breña', 'Carabayllo', 'Chaclacayo', 'Chorrillos', 'Cieneguilla', 'Comas',
+    'El Agustino', 'Independencia', 'Jesús María', 'La Molina', 'La Victoria', 'Lima', 'Lima Cercado', 'Cercado de Lima',
+    'Lince', 'Los Olivos', 'Lurigancho', 'Chosica Lurigancho', 'Lurigancho Chosica', 'Lurín', 'Magdalena',
+    'Magdalena del Mar', 'Miraflores', 'Pachacámac', 'Pucusana', 'Pueblo Libre', 'Puente Piedra', 'Punta Hermosa',
+    'Punta Negra', 'Rímac', 'San Bartolo', 'San Borja', 'San Isidro', 'San Juan de Lurigancho', 'San Juan de Miraflores',
+    'San Luis', 'San Martín de Porres', 'San Miguel', 'Santa Anita', 'Santa María del Mar', 'Santa Rosa',
+    'Santiago de Surco', 'Surco', 'Surquillo', 'Villa El Salvador', 'Villa María del Triunfo',
+  ].map(plain),
+);
 
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
   readonly domain = 'properati.com.pe';
-  readonly version = 1;
+  readonly version = 2;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -71,6 +83,9 @@ export class ProperatiStrategy implements ExtractionStrategy {
 }
 
 function districtOf(location: string): string | undefined {
-  const parts = location.split(',');
-  return parts.length === 4 ? parts[1] : undefined;
+  const parts = location.split(',').map((part) => part.trim());
+  if (parts.length !== 4) return undefined;
+
+  const [first, second] = parts;
+  return [second, first].find((part) => LIMA_DISTRICTS.has(plain(part)));
 }

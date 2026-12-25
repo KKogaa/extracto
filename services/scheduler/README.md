@@ -42,8 +42,10 @@ only has projects for sale. To turn a plan on, set `"enabled": true` in its file
 `test/schedules.test.ts`, which lists the enabled plans.
 
 43 is every district of Lima province. Roomver and Nexo Inmobiliario have only the districts
-whose page was found. The addresses come from a web search and extracto never opened them, so
-every plan is **unproven**.
+whose page was found. The addresses come from a web search. On 2026-12-25 one live page each of
+the Urbania (29 of 30 cards saved), Adondevivir (29 of 30), Properati (30 of 32) and RoommatesPeru
+(11 of 11) plans was run on the Pi. Pages 2 to 10 are untested, and the other plans are
+**unproven**.
 
 A schedule with `"enabled": false` is not registered; `--execute-now <id>` still runs it.
 The scheduler does not check whether a site allows collection.

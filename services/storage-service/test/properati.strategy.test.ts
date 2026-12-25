@@ -27,7 +27,7 @@ test('reads the cards and not the structured data', () => {
   assert.deepEqual(house.price, { amount: 1234, currency: 'USD', usdAmount: null });
   assert.deepEqual([house.bedrooms, house.bathrooms, house.areaM2], [3, 2, 1080]);
   assert.deepEqual([house.parking, house.balcony], [true, null]);
-  assert.equal(house.district, 'Valle Inventado');
+  assert.equal(house.district, 'San Borja');
   assert.deepEqual([apartment.propertyType, apartment.district], ['apartment', 'Lima']);
   assert.deepEqual([apartment.bedrooms, apartment.bathrooms, apartment.areaM2], [1, 1, 40]);
   assert.deepEqual([apartment.parking, apartment.balcony], [null, true]);
@@ -74,9 +74,26 @@ test('keeps a home whose price is on request, without a price', () => {
 });
 
 test('takes no district from a location without its four parts', () => {
-  const [house] = extract(PAGE.replace('Zona Azul, Valle Inventado, Lima, Lima', 'Valle Inventado, Lima')).listings;
+  const [house] = extract(PAGE.replace('Zona Azul, San Borja, Lima, Lima', 'San Borja, Lima')).listings;
 
   assert.equal(house.district, null);
+});
+
+const districtAt = (location: string) =>
+  extract(PAGE.replace('Zona Azul, San Borja, Lima, Lima', location)).listings[0].district;
+
+test('takes the first part as the district when the second is a zone of Lima', () => {
+  assert.equal(districtAt('Jesús María, Lima Centro, Lima, Lima'), 'Jesús María');
+  assert.equal(districtAt('Zona Azul, Magdalena del Mar, Lima, Lima'), 'Magdalena del Mar');
+});
+
+test('needs no list of zones: an unknown one also gives the first part', () => {
+  assert.equal(districtAt('Surco, Zona Inventada, Lima, Lima'), 'Surco');
+});
+
+test('gives no district when neither of the first two parts is one', () => {
+  assert.equal(districtAt('Zona Azul, Valle Inventado, Lima, Lima'), null);
+  assert.equal(districtAt('Zona Azul, Lima Centro, Lima, Lima'), null);
 });
 
 test('a title that offers a room gives a room without the facts of the home', () => {
@@ -101,5 +118,5 @@ test('a page without cards has no listings and no error', () => {
 });
 
 test('the parser has a version', () => {
-  assert.equal(new ProperatiStrategy().version, 1);
+  assert.equal(new ProperatiStrategy().version, 2);
 });

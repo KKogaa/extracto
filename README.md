@@ -89,7 +89,8 @@ A site is supported when extracto has a parser for it.
 Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules). Those of
 Roomver and Nexo Inmobiliario are off. All but RoommatesPeru's search district by district.
 
-Live collection is **unproven**: the property parsers are tested only with invented pages.
+The Urbania, Adondevivir, Properati and RoommatesPeru plans have each saved listings from one live
+page. Pages 2 to 10 are untested, and the other plans are **unproven**.
 [What is not known yet about each site](./services/storage-service/README.md#what-the-card-readers-have-not-proven).
 
 For any other product site, a generic fallback picks up common JSON shapes from the data

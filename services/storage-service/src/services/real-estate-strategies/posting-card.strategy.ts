@@ -268,7 +268,7 @@ export function ownDistrict(location: string, widerPlaces: string[]): string | u
   return narrower.at(endsInUnknownCity ? -2 : -1);
 }
 
-function plain(place: string): string {
+export function plain(place: string): string {
   return place.normalize('NFD').replace(/\p{M}/gu, '').replace(/-/g, ' ').trim().toLowerCase();
 }
 
