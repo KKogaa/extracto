@@ -34,3 +34,4 @@ if git diff --cached --quiet; then
 fi
 git commit --quiet -m "release $sha"
 git push origin deploy
+echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
