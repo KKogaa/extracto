@@ -58,9 +58,9 @@ for (const { name, domain, fixture } of SITES) {
   });
 }
 
-const postingCard = (link: string) => `<div data-id="900000001" data-to-posting="${link}">
+const postingCard = (link: string, location = 'Valle Inventado') => `<div data-id="900000001" data-to-posting="${link}">
   <div data-qa="POSTING_CARD_PRICE">S/ 1,500</div>
-  <div data-qa="POSTING_CARD_LOCATION">Valle Inventado</div>
+  <div data-qa="POSTING_CARD_LOCATION">${location}</div>
   <div data-qa="POSTING_CARD_DESCRIPTION">Aviso inventado</div>
 </div>`;
 const readCard = (link: string, search: string) =>
@@ -69,7 +69,7 @@ const readCard = (link: string, search: string) =>
 test('Urbania: in a search of every property type, only a link that states a home gives a whole home', () => {
   const read = (slug: string) => {
     const link = `/inmueble/clasificado/${slug}-900000001`;
-    const listing = readCard(link, 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lima?page=2');
+    const listing = readCard(link, 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lince--lima--lima?page=2');
     return [listing.operation, listing.rentalUnit];
   };
   const homes = ['invented-alquiler-de-departamento-en-valle-inventado', 'invented-alquiler-de-casa-en-valle-inventado'];
@@ -86,9 +86,18 @@ test('Urbania: in a search of every property type, only a link that states a hom
   for (const slug of others) assert.deepEqual(read(slug), ['rent', 'unknown'], slug);
 });
 
+test('Urbania: a district search keeps the district that each card shows', () => {
+  const search = 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lince--lima--lima';
+  const districtOf = (location: string) =>
+    new RealEstateExtractorService().extractListings(postingCard('/inmueble/clasificado/invented-900000001', location), search).listings[0].district;
+
+  assert.equal(districtOf('Lince, Lima'), 'Lince');
+  assert.equal(districtOf('Zona Azul, Jesús María, Lima, Lima'), 'Jesús María');
+});
+
 test('Adondevivir: every page of the search gives the operation and the type', () => {
   for (const page of ['', '-pagina-2']) {
-    const search = `https://www.adondevivir.com/departamentos-en-alquiler-en-lima-provincia${page}.html`;
+    const search = `https://www.adondevivir.com/departamentos-en-alquiler-en-lince${page}.html`;
     const listing = readCard('/propiedades/clasificado/invented-de-estreno-900000001.html', search);
 
     assert.deepEqual([listing.operation, listing.propertyType, listing.rentalUnit], ['rent', 'apartment', 'whole_home']);

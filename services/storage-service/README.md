@@ -77,14 +77,16 @@ A home is delisted only when all its links are gone.
 
 A collection is one run of a schedule: every page of one search, tagged with the search
 and the time the run started. A link is marked inactive when it is missing from the three
-latest **complete** collections of a search it was found in. It becomes active again, with
-its history, as soon as it is stored again.
+latest **complete** collections of a search it was found in, unless another search it was
+found in had a run in that time that is not complete: the link may be on a page that run did
+not read. It becomes active again, with its history, as soon as it is stored again.
 
 A collection is judged once, when all its pages have arrived. It is complete only when:
 
 - no page failed, was unreadable, was redirected away from the search, or held a listing
   without an id or link, or a structured data block that is not valid JSON;
-- it starts at page 1 or 0 and reaches a page with no link to a next one;
+- it starts at page 1 or 0, reaches a page with no link to a next one, and also read the page
+  after that one, which shows nothing new;
 - every page up to that one shows some new listing, and no later page does.
 
 Anything else is `incomplete`, with the reason. A run whose pages don't all arrive stays
@@ -101,6 +103,7 @@ SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORD
 | `starts at page N` | `startPage` is above 1 |
 | `page N links to a next page` | The search has more pages than `endPage`, or a one-page run has a filter link with a number |
 | `page N: 1 listings with no stable id` | A listing without an id, or a structured data block that is not valid JSON |
+| `the run stops at page N, so the search may have more` | The search ends on the last page the run may read, or the run has one page |
 | `page 1 shows no next page` | The site's next links are not recognised, or the search now fits on one page |
 | `page N shows no new listings` | A block page, or the site ignores `pageParam` |
 | `page N shows new listings after the last page, M` | Page M was cut short, or its next link was missed |
@@ -112,6 +115,11 @@ check by hand that the search really has one page.
 
 A page after the first that answers `404` counts as empty, not as failed, so `endPage` can be
 above the last page of the search.
+
+**The shipped plans read at most 10 pages of a search**, so a search with 10 pages or more is
+never complete. Neither is one that fits on a single page, nor any search of a one-page plan
+(RoommatesPeru and Nexo Inmobiliario). Links found only by those searches stay active, also
+after the advert is gone; `last_seen_at` says when each was last seen.
 
 The next-page check is **unproven** on real sites. If every run of a search is incomplete,
 its links are never delisted.

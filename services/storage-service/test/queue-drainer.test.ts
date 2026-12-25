@@ -141,12 +141,16 @@ test('three complete collections drained at start mark a missing listing inactiv
   const { queue, restart, rows, rowsOf } = await setUpTurso(t, { a: completed('a', 1) });
   await restart().drain();
   const oneCard = CARDS.replaceAll('900000002', '900000001');
-  const run = (number: number, html: string): FakeJob => ({
-    ...completed(`run-${number}`, number, { html, fetchedAt: day(number) }),
-    collection: { search: SEARCH, startedAt: day(number).toISOString(), page: 1, pages: 1 },
-  });
-  queue.jobs.set('run-2', run(2, CARDS));
-  [3, 4, 5].forEach((number) => queue.jobs.set(`run-${number}`, run(number, oneCard)));
+  const firstPage = `${CARDS.replaceAll('90000000', '90000001')}<a href="?page=2">2</a>`;
+  const addRun = (number: number, html: string) =>
+    [firstPage, html, html].forEach((pageHtml, index) =>
+      queue.jobs.set(`run-${number}-${index}`, {
+        ...completed(`run-${number}-${index}`, number, { html: pageHtml, fetchedAt: day(number) }),
+        collection: { search: SEARCH, startedAt: day(number).toISOString(), page: index + 1, pages: 3, pageParam: 'page' },
+      }),
+    );
+  addRun(2, CARDS);
+  [3, 4, 5].forEach((number) => addRun(number, oneCard));
 
   await restart().start();
 
@@ -154,6 +158,8 @@ test('three complete collections drained at start mark a missing listing inactiv
   assert.deepEqual((await rows()).links.map(({ listing_id, active }) => [listing_id, active]), [
     ['900000001', 1],
     ['900000002', 0],
+    ['900000011', 1],
+    ['900000012', 1],
   ]);
 });
 
