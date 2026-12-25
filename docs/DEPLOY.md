@@ -23,8 +23,11 @@ what a human applies once: the namespace, the storage class, Flux's settings and
 `flux-deployer`. That account manages only Deployments, StatefulSets, Services, ConfigMaps and
 volume claims in `extracto`. It can't read Secrets or change Flux.
 
-Redis has the only stored volume. The clean records are in Turso, outside the Pi, so
-storage-service needs outbound HTTPS.
+Redis and MongoDB each have a stored volume. MongoDB is for raw pages
+([#79](https://github.com/KKogaa/extracto/issues/79)). Only pods in the cluster can reach it, and
+it needs the password in `mongodb-secret`. Raw pages have no backup: they are meant to be kept
+for 14 days at most, because of the phones and photos they can hold, and they can be collected
+again. The clean records are in Turso, outside the Pi, so storage-service needs outbound HTTPS.
 
 ## One-time setup
 
@@ -42,6 +45,17 @@ sudo kubectl get nodes
 The node must be called `raspberrypi` and be `Ready`, on version 1.34. A second node may be
 `NotReady`: extracto runs only on `raspberrypi`. Flux itself may run on any node, so if the
 second one comes and goes, keep new pods off it with `sudo kubectl cordon <node>`.
+
+Then check the kernel, on the Pi
+([#81](https://github.com/KKogaa/extracto/issues/81)):
+
+```bash
+uname -r
+```
+
+Below 6.19, or 7.0.14 and later: continue. **From 6.19 to 7.0.13: stop.** MongoDB 8 crashes there
+and can damage its data. Update the Pi's system and check again. If it can't be updated, say so
+in #81, and don't go on until the manifest uses MongoDB 7.0.
 
 Optional: check that Chromium starts on the Pi
 ([#21](https://github.com/KKogaa/extracto/issues/21)). The log must say
@@ -120,7 +134,24 @@ printf 'TURSO_DATABASE_URL=%s\nTURSO_AUTH_TOKEN=%s\n' "$TURSO_DATABASE_URL" "$TU
 unset TURSO_DATABASE_URL TURSO_AUTH_TOKEN
 ```
 
-### 6. Create `github-status`
+### 6. Create `mongodb-secret`
+
+This is step 2 of [#81](https://github.com/KKogaa/extracto/issues/81). The password is made on
+the Pi and never shown:
+
+```bash
+printf 'MONGO_INITDB_ROOT_USERNAME=extracto\nMONGO_INITDB_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 32)" |
+  sudo kubectl -n extracto create secret generic mongodb-secret --from-env-file=/dev/stdin
+```
+
+If it says the secret already exists, leave it. MongoDB reads it only when it starts on an empty
+volume, so replacing it later locks out whatever connects with the new one.
+
+Without the secret, `mongodb-0` doesn't start and Flux reports the release as failed. If extracto
+is already running, do the kernel check in [step 1](#1-check-the-cluster) and this step before the
+release that adds MongoDB is merged.
+
+### 7. Create `github-status`
 
 Flux reports the result of a release with this token. Releases deploy without it, so it can be
 added later: only the commit status is missing until then.
@@ -145,7 +176,7 @@ printf 'token=%s\n' "$TOKEN" |
 unset TOKEN
 ```
 
-### 7. Start extracto
+### 8. Start extracto
 
 From here on, every merge to `master` reaches the Pi.
 
@@ -158,13 +189,22 @@ sudo flux get kustomizations -n extracto --watch --kubeconfig /etc/rancher/k3s/k
 Press Ctrl-C when `READY` is `True`. The first start downloads every image. If that takes more
 than 5 minutes, Flux reports a failure first and success on a later try.
 
-### 8. Check the result
+### 9. Check the result
 
 ```bash
 sudo kubectl -n extracto get pods
 ```
 
-fetch-api, spider-worker, storage-service and `redis-0` must be `Running`, with no scheduler.
+fetch-api, spider-worker, storage-service, `redis-0` and `mongodb-0` must be `Running`, with no
+scheduler.
+
+Nobody has tested MongoDB on this Pi's system, so watch its first start (step 3 of
+[#81](https://github.com/KKogaa/extracto/issues/81)). After 10 minutes the `RESTARTS` column must
+still say 0:
+
+```bash
+sudo kubectl -n extracto get pod mongodb-0
+```
 
 Nothing can be collected, so this must answer `403`:
 
@@ -196,8 +236,8 @@ sudo kubectl -n extracto get pods
 sudo kubectl -n extracto logs deployment/extracto-storage-service
 ```
 
-In a bad release, the old fetch-api and spider-worker pods keep running. storage-service and Redis
-have no such cover, because their old pod stops before the new one starts. Without
+In a bad release, the old fetch-api and spider-worker pods keep running. storage-service, Redis and
+MongoDB have no such cover, because their old pod stops before the new one starts. Without
 storage-service, finished jobs wait in Redis and the worker pauses at 20. Without Redis, nothing
 can be queued.
 
@@ -224,7 +264,8 @@ gh workflow run rollback.yml -R KKogaa/extracto -f release=COMMIT
 - It doesn't undo changes to data.
 - If the bad release broke Redis, the rollback alone doesn't repair it, because Kubernetes keeps
   the broken pod. Once the rollback has reached the Pi, run
-  `sudo kubectl -n extracto delete pod redis-0`. The stored jobs stay on the volume.
+  `sudo kubectl -n extracto delete pod redis-0`. The stored jobs stay on the volume. The same goes
+  for MongoDB and `mongodb-0`.
 
 ## Adding permission records
 
@@ -246,7 +287,7 @@ touch it. To withdraw a source, set `withdrawnDate` on all its records and run t
 | Secret | Ends | If it expires | Renew |
 |---|---|---|---|
 | `turso-secret` | about 2027-03-25 | Nothing is written. Jobs wait in Redis and the worker pauses at 20 | Step 5, then the restart below |
-| `github-status` | the date you chose | Releases still deploy, but no result is reported | Step 6 |
+| `github-status` | the date you chose | Releases still deploy, but no result is reported | Step 7 |
 
 ```bash
 sudo kubectl -n extracto rollout restart deployment/extracto-storage-service \
@@ -263,9 +304,12 @@ a database without it. See
 
 ## Deleting data on purpose
 
-Deleting a pod, a workload or the namespace doesn't delete the Redis volume. Its files stay on
-the SD card until you remove them by hand. This deletes every waiting job and nothing in Turso.
-It can't be undone.
+Deleting a pod, a workload or the namespace doesn't delete the Redis or MongoDB volume. Their
+files stay on the SD card until you remove them by hand. Neither deletion below touches Turso,
+and neither can be undone. Volumes left over from an earlier deletion are listed as `Released` by
+`sudo kubectl get pv`.
+
+### Redis: every waiting job
 
 ```bash
 sudo flux suspend kustomization extracto -n extracto --kubeconfig /etc/rancher/k3s/k3s.yaml
@@ -284,8 +328,37 @@ sudo rm -r "$folder"
 sudo flux resume kustomization extracto -n extracto --kubeconfig /etc/rancher/k3s/k3s.yaml
 ```
 
-Flux starts Redis again with an empty volume. Volumes left over from an earlier deletion are
-listed as `Released` by `sudo kubectl get pv`.
+Flux starts Redis again with an empty volume.
+
+### MongoDB: every raw page
+
+This also deletes the pages that haven't been processed yet. There is no backup: to get them
+again, they have to be collected again.
+
+```bash
+sudo flux suspend kustomization extracto -n extracto --kubeconfig /etc/rancher/k3s/k3s.yaml
+sudo kubectl -n extracto scale statefulset mongodb --replicas=0
+volume=$(sudo kubectl -n extracto get pvc data-mongodb-0 -o jsonpath='{.spec.volumeName}')
+folder=$(sudo kubectl get pv "$volume" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
+echo "$volume: $folder"
+```
+
+Continue only if the last line shows a volume and a folder ending in `extracto_data-mongodb-0`:
+
+```bash
+sudo kubectl -n extracto delete pvc data-mongodb-0
+sudo kubectl delete pv "$volume"
+sudo rm -r "$folder"
+sudo flux resume kustomization extracto -n extracto --kubeconfig /etc/rancher/k3s/k3s.yaml
+```
+
+Flux starts MongoDB again with an empty volume, and it takes its user from `mongodb-secret`.
+
+## Updating the Pi or MongoDB
+
+MongoDB 8 crashes on kernels 6.19 to 7.0.13, and older 8.0 images refuse newer kernels. Check the
+kernel as in [step 1](#1-check-the-cluster) before you update the Pi's system, and before you
+change the MongoDB image, even to another 8.0 version.
 
 ## Upgrading k3s and Flux
 
