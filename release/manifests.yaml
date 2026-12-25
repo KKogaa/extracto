@@ -1,0 +1,299 @@
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: extracto-fetch-api
+  name: extracto-fetch-api
+  namespace: extracto
+spec:
+  ports:
+  - name: http
+    port: 3000
+    protocol: TCP
+    targetPort: 3000
+  selector:
+    app: extracto-fetch-api
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: redis
+  name: redis
+  namespace: extracto
+spec:
+  ports:
+  - name: redis
+    port: 6379
+    protocol: TCP
+    targetPort: 6379
+  selector:
+    app: redis
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: extracto-fetch-api
+  name: extracto-fetch-api
+  namespace: extracto
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: extracto-fetch-api
+  template:
+    metadata:
+      labels:
+        app: extracto-fetch-api
+    spec:
+      containers:
+      - env:
+        - name: PORT
+          value: "3000"
+        - name: REDIS_HOST
+          value: redis.extracto.svc.cluster.local
+        - name: REDIS_PORT
+          value: "6379"
+        - name: NODE_ENV
+          value: production
+        - name: PERMISSION_RECORDS_PATH
+          value: /etc/extracto/permissions.json
+        image: ghcr.io/kkogaa/extracto/fetch-api:5b1bb0af1d59
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        name: api
+        ports:
+        - containerPort: 3000
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        volumeMounts:
+        - mountPath: /etc/extracto
+          name: permissions
+          readOnly: true
+      nodeSelector:
+        kubernetes.io/hostname: raspberrypi
+      volumes:
+      - configMap:
+          name: extracto-permissions
+          optional: true
+        name: permissions
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: extracto-scheduler
+  name: extracto-scheduler
+  namespace: extracto
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: extracto-scheduler
+  template:
+    metadata:
+      labels:
+        app: extracto-scheduler
+    spec:
+      containers:
+      - env:
+        - name: FETCH_API_URL
+          value: http://extracto-fetch-api.extracto.svc.cluster.local:3000
+        - name: SCHEDULES_DIR
+          value: ./dist/schedules
+        - name: TIMEZONE
+          value: America/Lima
+        - name: NODE_ENV
+          value: production
+        image: ghcr.io/kkogaa/extracto/scheduler:ad3f8111d088
+        imagePullPolicy: IfNotPresent
+        name: scheduler
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+      nodeSelector:
+        kubernetes.io/hostname: raspberrypi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: extracto-spider-worker
+  name: extracto-spider-worker
+  namespace: extracto
+spec:
+  minReadySeconds: 45
+  replicas: 1
+  selector:
+    matchLabels:
+      app: extracto-spider-worker
+  template:
+    metadata:
+      labels:
+        app: extracto-spider-worker
+    spec:
+      containers:
+      - env:
+        - name: REDIS_HOST
+          value: redis.extracto.svc.cluster.local
+        - name: REDIS_PORT
+          value: "6379"
+        - name: NODE_ENV
+          value: production
+        - name: PERMISSION_RECORDS_PATH
+          value: /etc/extracto/permissions.json
+        - name: QUEUE_CONCURRENCY
+          value: "1"
+        image: ghcr.io/kkogaa/extracto/spider-worker:5b1bb0af1d59
+        imagePullPolicy: IfNotPresent
+        name: worker
+        resources:
+          limits:
+            cpu: 1000m
+            memory: 1536Mi
+          requests:
+            cpu: 200m
+            memory: 256Mi
+        volumeMounts:
+        - mountPath: /etc/extracto
+          name: permissions
+          readOnly: true
+      nodeSelector:
+        kubernetes.io/hostname: raspberrypi
+      terminationGracePeriodSeconds: 120
+      volumes:
+      - configMap:
+          name: extracto-permissions
+          optional: true
+        name: permissions
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: extracto-storage-service
+  name: extracto-storage-service
+  namespace: extracto
+spec:
+  minReadySeconds: 45
+  replicas: 1
+  selector:
+    matchLabels:
+      app: extracto-storage-service
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: extracto-storage-service
+    spec:
+      containers:
+      - env:
+        - name: REDIS_HOST
+          value: redis.extracto.svc.cluster.local
+        - name: REDIS_PORT
+          value: "6379"
+        - name: TURSO_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              key: TURSO_DATABASE_URL
+              name: turso-secret
+        - name: TURSO_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: TURSO_AUTH_TOKEN
+              name: turso-secret
+        - name: NODE_ENV
+          value: production
+        image: ghcr.io/kkogaa/extracto/storage-service:ad3f8111d088
+        imagePullPolicy: IfNotPresent
+        name: storage
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+      nodeSelector:
+        kubernetes.io/hostname: raspberrypi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app: redis
+  name: redis
+  namespace: extracto
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  serviceName: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+      - args:
+        - --appendonly
+        - "yes"
+        - --maxmemory
+        - 384mb
+        - --maxmemory-policy
+        - noeviction
+        image: redis:7.4.12-bookworm
+        imagePullPolicy: IfNotPresent
+        name: redis
+        ports:
+        - containerPort: 6379
+          name: redis
+        readinessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+        resources:
+          limits:
+            memory: 640Mi
+        volumeMounts:
+        - mountPath: /data
+          name: data
+      nodeSelector:
+        kubernetes.io/hostname: raspberrypi
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 5Gi
+      storageClassName: local-path-retain
