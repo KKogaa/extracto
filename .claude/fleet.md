@@ -42,4 +42,4 @@ Job flow: scheduler → fetch-api → Redis → spider-worker → storage-servic
 
 ## Deployment
 
-Nothing is deployed. `.github/workflows/ci.yml` builds and tests the services whose folder changed (path filters), always runs `contracts/`, and sums both up in the `ci` job. The `k8s/` manifests are kept for reference; a cloud CI/CD will be chosen later. Still never push to `master` directly: work on a branch and open a PR.
+`.github/workflows/ci.yml` builds and tests the services whose folder changed (path filters; all four on `master`), always runs `contracts/`, and sums everything up in the `ci` job. After a green `ci` on `master`, `publish` pushes the images to GHCR and `release` commits the rendered manifests to branch `deploy`. Only workflows write to `deploy` (`.github/workflows/rollback.yml` restores an earlier release). Nothing applies that branch to the Pi yet (#28). Never push to `master` directly: work on a branch and open a PR.
