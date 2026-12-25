@@ -1,0 +1,16 @@
+name: Pi rehearsal (temporary)
+on:
+  push:
+    branches: [feat/28-flux-setup-and-guide]
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: bash .github/rehearsal.sh
