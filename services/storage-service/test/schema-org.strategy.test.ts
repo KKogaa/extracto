@@ -62,6 +62,30 @@ for (const { name, domain } of SITES) {
     assert.deepEqual(listings.map(({ listingId, bedrooms }) => [listingId, bedrooms]), [['7', 1]]);
   });
 
+  test(`${name}: reads an item list that is the page's main entity`, () => {
+    const item = { '@type': 'Apartment', identifier: 7, url: '/inmueble/invented', numberOfBedrooms: 1 };
+    const list = { '@type': 'ItemList', itemListElement: [{ '@type': 'ListItem', item }] };
+
+    const { listings } = extract(jsonLd({ '@type': 'RealEstateListing', mainEntity: list }));
+
+    assert.deepEqual(listings.map(({ listingId }) => listingId), ['7']);
+  });
+
+  test(`${name}: reads a single offer in a list, the locality under a city and a family residence`, () => {
+    const listing = {
+      '@type': 'SingleFamilyResidence',
+      identifier: 'INV-2',
+      url: '/inmueble/invented',
+      offers: [{ price: 900, priceCurrency: 'PEN' }],
+      contentLocation: { name: 'Lima' },
+      address: { addressLocality: 'Valle Inventado' },
+    };
+
+    const [read] = extract(jsonLd(listing)).listings;
+
+    assert.deepEqual([read.price?.amount, read.district, read.propertyType], [900, 'Valle Inventado', 'house']);
+  });
+
   test(`${name}: rejects a listing without one identifier and takes none from the link`, () => {
     for (const identifier of [undefined, ['INV-1', 'INV-2']]) {
       const listing = { '@type': 'Apartment', identifier, url: '/inmueble/900000001', numberOfBedrooms: 1 };

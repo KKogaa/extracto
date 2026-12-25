@@ -49,8 +49,8 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
       domain: this.domain,
       url: link,
       operation: findWord(OPERATION_WORDS, [link, title]),
-      propertyType: findWord(PROPERTY_TYPE_WORDS, [type, title, link]),
-      price: readOffer(entity.offers),
+      propertyType: findWord(PROPERTY_TYPE_WORDS, [type.replace('SingleFamilyResidence', 'House'), title, link]),
+      price: readOffer(onlyOne(entity.offers)),
       maintenance: readMaintenance(entity.additionalProperty),
       district: readDistrict(entity),
       category: type,
@@ -67,6 +67,7 @@ function findListings(node: unknown): JsonObject[] {
   const types = typesOf(node);
   if (types.includes('RealEstateListing') && node.mainEntity) {
     const { mainEntity, ...page } = node;
+    if (isJsonObject(mainEntity) && mainEntity.itemListElement) return findListings(mainEntity);
     if (isJsonObject(mainEntity)) return [{ ...page, ...mainEntity }];
     return [mainEntity].flat().filter(isJsonObject);
   }
@@ -90,8 +91,14 @@ function readIdentifier(identifier: unknown): unknown {
 function readDistrict({ contentLocation, address }: JsonObject): string | undefined {
   const place = isJsonObject(contentLocation) ? contentLocation.name : undefined;
   const locality = isJsonObject(address) ? address.addressLocality : undefined;
-  const location = place ?? locality;
-  return typeof location === 'string' ? ownDistrict(location, []) : undefined;
+  return [place, locality]
+    .filter((location) => typeof location === 'string')
+    .map((location) => ownDistrict(location, []))
+    .find((district) => district !== undefined);
+}
+
+function onlyOne(value: unknown): unknown {
+  return Array.isArray(value) && value.length === 1 ? value[0] : value;
 }
 
 function readMaintenance(properties: unknown): unknown {
