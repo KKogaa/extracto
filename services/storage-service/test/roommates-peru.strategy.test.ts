@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, mock, test } from 'node:test';
+import { JobOutcomeService } from '../src/services/job-outcome.service';
+import { RealEstateExtractorService } from '../src/services/real-estate-extractor.service';
+
+const PAGE = readFileSync(join(__dirname, 'fixtures', 'roommates-peru-listing.html'), 'utf-8');
+const LINK = 'https://roommatesperu.com/habitacion/valle-inventado-ab12';
+const ADVERTISER = /ficticia|900 ?000 ?000|wa\.me|whatsapp|example\.com|perfil|fotos|\.jpg/i;
+const extract = (html = PAGE, url = LINK) => new RealEstateExtractorService().extractListings(html, url);
+const page = (category: string, rest = '<p>Precio: S/ 700</p>') => `<p>Categoría: ${category}</p>${rest}`;
+const read = (html: string, url?: string) => extract(html, url).listings[0];
+
+const logged: string[] = [];
+beforeEach(() => {
+  logged.length = 0;
+  mock.method(console, 'log', (...args: unknown[]) => logged.push(args.join(' ')));
+  mock.method(console, 'error', (...args: unknown[]) => logged.push(args.join(' ')));
+});
+
+test('reads every fact the page labels', () => {
+  const { listings, rejections } = extract(PAGE, `${LINK}?origen=inventado`);
+
+  assert.deepEqual(rejections, []);
+  assert.deepEqual(listings, [
+    {
+      listingId: 'ab12',
+      domain: 'roommatesperu.com',
+      url: LINK,
+      operation: 'rent',
+      propertyType: 'other',
+      price: { amount: 650, currency: 'PEN', usdAmount: null },
+      maintenance: 'included',
+      areaM2: 12,
+      bedrooms: null,
+      bathrooms: null,
+      district: 'Valle Inventado',
+      balcony: false,
+      parking: true,
+      petsAllowed: false,
+      furnished: true,
+      publishedAt: '2026-03-04',
+      rentalUnit: 'private_room',
+      roommateOption: true,
+      rentalEvidence: { source: 'category', value: 'habitacion' },
+      bathroomType: 'private',
+      maxOccupants: 4,
+      currentHousemates: 2,
+      tenantPreference: 'solo mujeres',
+      billsIncluded: 'all',
+      minimumStayMonths: 6,
+      visitorsAllowed: true,
+      smokingAllowed: false,
+      sharedAreas: ['kitchen', 'living_room', 'laundry'],
+      addressKey: null,
+    },
+  ]);
+});
+
+test('takes the kind of home from the category', () => {
+  const kindOf = (category: string) => {
+    const { rentalUnit, roommateOption, rentalEvidence, bedrooms } = read(page(category));
+    return [rentalUnit, roommateOption, rentalEvidence?.value, bedrooms];
+  };
+
+  assert.deepEqual(kindOf('Habitación compartida'), ['shared_room', true, 'habitacion compartida', null]);
+  assert.deepEqual(kindOf('Monoambiente'), ['whole_home', false, 'monoambiente', 0]);
+  assert.deepEqual(kindOf('Minidepa'), ['whole_home', false, 'minidepa', null]);
+  assert.deepEqual(kindOf('Local comercial'), ['unknown', null, undefined, null]);
+});
+
+test('does not guess the kind from words when there is no category', () => {
+  const listing = read('<p>Precio: S/ 700</p><p>Detalle: alquilo habitación</p>');
+
+  assert.deepEqual([listing.rentalUnit, listing.roommateOption], ['unknown', null]);
+});
+
+test('takes the district from the link when the page shows none', () => {
+  const link = 'https://roommatesperu.com/habitacion/san-juan-de-ficticio-99';
+
+  assert.equal(read(page('Habitación'), link).district, 'San Juan de Ficticio');
+  assert.equal(read(page('Habitación'), link).listingId, '99');
+});
+
+test('reads no listing on any other path', () => {
+  const paths = ['', '/publicar', '/mi-cuenta', '/habitacion', '/habitacion/valle-inventado-ab12/disponible'];
+
+  const listings = paths.flatMap((path) => extract(PAGE, `https://roommatesperu.com${path}`).listings);
+
+  assert.deepEqual(listings, []);
+});
+
+test('ends a page that was not rendered as needs_review', async () => {
+  const saved: [string, string | undefined][] = [];
+  const storage = { upsertListings: async () => assert.fail('nothing to store') };
+  const outcomes = new JobOutcomeService(
+    { saveResult: async (_result, state, reason) => void saved.push([state, reason]) },
+    { upsertProducts: async () => assert.fail('not a product page') },
+    storage,
+  );
+
+  await outcomes.recordFetched({
+    jobId: 'invented-job',
+    url: LINK,
+    html: '<html><body><div id="root"></div><script src="/assets/app.js"></script></body></html>',
+    fetchedAt: new Date(),
+  });
+
+  const [state, reason] = saved.at(-1) ?? [];
+  assert.equal(state, 'needs_review');
+  assert.match(reason ?? '', /the page was not rendered/);
+});
+
+test('keeps the advertiser out of the listing, the rejections and the log', () => {
+  const unpriced = PAGE.replace('S/ 650 al mes', 'consultar').replace('12 m²', 'consultar');
+
+  const results = [extract(PAGE), extract(unpriced)];
+
+  assert.equal(results[1].rejections.length, 1);
+  const output = [...results.map(({ listings, rejections }) => JSON.stringify([listings, rejections])), ...logged];
+  assert.doesNotMatch(output.join('\n'), ADVERTISER);
+});
