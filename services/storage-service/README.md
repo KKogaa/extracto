@@ -221,9 +221,13 @@ Copy `.env.example` to `.env` and set:
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | The queue |
 | `MONGODB_URL` | empty | `mongodb://host:port` of the raw page store, without user or password |
 | `MONGODB_USER`, `MONGODB_PASSWORD` | empty | The raw page store's login |
+| `RAW_PAGES_RETENTION_DAYS` | `14` | Days after it was stored that a raw page is deleted, processed or not |
+| `RAW_PAGES_MAX_GB` | `10` | Compressed size of all raw pages (1 GB = 1,000,000,000 bytes) above which the oldest processed ones are deleted |
 
-The `MONGODB_*` variables are for the raw page store in `src/raw-pages/`. Nothing uses it
-yet, so the service starts without them.
+The `MONGODB_*` and `RAW_PAGES_*` variables are for the raw page store in `src/raw-pages/`.
+Nothing uses it yet, so the service starts without them. The store refuses a retention or a limit
+that is not a positive number. Pages that wait to be processed are never deleted for their size:
+when only those are left above the limit, the store reports that it is full.
 
 ## Migrations
 

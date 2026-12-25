@@ -3,7 +3,12 @@ import { gunzip, gzip } from 'node:zlib';
 import { Binary } from 'mongodb';
 import type { CollectionPage, FetchResult } from '../types';
 
-export type ProcessedState = 'completed' | 'needs_review' | 'failed';
+const PROCESSED_STATES = ['completed', 'needs_review', 'failed'] as const;
+const STATES = ['waiting', ...PROCESSED_STATES] as const;
+const SECONDS_PER_DAY = 24 * 60 * 60;
+const BYTES_PER_GB = 1000 ** 3;
+
+export type ProcessedState = (typeof PROCESSED_STATES)[number];
 
 export interface PageOutcome {
   state: ProcessedState;
@@ -20,20 +25,45 @@ export interface RawPageRecord {
   storedAt: Date;
   compressedSize: number;
   content?: Binary;
-  state: 'waiting' | ProcessedState;
+  state: (typeof STATES)[number];
   reason?: string | null;
   parserVersion?: number | null;
   processedAt?: Date;
 }
 
+type IndexKeys = { state: 1; fetchedAt: 1 } | { state: 1; storedAt: 1; compressedSize: 1 } | { storedAt: 1 };
+
+interface PagesWithContent<State> {
+  state: { $in: readonly State[] };
+  compressedSize: { $lte: number };
+}
+
 export interface RawPageCollection {
-  createIndex(keys: { state: 1; fetchedAt: 1 }): Promise<unknown>;
+  readonly collectionName: string;
+  createIndex(keys: IndexKeys, options?: { expireAfterSeconds: number }): Promise<unknown>;
   updateOne(
     filter: { _id: string },
     update: { $setOnInsert: RawPageRecord } | { $set: Partial<RawPageRecord> },
     options?: { upsert: boolean }
   ): Promise<unknown>;
   findOne(filter: { state: 'waiting' }, options: { sort: { fetchedAt: 1 } }): Promise<RawPageRecord | null>;
+  findOneAndDelete(
+    filter: PagesWithContent<ProcessedState>,
+    options: { sort: { storedAt: 1 }; projection: { compressedSize: 1 } }
+  ): Promise<Pick<RawPageRecord, 'compressedSize'> | null>;
+  aggregate(
+    pipeline: [
+      { $match: PagesWithContent<RawPageRecord['state']> },
+      { $group: { _id: null; bytes: { $sum: '$compressedSize' } } },
+    ]
+  ): { toArray(): Promise<{ bytes: number }[]> };
+}
+
+export interface RawPageDatabase {
+  command(change: {
+    collMod: string;
+    index: { keyPattern: { storedAt: 1 }; expireAfterSeconds: number };
+  }): Promise<unknown>;
 }
 
 export interface WaitingPage {
@@ -44,6 +74,8 @@ export interface WaitingPage {
 export interface RawPageLimits {
   deadlineMs: number;
   maxContentBytes: number;
+  retentionDays: number;
+  maxGb: number;
 }
 
 class NoAnswerError extends Error {
@@ -54,11 +86,37 @@ const compress = promisify(gzip);
 const decompress = promisify(gunzip);
 
 export class RawPageStore {
+  private full = false;
+
   constructor(
     private readonly pages: RawPageCollection,
+    private readonly database: RawPageDatabase,
     private readonly limits: RawPageLimits,
     readonly close: () => Promise<void> = async () => {}
   ) {}
+
+  get isFull(): boolean {
+    return this.full;
+  }
+
+  async prepare(): Promise<void> {
+    await this.withinDeadline('expiry', () => this.setExpiry());
+    await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, fetchedAt: 1 }));
+    await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, storedAt: 1, compressedSize: 1 }));
+  }
+
+  async deleteOverLimit(): Promise<number> {
+    const excess = (await this.contentBytes()) - this.limits.maxGb * BYTES_PER_GB;
+    let freed = 0;
+    let deleted = 0;
+    for (; freed < excess; deleted++) {
+      const page = await this.deleteOldestProcessed();
+      if (!page) break;
+      freed += page.compressedSize;
+    }
+    this.full = freed < excess;
+    return deleted;
+  }
 
   async save(result: FetchResult, collection?: CollectionPage): Promise<void> {
     const { jobId, url, statusCode, fetchedAt, html, extractedData } = result;
@@ -82,16 +140,53 @@ export class RawPageStore {
   }
 
   async nextWaiting(): Promise<WaitingPage | null> {
-    const record = await this.withinDeadline('read', async () => {
-      await this.pages.createIndex({ state: 1, fetchedAt: 1 });
-      return this.pages.findOne({ state: 'waiting' }, { sort: { fetchedAt: 1 } });
-    });
+    const record = await this.withinDeadline('read', () =>
+      this.pages.findOne({ state: 'waiting' }, { sort: { fetchedAt: 1 } })
+    );
     return record && toWaitingPage(record);
   }
 
   async recordOutcome(jobId: string, { state, reason, parserVersion }: PageOutcome): Promise<void> {
     const outcome = { state, reason, parserVersion, processedAt: new Date() };
     await this.withinDeadline('outcome', () => this.pages.updateOne({ _id: jobId }, { $set: outcome }));
+  }
+
+  private async setExpiry(): Promise<void> {
+    const expireAfterSeconds = Math.ceil(this.limits.retentionDays * SECONDS_PER_DAY);
+    try {
+      await this.pages.createIndex({ storedAt: 1 }, { expireAfterSeconds });
+    } catch (error) {
+      if (codeNameOf(error) !== 'IndexOptionsConflict') throw error;
+      await this.database.command({
+        collMod: this.pages.collectionName,
+        index: { keyPattern: { storedAt: 1 }, expireAfterSeconds },
+      });
+    }
+  }
+
+  private async contentBytes(): Promise<number> {
+    const [total] = await this.withinDeadline('size check', () =>
+      this.pages
+        .aggregate([
+          { $match: this.withContent(STATES) },
+          { $group: { _id: null, bytes: { $sum: '$compressedSize' } } },
+        ])
+        .toArray()
+    );
+    return total?.bytes ?? 0;
+  }
+
+  private deleteOldestProcessed(): Promise<Pick<RawPageRecord, 'compressedSize'> | null> {
+    return this.withinDeadline('deletion', () =>
+      this.pages.findOneAndDelete(this.withContent(PROCESSED_STATES), {
+        sort: { storedAt: 1 },
+        projection: { compressedSize: 1 },
+      })
+    );
+  }
+
+  private withContent<State>(states: readonly State[]): PagesWithContent<State> {
+    return { state: { $in: states }, compressedSize: { $lte: this.limits.maxContentBytes } };
   }
 
   /**
@@ -126,6 +221,11 @@ async function toWaitingPage(record: RawPageRecord): Promise<WaitingPage> {
 
 function kindOf(error: unknown): string {
   if (!(error instanceof Error)) return 'unknown error';
-  const { codeName } = error as { codeName?: unknown };
-  return typeof codeName === 'string' ? `${error.name} ${codeName}` : error.name;
+  const codeName = codeNameOf(error);
+  return codeName ? `${error.name} ${codeName}` : error.name;
+}
+
+function codeNameOf(error: unknown): string | undefined {
+  if (!(error instanceof Error && 'codeName' in error)) return undefined;
+  return typeof error.codeName === 'string' ? error.codeName : undefined;
 }

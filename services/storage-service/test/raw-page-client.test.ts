@@ -16,6 +16,17 @@ test('each missing setting is named and no value is printed', () => {
   assert.throws(() => createRawPageStore({ ...SETTINGS, password: '' }), { message: 'MONGODB_PASSWORD is not set' });
 });
 
+for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+  test(`a retention or size limit of ${value} is refused with the variable's name`, () => {
+    assert.throws(() => createRawPageStore({ ...SETTINGS, retentionDays: value }), {
+      message: 'RAW_PAGES_RETENTION_DAYS is not a positive number',
+    });
+    assert.throws(() => createRawPageStore({ ...SETTINGS, maxGb: value }), {
+      message: 'RAW_PAGES_MAX_GB is not a positive number',
+    });
+  });
+}
+
 test('a URL the driver refuses is not quoted back', () => {
   assert.throws(() => createRawPageStore({ ...SETTINGS, url: 'invented-secret-value' }), {
     message: 'MONGODB_URL is not a usable MongoDB URL',
