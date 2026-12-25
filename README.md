@@ -8,8 +8,9 @@ monorepo under `services/`.
 
 ## What It Does
 
-- **Collects pages** — headless Chromium workers (Playwright) run configurable action
-  workflows (navigate, click, fill, wait, extract, screenshot).
+- **Collects pages** — headless Chromium workers (Playwright), presented as a normal
+  desktop Chrome, run configurable action workflows (navigate, click, fill, wait, extract,
+  screenshot).
 - **Runs on a schedule** — cron-driven plans with pagination, batches and a pause
   between batches.
 - **Extracts structured data** — parsers for the [supported sites](#supported-sites)
@@ -99,9 +100,13 @@ storage-service README.
 
 ## Collection
 
-- **Open identity.** The worker sends Chromium's own user agent followed by
-  `extracto/<version> (+https://github.com/KKogaa/extracto)`. It does not disguise
-  automation, and it ignores a job's `User-Agent` and `sec-ch-ua*` headers.
+- **Browser identity.** The worker presents itself as a normal desktop Chrome, not as
+  extracto or as an automated browser: `navigator.webdriver` is `false`, and the user
+  agent and client hints come from the real Chromium version and platform, without the
+  headless marker (shared workers still report it, and on arm64 the architecture hint
+  says `x86`). A job's
+  `User-Agent` and `sec-ch-ua*` headers replace the browser's. It does not solve
+  CAPTCHAs, use proxies or rotate fingerprints.
 - **No second identity.** A refused request is not retried under another one.
 - **Defaults.** Starting the scheduler registers the enabled plans in
   [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today the
@@ -195,7 +200,7 @@ everyday steps are in [`docs/DEPLOY.md`](./docs/DEPLOY.md).
 
 - **Runtime:** Node.js 24 + TypeScript
 - **Queue:** Redis + BullMQ
-- **Scraping:** Playwright (Chromium)
+- **Scraping:** Playwright (full Chromium build, presented as desktop Chrome)
 - **Database:** Turso (libSQL)
 - **API:** Fastify
 - **Infra:** Docker, Kubernetes (k3s), Flux
