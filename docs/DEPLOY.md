@@ -252,7 +252,7 @@ touch it. To withdraw a source, set `withdrawnDate` on all its records and run t
 2. Test one page per site: open the port as in [step 8](#8-check-the-result) and send one search
    address of the plan to `/fetch`. The storage-service
    [log](../services/storage-service/README.md#where-to-see-failures) says how many listings were
-   saved in the database. RoommatesPeru's page saves none yet.
+   saved in the database.
 3. In one pull request, set `replicas: 1` in `services/scheduler/k8s/deployment.yaml` and make
    `deploy/check.sh` and `deploy/check.test.sh`, which require 0, require 1. Also update this page,
    the main README and the scheduler README, which say the scheduler is off. Merging it starts

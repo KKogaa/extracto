@@ -20,6 +20,7 @@ const UNIDENTIFIED_LISTING: ReadonlySet<string> = new Set<RejectionReason>(['no 
 
 interface CleanRecords {
   kind: 'records';
+  reason: string | null;
   rejections: Rejection[];
   save: (observedAt: Date) => Promise<number>;
   page?: PageListings;
@@ -69,7 +70,7 @@ export class JobOutcomeService {
 
     try {
       const saved = await reading.save(new Date(result.fetchedAt));
-      logJobOutcome({ ...job, state: 'completed', reason: null, saved });
+      logJobOutcome({ ...job, state: 'completed', reason: reading.reason, saved });
     } catch (error) {
       logJobOutcome({ ...job, state: 'failed', reason: `Step storage failed: ${messageOf(error)}`, saved: 0 });
       throw error;
@@ -116,7 +117,12 @@ export class JobOutcomeService {
 
     return products.length === 0
       ? needsReview(extraction.metadata.errors?.join('; ') ?? 'no products in the saved data', rejections)
-      : { kind: 'records', rejections, save: (observedAt) => this.productStore.saveProducts(products, observedAt) };
+      : {
+          kind: 'records',
+          reason: null,
+          rejections,
+          save: (observedAt) => this.productStore.saveProducts(products, observedAt),
+        };
   }
 
   private readListings({ html, url }: FetchResult): Reading {
@@ -131,7 +137,13 @@ export class JobOutcomeService {
 
     return listings.length === 0
       ? { ...needsReview(errors ?? 'no listings on the page', rejections), page }
-      : { kind: 'records', rejections, page, save: (observedAt) => this.homeStore.saveListings(listings, observedAt) };
+      : {
+          kind: 'records',
+          reason: errors ?? null,
+          rejections,
+          page,
+          save: (observedAt) => this.homeStore.saveListings(listings, observedAt),
+        };
   }
 
   private prepareDataForExtraction(extractedData: Record<string, any>): any {

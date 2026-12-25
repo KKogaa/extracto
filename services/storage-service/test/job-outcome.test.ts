@@ -237,6 +237,18 @@ test('a page with its number in the path is part of the search', async (t) => {
   );
 });
 
+test('a page past the end that redirects to the last one repeats its listings and has no next page', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const pager = ['PAGING_PREVIOUS', 'PAGING_1', 'PAGING_2', 'PAGING_3'].map((name) => `<a data-qa="${name}" href="${SEARCH}"></a>`);
+  const html = CARDS + pager.join('');
+
+  await fetched(`${SEARCH}?page=3`, html, undefined, { ...COLLECTION, page: 3, pages: 10 });
+  await fetched(`${SEARCH}?page=3`, html, undefined, { ...COLLECTION, page: 5, pages: 10 });
+
+  const lastPage = { problem: null, listings: CARD_KEYS, unread: [], hasNextPage: false };
+  assert.deepEqual(pages.map(({ reading }) => reading), [lastPage, lastPage]);
+});
+
 test('a page after the first that does not exist is empty, not a problem', async (t) => {
   const { outcomes, pages } = setUp(t);
   const fail = (page: number, status: number) =>
@@ -272,4 +284,18 @@ test('a page is not recorded without a collection, for a product search or when 
   const refused = setUp(t, new Error('invented database outage'));
   await assert.rejects(refused.fetched(SEARCH, CARDS, undefined, COLLECTION));
   assert.deepEqual(refused.pages, []);
+});
+
+test('a RoommatesPeru list page is one page, and a short read of it is logged and recorded', async (t) => {
+  const { fetched, listings, pages, logged } = setUp(t);
+  const search = 'https://roommatesperu.com/buscar';
+  const collection = { search, startedAt: '2026-01-02T03:00:00.000Z', page: 1, pages: 1 };
+  const html = readFileSync(join(__dirname, 'fixtures', 'roommates-peru-search.html'), 'utf-8');
+  const shortfall = 'the page counts 7 listings and 5 were read';
+
+  await fetched(search, html.replace('5 anuncios', '7 anuncios'), undefined, collection);
+
+  assert.deepEqual(listings, [{ ids: ['ab12', 'cd34', 'ef56', 'gh78', 'ij90'], observedAt: FETCHED_AT }]);
+  assert.deepEqual(logged(), [outcomeOf(search, { reason: shortfall, saved: 5 })]);
+  assert.deepEqual(pages.map(({ reading }) => [reading.problem, reading.hasNextPage]), [[shortfall, false]]);
 });

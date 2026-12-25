@@ -1,6 +1,7 @@
 import type { ExtractionStrategy, RealEstateExtractionResult } from '../types/real-estate.types';
 import { normalizeListings } from './listing-normalizer';
 import { PostingCardStrategy } from './real-estate-strategies/posting-card.strategy';
+import { ProperatiStrategy } from './real-estate-strategies/properati.strategy';
 import { RoommatesPeruStrategy } from './real-estate-strategies/roommates-peru.strategy';
 import { RoomverStrategy } from './real-estate-strategies/roomver.strategy';
 import { SchemaOrgStrategy } from './real-estate-strategies/schema-org.strategy';
@@ -15,7 +16,7 @@ export class RealEstateExtractorService {
     this.registerStrategy(new PostingCardStrategy('Adondevivir', 'adondevivir.com'));
     this.registerStrategy(new RoommatesPeruStrategy());
     this.registerStrategy(new RoomverStrategy());
-    this.registerStrategy(new SchemaOrgStrategy('Properati', 'properati.com.pe'));
+    this.registerStrategy(new ProperatiStrategy());
     this.registerStrategy(new SchemaOrgStrategy('Nexoinmobiliario', 'nexoinmobiliario.pe'));
   }
 
@@ -45,6 +46,8 @@ export class RealEstateExtractorService {
       }
 
       const { listings, rejections, unread } = normalizeListings(strategy.extract(html, url));
+      const partial = strategy.whyPartial?.(html, url);
+      if (partial) errors.push(partial);
 
       return {
         listings,
