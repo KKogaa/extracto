@@ -95,6 +95,7 @@ export function readLabelledFacts($: CheerioAPI): Map<string, string> {
   const lines = $('li, p, div, span')
     .not(`:has(${BLOCKS})`)
     .toArray()
+    .filter((element) => !$(element).children('span').toArray().some((span) => LABELLED_LINE.test($(span).text().trim())))
     .flatMap((element) => {
       const copy = $(element).clone();
       copy.find('br').replaceWith('\n');

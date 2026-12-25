@@ -23,6 +23,12 @@ test('reads labels from definition lists, tables and labelled lines', () => {
   });
 });
 
+test('reads labelled spans that touch each other', () => {
+  const labels = labelsOf('<div><span>Precio: S/ 500</span><span>Baño: Privado</span></div>');
+
+  assert.deepEqual(Object.fromEntries(labels), { precio: 'S/ 500', bano: 'Privado' });
+});
+
 test('drops a label that shows two different values', () => {
   const labels = labelsOf('<p>Precio: S/ 500</p><p>Precio: S/ 600</p><p>Balcón: Sí</p><li>Balcón: si</li>');
 
