@@ -18,7 +18,7 @@ A job flows through these hops. Every hop is a place where a failure can disappe
 1. `extracto-scheduler`: cron fires → `executor.service.ts` → HTTP POST to fetch-api
 2. `extracto-fetch-api`: validates → `fetchQueue.add` (BullMQ / Redis)
 3. `extracto-spider-worker`: `Worker` consumes → Playwright actions → returns `FetchResult`
-4. `extracto-storage-service`: receives completion → `scrape_jobs` → product/real-estate extraction → MongoDB upserts
+4. `extracto-storage-service`: reads completed jobs → product/real-estate extraction → cleaning → Turso writes → `job_outcome` log line
 5. Periodic jobs: the storage stats interval and the stale-listing sweep
 
 Read each service's `src/` and `k8s/` before judging; the code is small. If the layout has changed since this skill was written, map the actual flow first and audit that.
@@ -36,7 +36,7 @@ It greps for the mechanical signals (catch blocks that only log, `console.*` cou
 For each category, trace a concrete failure scenario through the code and decide whether anyone would notice it.
 
 ### A. Lost or silent failures (highest priority)
-- **Job retention vs. consumers:** if the worker sets `removeOnComplete`/`removeOnFail` to `0`, anything that later calls `queue.getJob(id)` (storage's `failed` handler, the API's `GET /job/:id`) gets `null`. Check whether failed jobs ever reach MongoDB.
+- **Job retention vs. consumers:** if the worker sets `removeOnComplete`/`removeOnFail` to `0`, anything that later calls `queue.getJob(id)` (storage's `failed` handler, the API's `GET /job/:id`) gets `null`. Check whether every failed job is logged.
 - **Event-based handoff:** `QueueEvents` listeners are fire-and-forget. If storage is down or restarting when a job completes, is the result lost? Is there a retry or dead-letter path?
 - **Swallowed errors:** `catch` blocks that only `console.error` and continue. These include extraction/upsert in the queue listener, `submitScrapeJob` returning `{success:false}`, and scheduler runs that log `❌` and return. Say who would ever see each one.
 - **Partial success:** an action that fails while the job still reports success (`action-executor` continues on failure), or an extraction that yields 0 items and only logs a warning.
@@ -45,10 +45,10 @@ For each category, trace a concrete failure scenario through the code and decide
 ### B. Logging
 - Structured logs (JSON with level, service, jobId) or free-text `console.log` with emoji? Fastify ships pino, so is it used outside the API?
 - Is the log level configurable per environment? Are `[DEBUG]` lines always on in production?
-- Do logs dump large payloads (HTML, `extractedData`) or secrets (Mongo URI, cookies from `setCookies` actions)?
+- Do logs dump large payloads (HTML, `extractedData`) or secrets (Turso token, cookies from `setCookies` actions)?
 
 ### C. Correlation / tracing
-- Is one ID carried end to end? Note the two IDs: BullMQ's `job.id` and the custom `data.jobId` (`job-<ts>-<rand>`). Check which one each service logs and stores. Can you get from a scheduler run to its MongoDB documents?
+- Is one ID carried end to end? Note the two IDs: BullMQ's `job.id` and the custom `data.jobId` (`job-<ts>-<rand>`). Check which one each service logs and stores. Can you get from a scheduler run to its log lines and Turso rows?
 - Is there a schedule-run ID linking the many pages of one paginated run?
 
 ### D. Metrics
@@ -62,7 +62,7 @@ For each category, trace a concrete failure scenario through the code and decide
 - Note where today's stats exist only as 30-second `console.log` dumps.
 
 ### E. Health and readiness
-- Do `/health` endpoints check dependencies (Redis ping, Mongo ping, browser alive), or just return `ok`?
+- Do `/health` endpoints check dependencies (Redis ping, database query, browser alive), or just return `ok`?
 - Which k8s deployments have liveness/readiness probes at all? Workers and storage have no HTTP server, so how would k8s know they're stuck (wedged browser, dropped Redis connection)?
 - Does the scheduler expose whether the last run of each schedule succeeded and when?
 

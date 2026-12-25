@@ -7,7 +7,6 @@ resources:
 - ../../services/spider-worker/k8s
 - ../../services/storage-service/k8s
 - redis.yaml
-- mongodb.yaml
 patches:
 - target:
     kind: Deployment|StatefulSet

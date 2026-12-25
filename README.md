@@ -2,7 +2,7 @@
 
 A distributed web scraping platform that crawls e-commerce and real-estate websites,
 extracts structured data (products with price history, property listings), and
-persists everything to MongoDB. Built as a set of small, independently deployable
+stores the clean records in Turso. Built as a set of small, independently deployable
 microservices coordinated through a Redis job queue. All four services live in this
 monorepo under `services/`.
 
@@ -14,32 +14,23 @@ monorepo under `services/`.
   between batches.
 - **Extracts structured data** — parsers for the [supported sites](#supported-sites)
   normalize products and listings into a common schema.
-- **Tracks history** — products keep a rolling price history; real-estate listings
-  are auto-delisted when they stop appearing in crawls.
+- **Tracks history** — products and homes keep their real price changes; homes are
+  delisted when all their links stop appearing in crawls.
 - **Containerized** — each service ships a `Dockerfile` and `k8s/` manifests. There is
   no deployment pipeline yet; CI builds and tests, and checks the images on pull requests.
 
 ## Architecture
 
 ```
-┌────────────┐   cron    ┌────────────┐   enqueue   ┌─────────┐   consume   ┌───────────────┐
-│ Scheduler  │ ────────► │  Fetch API │ ─────────► │  Redis  │ ──────────► │ Spider Worker │
-└────────────┘           └────────────┘            │ (BullMQ)│             │  (Playwright) │
-                                                        └─────────┘             └───────┬───────┘
-              submit                                           ▲ completed              │ result
-        ┌────────────────┘                                     │                        ▼
-        ▼                                                ┌─────┴──────────────────────────┐
-    External                                          │        Storage Service          │
-    Clients                                           │  ┌──────────────────────────┐   │
-                                                      │  │ scrape_jobs (raw HTML)   │   │
-                                                      │  │ products (price history) │   │
-                                                      │  │ real_estate_listings     │   │
-                                                      │  └──────────────────────────┘   │
-                                                      └───────────────┬──────────────────┘
-                                                                      ▼
-                                                                ┌──────────┐
-                                                                │ MongoDB  │
-                                                                └──────────┘
+┌───────────┐  cron   ┌───────────┐ enqueue ┌─────────┐ consume ┌───────────────┐
+│ Scheduler │ ──────► │ Fetch API │ ──────► │  Redis  │ ──────► │ Spider Worker │
+└───────────┘         └───────────┘         │ (BullMQ)│ ◄────── │  (Playwright) │
+                            ▲               └────┬────┘ result  └───────────────┘
+                      External clients           │ completed jobs
+                                                 ▼
+                                        ┌─────────────────┐       ┌───────┐
+                                        │ Storage Service │ ────► │ Turso │
+                                        └─────────────────┘       └───────┘
 ```
 
 ### Data flow
@@ -48,21 +39,23 @@ monorepo under `services/`.
 2. **Fetch API** validates the request and pushes a job onto the Redis queue.
 3. **Spider Worker** picks up the job, runs the Playwright action sequence, and
    returns HTML + extracted data.
-4. **Storage Service** listens for finished jobs, picks product or property
-   extraction from the URL's domain, upserts normalized records into MongoDB and
-   saves the raw result with how the job ended.
+4. **Storage Service** reads finished jobs, picks product or property extraction from
+   the URL's domain, cleans the records and stores only those in Turso.
 
 ### Job outcomes
 
-Each `scrape_jobs` record has a `state`, and a `failureReason` when it is `failed` or `needs_review`:
+Each job ends in one `job_outcome` log line with a `state`, and a `reason` when it is
+`failed` or `needs_review`. Outcomes are not stored in the database.
 
-- `completed`: the page was collected and any listings found were saved.
+- `completed`: the page was collected and any records found were saved.
 - `failed`: an action failed (every action is required, and the first failure ends the
-  job), the site answered with status 400 or higher (saved as `statusCode`, nothing
-  extracted), or the listings could not be saved.
+  job), the site answered with status 400 or higher (nothing extracted), or extraction or
+  storage failed.
 - `needs_review`: a page that should have listings yielded none. That is any supported
   property or Falabella URL, or a job that saved data.
-- `unknown`: extraction did not finish, for example because the service stopped.
+
+See [where to see failures](./services/storage-service/README.md#where-to-see-failures)
+and [the Turso tables](./services/storage-service/README.md#turso-tables).
 
 Step-by-step walkthrough: [`docs/EXECUTION_FLOW.md`](./docs/EXECUTION_FLOW.md).
 
@@ -73,7 +66,7 @@ Step-by-step walkthrough: [`docs/EXECUTION_FLOW.md`](./docs/EXECUTION_FLOW.md).
 | [`scheduler`](./services/scheduler) | Cron-based scraping plans with pagination | Node.js, node-cron |
 | [`fetch-api`](./services/fetch-api) | REST API to submit/track scraping jobs | Fastify, BullMQ |
 | [`spider-worker`](./services/spider-worker) | Headless browser worker executing action workflows | Playwright, BullMQ |
-| [`storage-service`](./services/storage-service) | Persists results + extracts products / real-estate listings | MongoDB, BullMQ |
+| [`storage-service`](./services/storage-service) | Extracts, cleans and stores products / real-estate listings | Turso, BullMQ |
 
 Each service ships its own `Dockerfile` and `k8s/` manifests. See each service's
 `README.md` for details.
@@ -87,14 +80,22 @@ A site is supported when extracto has a parser for it.
   schedule is **on by default**.
 
 **Property portals**
-- Urbania (`urbania.pe`): parses listings from the page HTML. **Off by default**: its
-  schedule ships with `"enabled": false`.
+- `urbania.pe` and `adondevivir.com`: read from their posting cards. The Urbania schedule
+  is **off by default** (`"enabled": false`).
+- `properati.com.pe` and `nexoinmobiliario.pe`: read only from schema.org structured data.
+- `roommatesperu.com` and `roomver.com`: read from a listing's page. Both are
+  [off](./services/storage-service/README.md#sources-that-are-off).
+
+Live collection is **unproven**: the property parsers are tested only with invented pages.
 
 For any other product site, a generic fallback picks up common JSON shapes from the data
 a job captures. It is best effort, not site support. Property extraction has no fallback.
 
 To add a site, register a new extraction strategy. See
 [`docs/storage-service/PRODUCT_EXTRACTION.md`](./docs/storage-service/PRODUCT_EXTRACTION.md).
+[How rooms are told apart from whole homes](./services/storage-service/README.md#rooms-and-whole-homes)
+and [the rule for merging homes](./services/storage-service/README.md#merging-homes) are in the
+storage-service README.
 
 ## Collection
 
@@ -139,13 +140,16 @@ real file, and any agreement or contact detail, out of the repo.
 
 ### Prerequisites
 - Node.js 20+, npm
-- Redis & MongoDB (local install or Docker)
+- Redis (local install or Docker)
+- For storage-service, a local libSQL file or a Turso database, set with
+  `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`
 
 ### Local development (per service)
 ```bash
 cd services/<service>
-cp .env.example .env   # configure Redis + MongoDB
+cp .env.example .env   # configure Redis (and, for storage-service, the database)
 npm install
+npm run migrate        # storage-service only, creates the tables
 npm run dev
 ```
 
@@ -161,7 +165,7 @@ Each service includes a `k8s/` directory with its deployment manifests.
 - **Runtime:** Node.js 20 + TypeScript
 - **Queue:** Redis + BullMQ
 - **Scraping:** Playwright (Chromium)
-- **Database:** MongoDB
+- **Database:** Turso (libSQL)
 - **API:** Fastify
 - **Infra:** Docker, Kubernetes (per-service `k8s/` manifests)
 
@@ -179,7 +183,7 @@ extracto/
 │   ├── scheduler/         # cron scraping plans
 │   ├── fetch-api/         # REST API + queue producer
 │   ├── spider-worker/     # Playwright scraping worker
-│   └── storage-service/   # queue consumer + extraction + MongoDB
+│   └── storage-service/   # queue consumer + extraction + Turso
 ├── docs/                  # execution flow, extraction notes, per-service docs
 ├── contracts/             # shared type shape check
 ├── permissions.example.json  # invented permission records

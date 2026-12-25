@@ -1,7 +1,7 @@
 {
   "name": "extracto-storage-service",
   "version": "1.0.0",
-  "description": "Storage service that persists scraping results to MongoDB",
+  "description": "Storage service that stores clean scraping results in Turso",
   "main": "dist/index.js",
   "scripts": {
     "test": "TURSO_DATABASE_URL=:memory: TURSO_AUTH_TOKEN= tsx --test test/*.test.ts",
@@ -14,7 +14,7 @@
   "keywords": [
     "scraping",
     "storage",
-    "mongodb",
+    "turso",
     "bullmq"
   ],
   "author": "",
@@ -23,8 +23,7 @@
     "@libsql/client": "0.18.0",
     "bullmq": "^5.28.2",
     "cheerio": "^1.1.2",
-    "dotenv": "^16.4.7",
-    "mongodb": "^6.12.0"
+    "dotenv": "^16.4.7"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",

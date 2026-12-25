@@ -100,8 +100,8 @@ Use https://crontab.guru to build expressions.
 ## 🔄 Execution Flow
 
 ```
-Scheduler → Fetch API → Spider Worker → Storage → Products DB
-  (Cron)      (Queue)     (Scraping)    (Extract)  (MongoDB)
+Scheduler → Fetch API → Spider Worker → Storage → Turso
+  (Cron)      (Queue)     (Scraping)    (Extract)   (Turso)
 ```
 
 ## 📦 Pagination

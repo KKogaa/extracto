@@ -11,11 +11,11 @@ Monorepo `KKogaa/extracto`, base branch `master`. Each service is a standalone n
 | `services/scheduler` | `src/index.ts` | node-cron plans in `src/schedules/*.json` → POST to fetch-api, with pagination |
 | `services/fetch-api` | `src/index.ts` | Fastify; validates actions; `fetchQueue.add` (BullMQ, queue `fetch-queue`) |
 | `services/spider-worker` | `src/worker.ts` | BullMQ Worker; Playwright runs the action list; returns `FetchResult` |
-| `services/storage-service` | `src/index.ts` | Listens for completed jobs; saves `scrape_jobs`; product / real-estate extraction strategies; MongoDB upserts |
+| `services/storage-service` | `src/index.ts` | Stores completed jobs; product / real-estate extraction strategies; cleans and writes to Turso (`src/turso/`) |
 
 Other folders: `docs/` (execution flow, extraction notes, `docs/<service>/` extra docs), `fixtures/` (captured pages and payloads), `.github/workflows/ci.yml`.
 
-Job flow: scheduler → fetch-api → Redis → spider-worker → storage-service → MongoDB.
+Job flow: scheduler → fetch-api → Redis → spider-worker → storage-service → Turso.
 
 `Action`, `FetchJobData` and `FetchResult` types are **duplicated** in each service's `src/types/`. A change to one of them must be made in every service that has a copy.
 
@@ -29,16 +29,16 @@ Job flow: scheduler → fetch-api → Redis → spider-worker → storage-servic
 
 - `npm ci && npm run build && npm test` in each changed service (run from `services/<name>`).
 - After touching any `src/types/`: `npm ci && npm test` in `contracts/` (compares the copied job and result types, and checks that `permission-records.ts` is identical in fetch-api and spider-worker).
-- Tests run without Redis, MongoDB or internet. The spider-worker tests need Playwright's Chromium (`npx playwright install chromium`). Property fixtures (`services/storage-service/test/fixtures/`) are invented; never copy captured pages into them.
+- Tests run without Redis or internet, on an in-memory or file libSQL database. The spider-worker tests need Playwright's Chromium (`npx playwright install chromium`). Property fixtures (`services/storage-service/test/fixtures/`) are invented; never copy captured pages into them.
 - No-DB extraction check: `npx tsx src/test-extraction.ts` in `services/storage-service`. It reads `fixtures/products.json` and `fixtures/next_data.json`; the other fixtures (`falabella_page.html`, `falabella_result.json`, `job_7_result.json`, `scrape_request.json`) are in `fixtures/` too.
-- Don't start Redis, MongoDB, or the worker against real sites.
+- Don't start Redis or the worker against real sites, and never connect to the real Turso database.
 
 ## Review checklist
 
 - The spider-worker runs jobs concurrently (`QUEUE_CONCURRENCY`, default 5): watch for shared instance state across jobs.
 - Payload shapes between hops (`FetchJobData` into the queue, `FetchResult` back out) must match in every service that has a copy.
 - New env vars must be added to that service's `k8s/deployment.yaml`.
-- MongoDB index or schema changes apply to collections that already hold data.
+- Turso migrations apply to tables that already hold data: add a new migration, never edit an applied one.
 
 ## Deployment
 
