@@ -1,12 +1,14 @@
 import { Page, BrowserContext } from 'playwright';
 import type { Action, ActionResult } from '../types/actions';
+import type { Visit } from '../permissions/navigation-guard';
 import { CollectionError, watchSiteStatus } from './collection-error';
 
 export class ActionExecutor {
   async executeActions(
     page: Page,
     context: BrowserContext,
-    actions: Action[]
+    actions: Action[],
+    visit: Visit
   ): Promise<{
     results: ActionResult[];
     extractedData: Record<string, any>;
@@ -16,7 +18,7 @@ export class ActionExecutor {
     const assertAccepted = watchSiteStatus(page);
 
     for (const [index, action] of actions.entries()) {
-      const result = await this.executeAction(page, context, action);
+      const result = await this.executeAction(page, context, action, visit);
       assertAccepted();
 
       if (!result.success) {
@@ -37,7 +39,8 @@ export class ActionExecutor {
   private async executeAction(
     page: Page,
     context: BrowserContext,
-    action: Action
+    action: Action,
+    visit: Visit
   ): Promise<ActionResult> {
     const startTime = Date.now();
 
@@ -46,10 +49,10 @@ export class ActionExecutor {
 
       switch (action.type) {
         case 'navigate':
-          await page.goto(action.url, {
+          await visit(action.url, () => page.goto(action.url, {
             waitUntil: action.waitUntil || 'networkidle',
             timeout: action.timeout,
-          });
+          }));
           break;
 
         case 'click':

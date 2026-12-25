@@ -24,6 +24,10 @@ let blocked: string;
 async function serve(onRequest: (path: string) => void): Promise<Server> {
   const server = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url!, 'http://ignored');
+    if (pathname === '/robots.txt') {
+      response.writeHead(200, { 'content-type': 'text/plain' }).end();
+      return;
+    }
     if (pathname !== '/favicon.ico') {
       onRequest(pathname);
     }

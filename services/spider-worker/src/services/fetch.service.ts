@@ -1,8 +1,10 @@
 import { chromium, Browser, BrowserContext, Page } from 'playwright';
 import { CONFIG } from '../config';
 import type { FetchJobData, FetchResult } from '../types';
-import { NavigationGuard } from '../permissions/navigation-guard';
-import { permissionRefusal, requestedUrls } from '../permissions/permission-records';
+import { NavigationGuard, type Visit } from '../permissions/navigation-guard';
+import { requestedUrls } from '../permissions/permission-records';
+import { CollectionGate } from '../permissions/collection-gate';
+import { RobotsReader, type RobotsOptions } from '../robots/robots-reader';
 import { ActionExecutor } from './action-executor.service';
 import { watchSiteStatus } from './collection-error';
 
@@ -13,8 +15,12 @@ export class FetchService {
   private userAgent = '';
   private actionExecutor: ActionExecutor;
   private guard: NavigationGuard | null = null;
+  private gate: CollectionGate | null = null;
 
-  constructor(private readonly permissionRecordsPath: string) {
+  constructor(
+    private readonly permissionRecordsPath: string,
+    private readonly robots: RobotsOptions = CONFIG.robots,
+  ) {
     this.actionExecutor = new ActionExecutor();
   }
 
@@ -31,7 +37,12 @@ export class FetchService {
     const { userAgent } = await session.send('Browser.getVersion');
     await session.detach();
     this.userAgent = `${userAgent} extracto/${version} (+${CONFIG.browser.contactUrl})`;
-    this.guard = await NavigationGuard.attach(this.browser, this.permissionRecordsPath);
+    this.gate = new CollectionGate(
+      this.permissionRecordsPath,
+      new RobotsReader(this.userAgent, this.robots),
+      this.robots.maxCrawlDelaySeconds,
+    );
+    this.guard = await NavigationGuard.attach(this.browser, this.gate);
     console.log('Playwright browser initialized');
   }
 
@@ -51,10 +62,10 @@ export class FetchService {
 
   private async inPermittedPage<T>(
     jobData: FetchJobData,
-    work: (page: Page, context: BrowserContext) => Promise<T>
+    work: (page: Page, context: BrowserContext, visit: Visit) => Promise<T>
   ): Promise<T> {
     const { url, actions, options = {} } = jobData;
-    const refusal = permissionRefusal(this.permissionRecordsPath, requestedUrls(url, actions));
+    const refusal = await this.gate!.refusal(requestedUrls(url, actions));
     if (refusal) {
       throw new Error(refusal);
     }
@@ -62,7 +73,7 @@ export class FetchService {
     const context = await this.newContext(options.headers ?? {});
     try {
       const page = await context.newPage();
-      return await this.guard!.run(context, page, () => work(page, context));
+      return await this.guard!.run(context, page, (visit) => work(page, context, visit));
     } finally {
       await context.close();
     }
@@ -98,13 +109,13 @@ export class FetchService {
       screenshot = false,
     } = options;
 
-    return this.inPermittedPage(jobData, async (page) => {
+    return this.inPermittedPage(jobData, async (page, _context, visit) => {
       const assertAccepted = watchSiteStatus(page);
       const [navigation] = await Promise.allSettled([
-        page.goto(url, {
+        visit(url, () => page.goto(url, {
           timeout,
           waitUntil: 'networkidle',
-        }),
+        })),
       ]);
       assertAccepted();
 
@@ -148,11 +159,12 @@ export class FetchService {
   private async executeActionsWorkflow(jobData: FetchJobData): Promise<FetchResult> {
     const { jobId, actions = [] } = jobData;
 
-    return this.inPermittedPage(jobData, async (page, context) => {
+    return this.inPermittedPage(jobData, async (page, context, visit) => {
       const { results, extractedData } = await this.actionExecutor.executeActions(
         page,
         context,
-        actions
+        actions,
+        visit
       );
 
       const html = await page.content();

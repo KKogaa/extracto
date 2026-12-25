@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright';
+import type { Visit } from '../src/permissions/navigation-guard';
 import { ActionExecutor } from '../src/services/action-executor.service';
 
 const fakePage = (content: () => Promise<string>) =>
@@ -11,6 +12,8 @@ const fakePage = (content: () => Promise<string>) =>
     },
     content,
   }) as unknown as Page;
+
+const visit: Visit = (_url, open) => open();
 
 test('fails on the first failed step, naming the step and the reason', async () => {
   let collected = false;
@@ -23,7 +26,7 @@ test('fails on the first failed step, naming the step and the reason', async () 
     new ActionExecutor().executeActions(page, {} as BrowserContext, [
       { type: 'click', selector: '#missing' },
       { type: 'getContent' },
-    ]),
+    ], visit),
     /^CollectionError: Step 1 of 2 \(click\) failed: no such element$/,
   );
   assert.equal(collected, false);
@@ -39,6 +42,7 @@ test('keeps the saved data of concurrent jobs apart', async () => {
         { type: 'getContent', saveTo: html },
         { type: 'getContent', saveTo: `${html}-again` },
       ],
+      visit,
     );
 
   const [slow, fast] = await Promise.all([collect('first', 20), collect('second', 1)]);
