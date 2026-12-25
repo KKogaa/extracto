@@ -156,8 +156,8 @@ what was seen by hand in a browser on 2026-12-25, with the text masked.
 
 | Site | Confirmed | On |
 |---|---|---|
-| Urbania | Cards, building projects, the pager, `PAGING_NEXT` gone on the last page, a page past the end redirects to the last one | two pages of cards; one 3-page search for the end |
-| Adondevivir | Cards, building projects, links to the next page | two pages |
+| Urbania | Cards, building projects, the pager, `PAGING_NEXT` gone on the last page, a page past the end redirects to the last one | one search page, all 30 cards checked matched; one 3-page search for the end |
+| Adondevivir | Cards, building projects, links to the next page | one search page |
 | Properati | Id, link, title, price, location, bedrooms, bathrooms, area and amenities | one page, 32 cards |
 | Roomver | Cards: id, link, price, address | one page, 9 cards |
 | Roomver | The number of the card is the "ID" of the listing's page | one listing |
