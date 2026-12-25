@@ -2,7 +2,7 @@
   "id": "roomver-lima-24h",
   "name": "Roomver Lima Room Rentals - Every 24 Hours",
   "description": "Scrape room rentals in each district of Lima that has a page on the site, once a day",
-  "enabled": true,
+  "enabled": false,
   "schedule": "0 15 * * *",
   "scrapeConfig": {
     "baseUrl": "https://www.roomver.com/distrito/{{search}}/",

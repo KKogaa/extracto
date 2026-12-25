@@ -2,7 +2,7 @@
   "id": "nexoinmobiliario-lima-12h",
   "name": "Nexo Inmobiliario Lima New Apartments - Every 12 Hours",
   "description": "Scrape new apartments for sale in each district of Lima where the site lists any, every 12 hours",
-  "enabled": true,
+  "enabled": false,
   "schedule": "15 9,21 * * *",
   "scrapeConfig": {
     "baseUrl": "https://nexoinmobiliario.pe/departamentos/{{search}}",

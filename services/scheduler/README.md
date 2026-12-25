@@ -13,16 +13,18 @@ Cron-based scheduler for automated web scraping with pagination support.
 
 ## Default schedules
 
-Times are America/Lima.
+**On the Pi the scheduler is off:** its deployment ships with 0 replicas, so no plan runs there
+until you [turn it on](../../docs/DEPLOY.md#turning-the-scheduler-on). The table says which plans
+run once it is started. Times are America/Lima.
 
 | Schedule | What it collects | Starts | Searches × pages | Longest run | Default |
 |---|---|---|---|---|---|
 | `urbania-lima-24h` | Rentals of every type, by district | 0:00 | 43 × 10 | 3 h 57 min | on |
 | `adondevivir-lima-24h` | Apartment rentals, by district | 5:00 | 43 × 10 | 3 h 57 min | on |
 | `properati-lima-24h` | Rentals of every type, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
-| `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | on |
+| `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | off |
 | `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the home page | 9:00, 21:00 | 1 × 1 | 1 min | on |
-| `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 21:15 | 30 × 1 | 17 min | on |
+| `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 21:15 | 30 × 1 | 17 min | off |
 | `falabella-celulares-12h` | Falabella (products) | 0:00, 12:00 | 1 × 10 | 6 min | off |
 
 **No plan opens more than 10 pages of a search**, and a test over every shipped plan enforces it.
@@ -31,8 +33,13 @@ default order. No plan asks for the newest first: Urbania's `robots.txt` allows 
 lowest-price order, and no newest-first address was found for the other sites.
 
 The longest run assumes one worker and 33 seconds per page (a 30-second load limit and a
-3-second wait). The property plans then take up to 15 hours in all, too long for every 12
-hours, so the four large ones run once a day. Each run ends before the next one starts.
+3-second wait). All six property plans then take up to 15 hours, too long for every 12 hours, so
+the four large ones run once a day. Each run ends before the next one starts, also with every
+property plan on.
+
+Roomver is off until its owner permits collection in writing. Nexo Inmobiliario is off because it
+only has projects for sale. To turn a plan on, set `"enabled": true` in its file and update
+`test/schedules.test.ts`, which lists the enabled plans.
 
 43 is every district of Lima province. Roomver and Nexo Inmobiliario have only the districts
 whose page was found. The addresses come from a web search and extracto never opened them, so

@@ -87,9 +87,8 @@ A site is supported when extracto has a parser for it.
 - `roommatesperu.com`: read only from a listing's page, so
   [its schedule stores nothing yet](./services/storage-service/README.md#sources-that-store-nothing-yet).
 
-Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules), on by
-default. Urbania, Adondevivir, Properati, Roomver and Nexo Inmobiliario are searched district by
-district.
+Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules). Those of
+Roomver and Nexo Inmobiliario are off. All but RoommatesPeru's search district by district.
 
 Live collection is **unproven**: the property parsers are tested only with invented pages.
 [What is not known yet about each site](./services/storage-service/README.md#what-the-card-readers-have-not-proven).
@@ -114,10 +113,12 @@ storage-service README.
   CAPTCHAs, use proxies or rotate fingerprints.
 - **No second identity.** A refused request is not retried under another one.
 - **Defaults.** Starting the scheduler registers the enabled plans in
-  [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today one
-  plan for each of the six property portals, every 12 or 24 hours, with at most 10 pages
-  per search. The Falabella plan runs only if you enable it or run it by hand with
-  `--execute-now`. Every plan's jobs are rejected without a permission record.
+  [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today
+  Urbania, Adondevivir and Properati every 24 hours and RoommatesPeru every 12, with at most
+  10 pages per search. The Roomver, Nexo Inmobiliario and Falabella plans run only if you enable
+  them or run them by hand with `--execute-now`. On the Pi the scheduler ships with 0 replicas,
+  so no plan runs until you [turn it on](./docs/DEPLOY.md#turning-the-scheduler-on). Every
+  plan's jobs are rejected without a permission record.
 - **Permission records.** Nothing is collected without a
   [permission record](#permission-records). extracto does not check `robots.txt` or a
   site's terms: check those yourself before you record a permission.
