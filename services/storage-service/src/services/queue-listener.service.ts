@@ -1,27 +1,13 @@
 import { Queue, QueueEvents } from 'bullmq';
 import { CONFIG } from '../config';
-import { StorageService } from './storage.service';
-import { JobOutcomeService } from './job-outcome.service';
-import { ProductStorageService } from './product-storage.service';
-import { RealEstateStorageService } from './real-estate-storage.service';
+import type { JobOutcomeService } from './job-outcome.service';
 import type { FetchResult } from '../types';
 
 export class QueueListenerService {
   private queue: Queue;
   private queueEvents: QueueEvents;
-  private outcomes: JobOutcomeService;
 
-  constructor(
-    storageService: StorageService,
-    productStorage?: ProductStorageService,
-    realEstateStorage?: RealEstateStorageService
-  ) {
-    this.outcomes = new JobOutcomeService(
-      storageService,
-      productStorage || new ProductStorageService(),
-      realEstateStorage || new RealEstateStorageService()
-    );
-
+  constructor(private readonly outcomes: JobOutcomeService) {
     this.queue = new Queue(CONFIG.queue.name, {
       connection: {
         host: CONFIG.redis.host,
@@ -42,10 +28,7 @@ export class QueueListenerService {
 
     this.queueEvents.on('completed', async ({ jobId, returnvalue }) => {
       try {
-        console.log(`Job ${jobId} completed, saving to MongoDB...`);
-
         await this.outcomes.recordFetched(returnvalue as unknown as FetchResult);
-        console.log(`Successfully stored job ${jobId}`);
 
         const job = await this.queue.getJob(jobId);
         if (job) {
@@ -59,21 +42,15 @@ export class QueueListenerService {
 
     this.queueEvents.on('failed', async ({ jobId, failedReason }) => {
       try {
-        console.log(`Job ${jobId} failed: ${failedReason}`);
-
         const job = await this.queue.getJob(jobId);
         if (job && job.data) {
           const progress = job.progress as { statusCode?: number };
-          await this.outcomes.recordFailure(job.data.jobId, job.data.url, failedReason, progress.statusCode);
-          console.log(`Saved failed job ${jobId} to MongoDB`);
-
-          await job.remove();
-          console.log(`Failed job ${jobId} removed from queue`);
+          this.outcomes.recordFailure(job.data.jobId, job.data.url, failedReason, progress.statusCode);
         } else {
-          console.error(`Failed job ${jobId} is no longer in the queue, nothing recorded`);
+          console.error(`Failed job ${jobId} is no longer in the queue, its outcome is unknown`);
         }
       } catch (error) {
-        console.error(`Failed to store failed job ${jobId}:`, error);
+        console.error(`Failed to log failed job ${jobId}:`, error);
       }
     });
 
