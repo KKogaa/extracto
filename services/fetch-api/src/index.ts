@@ -5,6 +5,8 @@ import type { JobRequest, FetchJobData } from './types';
 import { ActionValidator } from './services/action-validator.service';
 import { permissionRefusal, requestedUrls } from './permissions/permission-records';
 
+const MAX_QUEUE_EVENTS = 10;
+
 const fastify = Fastify({
   logger: {
     level: CONFIG.nodeEnv === 'development' ? 'debug' : 'info',
@@ -16,6 +18,7 @@ const fetchQueue = new Queue<FetchJobData>(CONFIG.queue.name, {
     host: CONFIG.redis.host,
     port: CONFIG.redis.port,
   },
+  streams: { events: { maxLen: MAX_QUEUE_EVENTS } },
 });
 
 fastify.get('/health', async () => {
