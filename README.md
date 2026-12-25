@@ -15,7 +15,7 @@ monorepo under `services/`.
 - **Extracts structured data** — parsers for the [supported sites](#supported-sites)
   normalize products and listings into a common schema.
 - **Tracks history** — products and homes keep their real price changes; homes are
-  delisted when all their links stop appearing in crawls.
+  delisted when all their links are missing from three complete collections in a row.
 - **Containerized** — each service ships a `Dockerfile` and `k8s/` manifests. CI
   checks the images on pull requests and publishes them on every merge to `master`.
 

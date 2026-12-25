@@ -13,7 +13,10 @@ graph TD
     H -->|Yes| I[Save to Turso]
     H -->|No| J[job_outcome log line]
     I --> J
-    J --> K[Job removed from Redis]
+    J --> L{Property page of a collection?}
+    L -->|Yes| M[Record the page, judge the collection when all its pages are in]
+    L -->|No| K[Job removed from Redis]
+    M --> K
 ```
 
 ## Trigger
@@ -30,6 +33,13 @@ tries each strategy's `canHandle()` and falls back to `GenericStrategy`.
 
 A product is identified by `(domain, product_id)`, so collecting it again updates its row,
 and a price row is added only when the price changes.
+
+## Collections
+
+The scheduler tags every page of a run with its `collection`: the search, the start time, the
+page and the number of pages. Fetch API checks the tag and the job carries it to Storage
+Service, which also records the pages of failed jobs. Links are delisted only by
+[complete collections](../services/storage-service/README.md#when-a-link-is-delisted).
 
 ## Log output
 

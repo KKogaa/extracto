@@ -114,6 +114,11 @@ When `pagination.enabled = true`:
 4. Waits `delayBetweenBatches` ms (or `delayBetweenPages` if unset) between batches
 5. Logs each job ID
 
+Every page of a run carries the same `collection`: the search (`baseUrl`), the start time and
+the number of pages. A property listing is delisted only by
+[complete collections](../storage-service/README.md#when-a-link-is-delisted), so start at
+page 1 and set `endPage` at or above the last page of the search.
+
 **Example:**
 - `startPage: 1, endPage: 20, batchSize: 5`
 - Submits 4 batches of 5 pages = 20 total jobs

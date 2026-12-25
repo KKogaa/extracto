@@ -87,6 +87,25 @@ Response:
 }
 ```
 
+`collection` is optional. It says which run of a search the page belongs to, and the
+[storage service](../storage-service/README.md#when-a-link-is-delisted) uses it to delist
+listings. A wrong field is answered with `400`.
+
+```json
+"collection": {
+  "search": "https://example.com/search",
+  "startedAt": "2026-01-02T03:04:05.000Z",
+  "page": 1,
+  "pages": 20,
+  "pageParam": "page"
+}
+```
+
+- `search`: a URL on the same host as `url`
+- `startedAt`: when the run started, the same for all its pages, not in the future
+- `page`, `pages`: this page's number, and how many pages the run submits
+- `pageParam`: the page's query parameter, if the search has pages
+
 ### Check Job Status
 
 ```bash
