@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@libsql/client';
 import { CONFIG } from './config';
 import { JobOutcomeService } from './services/job-outcome.service';
@@ -7,6 +8,8 @@ import { TursoHomeStore } from './turso/home-store';
 import { assertMigrated } from './turso/migrate';
 import { MIGRATIONS } from './turso/migrations';
 import { TursoProductStore } from './turso/product-store';
+
+const SHUTDOWN_WAIT_MS = 10_000;
 
 async function main() {
   console.log('Starting Extracto Storage Service...');
@@ -64,12 +67,13 @@ async function main() {
 }
 
 async function cleanup(client: Client, queueListener?: QueueListenerService): Promise<void> {
-  client.close();
   try {
-    await queueListener?.close();
-    console.log('Cleanup completed');
+    await Promise.race([queueListener?.close(), sleep(SHUTDOWN_WAIT_MS)]);
   } catch (error) {
     console.error('Error during cleanup:', error);
+  } finally {
+    client.close();
+    console.log('Database client closed');
   }
 }
 

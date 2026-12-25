@@ -6,6 +6,7 @@ import type { FetchResult } from '../types';
 export class QueueListenerService {
   private queue: Queue;
   private queueEvents: QueueEvents;
+  private readonly running = new Set<Promise<void>>();
 
   constructor(private readonly outcomes: JobOutcomeService) {
     this.queue = new Queue(CONFIG.queue.name, {
@@ -26,18 +27,10 @@ export class QueueListenerService {
   async start(): Promise<void> {
     console.log(`Queue listener started for: ${CONFIG.queue.name}`);
 
-    this.queueEvents.on('completed', async ({ jobId, returnvalue }) => {
-      try {
-        await this.outcomes.recordFetched(returnvalue as unknown as FetchResult);
-
-        const job = await this.queue.getJob(jobId);
-        if (job) {
-          await job.remove();
-          console.log(`Job ${jobId} removed from queue`);
-        }
-      } catch (error) {
-        console.error(`Failed to store job ${jobId}:`, error);
-      }
+    this.queueEvents.on('completed', ({ jobId, returnvalue }) => {
+      const storing = this.store(jobId, returnvalue as unknown as FetchResult);
+      this.running.add(storing);
+      void storing.finally(() => this.running.delete(storing));
     });
 
     this.queueEvents.on('failed', async ({ jobId, failedReason }) => {
@@ -61,8 +54,23 @@ export class QueueListenerService {
 
   async close(): Promise<void> {
     await this.queueEvents.close();
+    await Promise.all(this.running);
     await this.queue.close();
     console.log('Queue listener closed');
+  }
+
+  private async store(jobId: string, result: FetchResult): Promise<void> {
+    try {
+      await this.outcomes.recordFetched(result);
+
+      const job = await this.queue.getJob(jobId);
+      if (job) {
+        await job.remove();
+        console.log(`Job ${jobId} removed from queue`);
+      }
+    } catch (error) {
+      console.error(`Failed to store job ${jobId}:`, error);
+    }
   }
 
   async getQueueStats(): Promise<void> {
