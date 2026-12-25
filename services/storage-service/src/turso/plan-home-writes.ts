@@ -1,7 +1,7 @@
 import { contradicts, findHome } from '../services/home-matcher';
 import type { RealEstateListing } from '../types/real-estate.types';
 
-export type OfferFacts = Omit<RealEstateListing, 'listingId' | 'domain' | 'url'>;
+export type OfferFacts = Omit<RealEstateListing, 'listingId' | 'domain' | 'url' | 'cardOnly'>;
 type Price = NonNullable<RealEstateListing['price']>;
 type ListingId = Pick<RealEstateListing, 'domain' | 'listingId'>;
 
@@ -66,11 +66,21 @@ function placeListing(
   if (known && known.lastSeenAt >= observedAt) return [];
 
   const firstSeenAt = known?.firstSeenAt ?? observedAt;
-  if (home && !mustLeave(home, listing)) return [collect(home, listing, firstSeenAt, observedAt)];
+  const sighted = listing.cardOnly ? addToStored(listing, home, known) : listing;
+  if (home && !mustLeave(home, sighted)) return [collect(home, sighted, firstSeenAt, observedAt)];
 
-  const match = findHome(listing, homes) ?? emptyHome(newHomeId(), listing, observedAt);
-  const joined = collect(match, listing, firstSeenAt, observedAt);
+  const match = findHome(sighted, homes) ?? emptyHome(newHomeId(), sighted, observedAt);
+  const joined = collect(match, sighted, firstSeenAt, observedAt);
   return home ? [{ ...home, links: linksWithout(home, listing) }, joined] : [joined];
+}
+
+function addToStored(card: RealEstateListing, home?: Home, known?: HomeLink): RealEstateListing {
+  const price = card.price ?? known?.price ?? null;
+  if (!home || !statesRental(home)) return { ...card, price };
+
+  const { rentalUnit, roommateOption, rentalEvidence, propertyType } = home;
+  const bedrooms = home.bedrooms ?? (card.rentalUnit === rentalUnit ? card.bedrooms : null);
+  return { ...card, price, rentalUnit, roommateOption, rentalEvidence, propertyType, bedrooms };
 }
 
 function mustLeave(home: Home, listing: RealEstateListing): boolean {
@@ -101,7 +111,7 @@ function collect(home: Home, listing: RealEstateListing, firstSeenAt: string, ob
 
   return {
     ...home,
-    ...nextFacts(home, factsOf(listing), leads, active.length > 1),
+    ...nextFacts(home, factsOf(listing), { leads, shared: active.length > 1, cardOnly: listing.cardOnly }),
     price: active.find((other) => other.price)?.price ?? null,
     ...seen,
     links: [...others, link],
@@ -111,8 +121,12 @@ function collect(home: Home, listing: RealEstateListing, firstSeenAt: string, ob
   };
 }
 
-function nextFacts(home: Home, stated: OfferFacts, leads: boolean, shared: boolean): OfferFacts {
-  if (!shared) return stated;
+function nextFacts(
+  home: Home,
+  stated: OfferFacts,
+  { leads, shared, cardOnly }: { leads: boolean; shared: boolean; cardOnly?: true },
+): OfferFacts {
+  if (!shared && !cardOnly) return stated;
   return leads ? fillMissing(stated, home) : fillMissing(home, stated);
 }
 
@@ -159,7 +173,7 @@ function isSameListing(a: ListingId, b: ListingId): boolean {
   return a.domain === b.domain && a.listingId === b.listingId;
 }
 
-function factsOf({ listingId, domain, url, ...facts }: RealEstateListing): OfferFacts {
+function factsOf({ listingId, domain, url, cardOnly, ...facts }: RealEstateListing): OfferFacts {
   return facts;
 }
 

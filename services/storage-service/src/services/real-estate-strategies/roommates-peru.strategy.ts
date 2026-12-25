@@ -1,10 +1,18 @@
-import { load } from 'cheerio';
+import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
 import { plain, readLabelledFacts, toRoomCandidate } from './labelled-facts';
 
 type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyType'> & { bedrooms?: number };
 
 const LISTING_PATH = /^\/habitacion\/([a-z0-9-]+)-([a-z0-9]+)\/?$/i;
+const LIST_PATH = /^\/(buscar\/?)?$/;
+const CARD_TITLE = /^(.*) en (.+)$/;
+const LISTING_COUNT = /^(\d+) anuncios?$/i;
+const CARD_BATHROOMS = new Map([
+  ['bano compartido', 'compartido'],
+  ['bano propio dentro', 'propio'],
+  ['bano propio fuera', 'propio'],
+]);
 const LOWERCASE_WORDS = ['de', 'del'];
 
 const PRIVATE_ROOM: Kind = { rentalUnit: 'private_room', roommateOption: true, propertyType: 'other' };
@@ -24,21 +32,19 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
+    if (LIST_PATH.test(pathname)) return this.readCards(load(html), url);
+
     const [, districtSlug, code] = pathname.match(LISTING_PATH) ?? [];
     if (!code) return [];
 
     const labels = readLabelledFacts(load(html));
     if (labels.size === 0) throw new Error('the page was not rendered: it shows no labelled fact');
 
-    const category = plain(labels.get('categoria') ?? '');
-    const kind = CATEGORIES.get(category);
-
     return [
       {
         district: districtFromSlug(districtSlug),
         ...toRoomCandidate(labels),
-        ...(kind ?? UNKNOWN_KIND),
-        rentalEvidence: kind ? { source: 'category', value: category } : null,
+        ...readKind(labels.get('categoria') ?? ''),
         listingId: code,
         domain: this.domain,
         url: `${origin}${pathname}`,
@@ -46,6 +52,60 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
       },
     ];
   }
+
+  whyPartial(html: string, url: string): string | undefined {
+    if (!LIST_PATH.test(new URL(url).pathname)) return undefined;
+
+    const $ = load(html);
+    const [shown] = $('body *')
+      .toArray()
+      .flatMap((element) => $(element).text().trim().match(LISTING_COUNT)?.[1] ?? []);
+    const read = new Set(this.readCards($, url).map(({ listingId }) => listingId)).size;
+    if (shown === undefined || Number(shown) === read) return undefined;
+    return `the page counts ${shown} listings and ${read} were read`;
+  }
+
+  private readCards($: CheerioAPI, pageUrl: string): ListingCandidate[] {
+    return $('a.card[href]')
+      .toArray()
+      .flatMap((card) => {
+        const { origin, pathname } = new URL($(card).attr('href') ?? '', pageUrl);
+        const [, districtSlug, code] = pathname.match(LISTING_PATH) ?? [];
+        if (!code || origin !== new URL(pageUrl).origin) return [];
+
+        const title = $(card).find('.ttl').text().trim();
+        const [, category = title, district = ''] = title.match(CARD_TITLE) ?? [];
+        const bathroom = $(card)
+          .find('.bd > div > span')
+          .toArray()
+          .map((span) => CARD_BATHROOMS.get(plain($(span).text())))
+          .find(Boolean);
+        const labels = new Map([
+          ['precio', $(card).find('.price').text()],
+          ['distrito', district],
+          ['bano', bathroom ?? ''],
+        ]);
+
+        return [
+          {
+            district: districtFromSlug(districtSlug),
+            ...toRoomCandidate(labels),
+            ...readKind(category),
+            listingId: code,
+            domain: this.domain,
+            url: `${origin}${pathname}`,
+            operation: 'rent',
+            cardOnly: true,
+          },
+        ];
+      });
+  }
+}
+
+function readKind(words: string): Kind & Pick<RealEstateListing, 'rentalEvidence'> {
+  const category = plain(words);
+  const kind = CATEGORIES.get(category);
+  return { ...(kind ?? UNKNOWN_KIND), rentalEvidence: kind ? { source: 'category', value: category } : null };
 }
 
 function districtFromSlug(slug: string): string {

@@ -6,7 +6,10 @@ import { JobOutcomeService } from '../src/services/job-outcome.service';
 import { RealEstateExtractorService } from '../src/services/real-estate-extractor.service';
 
 const PAGE = readFileSync(join(__dirname, 'fixtures', 'roommates-peru-listing.html'), 'utf-8');
-const LINK = 'https://roommatesperu.com/habitacion/valle-inventado-ab12';
+const BASE = 'https://roommatesperu.com/habitacion';
+const LINK = `${BASE}/valle-inventado-ab12`;
+const SEARCH_PAGE = readFileSync(join(__dirname, 'fixtures', 'roommates-peru-search.html'), 'utf-8');
+const SEARCH = 'https://roommatesperu.com/buscar';
 const ADVERTISER = /ficticia|900 ?000 ?000|wa\.me|whatsapp|example\.com|perfil|fotos|\.jpg/i;
 const extract = (html = PAGE, url = LINK) => new RealEstateExtractorService().extractListings(html, url);
 const page = (category: string, rest = '<p>Precio: S/ 700</p>') => `<p>Categoría: ${category}</p>${rest}`;
@@ -81,6 +84,52 @@ test('takes the district from the link when the page shows none', () => {
 
   assert.equal(read(page('Habitación'), link).district, 'San Juan de Ficticio');
   assert.equal(read(page('Habitación'), link).listingId, '99');
+});
+
+test('reads every card of a list page, leaving unstated facts unknown', () => {
+  const { listings, rejections, metadata } = extract(SEARCH_PAGE, SEARCH);
+
+  assert.deepEqual(rejections, []);
+  assert.equal(metadata.errors, undefined);
+  assert.deepEqual(
+    listings.map((listing) => [
+      listing.listingId,
+      listing.url,
+      listing.price?.amount ?? null,
+      listing.district,
+      listing.bathroomType,
+      listing.rentalUnit,
+      listing.roommateOption,
+      listing.bedrooms,
+    ]),
+    [
+      ['ab12', `${BASE}/valle-inventado-ab12`, 900, 'Valle Inventado', 'shared', 'private_room', true, null],
+      ['cd34', `${BASE}/cercado-de-ficcion-cd34`, 1250, 'Cercado de Ficción', 'private', 'whole_home', false, 0],
+      ['ef56', `${BASE}/villa-supuesta-del-norte-ef56`, 780, 'Villa Supuesta', 'private', 'whole_home', false, null],
+      ['gh78', `${BASE}/loma-imaginaria-gh78`, 650, 'Loma Imaginaria', null, 'unknown', null, null],
+      ['ij90', `${BASE}/puerto-ficticio-ij90`, null, 'Puerto Ficticio', 'shared', 'private_room', true, null],
+    ],
+  );
+  const [first] = listings;
+  assert.deepEqual(
+    [first.price?.currency, first.areaM2, first.furnished, first.publishedAt, first.addressKey],
+    ['PEN', null, null, null, null],
+  );
+});
+
+test('reads a listing once when two cards link to it, on the home page too', () => {
+  const card = '<a class="card" href="/habitacion/valle-inventado-ab12"><div class="bd"></div></a>';
+
+  const { listings } = extract(card + card, 'https://roommatesperu.com/');
+
+  assert.deepEqual(listings.map(({ listingId, district }) => [listingId, district]), [['ab12', 'Valle Inventado']]);
+});
+
+test('says when the page counts more listings than were read', () => {
+  const { listings, metadata } = extract(SEARCH_PAGE.replace('5 anuncios', '7 anuncios'), SEARCH);
+
+  assert.equal(listings.length, 5);
+  assert.deepEqual(metadata.errors, ['the page counts 7 listings and 5 were read']);
 });
 
 test('reads no listing on any other path', () => {

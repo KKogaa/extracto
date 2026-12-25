@@ -35,6 +35,7 @@ export interface RealEstateListing {
   smokingAllowed: boolean | null;
   sharedAreas: ('kitchen' | 'living_room' | 'dining_room' | 'laundry' | 'terrace' | 'patio')[] | null;
   addressKey: string | null;
+  cardOnly?: true;
 }
 
 export type ListingKey = [domain: string, listingId: string];
@@ -64,4 +65,5 @@ export interface ExtractionStrategy {
   name: string;
   domain: string;
   extract(html: string, url: string): ListingCandidate[];
+  whyPartial?(html: string, url: string): string | undefined;
 }

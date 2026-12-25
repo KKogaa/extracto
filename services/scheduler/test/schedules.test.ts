@@ -106,7 +106,7 @@ test('each site gets the address of its own pages', async () => {
     'https://nexoinmobiliario.pe/departamentos/ate',
     'https://nexoinmobiliario.pe/departamentos/surquillo',
   ]);
-  assert.deepEqual(await urlsOf('roommatesperu-lima-12h'), ['https://roommatesperu.com/']);
+  assert.deepEqual(await urlsOf('roommatesperu-lima-12h'), ['https://roommatesperu.com/buscar']);
 });
 
 test('no plan asks for a sort order', async () => {

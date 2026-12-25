@@ -36,7 +36,8 @@ The queue listener inspects the scraped `url`:
 
 `urbania.pe`, `adondevivir.com` and `properati.com.pe` are read from the cards of a search
 page. `roomver.com` is read from the cards of a district page (`/distrito/…`) or from the
-labels on a listing's page, and `roommatesperu.com` only from the labels on a listing's page.
+labels on a listing's page, and `roommatesperu.com` from the cards of its list pages (`/` and
+`/buscar`) or from the labels on a listing's page.
 `nexoinmobiliario.pe` is read only from schema.org structured data: a page without it ends as
 `needs_review`.
 
@@ -138,14 +139,23 @@ read and shows nothing new.
 The next-page check was compared by hand with one Urbania search and has never run on a real
 site. If every run of a search is incomplete, its links are never delisted.
 
-## Sources that store nothing yet
+## RoommatesPeru list pages
 
-The parser of `roommatesperu.com` reads a listing's own page, but its schedule opens only list
-pages. No plan opens the listings, so nothing is stored and no run is complete. Until that
-changes, a permission record for it only causes requests with no result. None ships. Its WhatsApp
-button needs a login and has a bot check: never log in or pass it.
+The plan opens one page, `/buscar`, so a permission record needs only that path. No record ships.
+Its WhatsApp button needs a login and has a bot check: never log in or pass it.
 
-`roomver.com` has no permission record either, and its terms forbid copying its content without
+- A card states the link, the monthly price, the district, the bathroom (own or shared) and, in
+  its title, what is rented. A title whose words are not recognised leaves that `unknown`. A card
+  has no area, address or date.
+- A card without a price is still saved.
+- Saving a card never erases what the listing's own page saved: it updates the price and what
+  the card states, and keeps what is already known about what is rented.
+- When the page counts more or fewer listings than were read ("11 anuncios"), the listings
+  read are saved, and the job's `reason` and the collection say so.
+
+## Roomver needs written permission
+
+`roomver.com` has no permission record, and its terms forbid copying its content without
 permission. A record may be added only after its owner agrees in writing and that is recorded.
 
 ## What the card readers have not proven
@@ -171,6 +181,8 @@ Still unproven:
   the title decides; without words for a room it stays `unknown`.
 - **Roomver, people looking for a room:** none of the 9 cards was one, so the words "busco" and
   "buscando" are a precaution.
+- **RoommatesPeru, list pages:** the reader follows the structure of `/buscar` as described to
+  its author. No real page was compared with it.
 - **Properati:** a location without exactly four parts ("<area>, <district>, Lima, Lima") gives no
   district.
 
