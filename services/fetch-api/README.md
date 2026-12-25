@@ -104,7 +104,8 @@ listings. A wrong field is answered with `400`.
 - `search`: a URL on the same host as `url`
 - `startedAt`: when the run started, the same for all its pages, not in the future
 - `page`, `pages`: this page's number, and how many pages the run submits
-- `pageParam`: the page's query parameter, if the search has pages
+- `pageParam`: if the search has pages, the page's query parameter, or the path of a page with
+  `{{page}}` for its number
 
 ### Check Job Status
 

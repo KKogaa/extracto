@@ -7,6 +7,10 @@ import type {
 } from '../types/schedule.types';
 import { ApiClientService } from './api-client.service';
 
+const DEFAULT_PAGE_PARAM = 'page';
+const PAGE_SLOT = '{{page}}';
+const FIRST_PAGE = 1;
+
 export class ExecutorService {
   private apiClient: ApiClientService;
 
@@ -49,7 +53,7 @@ export class ExecutorService {
     startedAt: string
   ): Promise<{ submitted: number; failed: number }> {
     const { baseUrl, pagination, rateLimit } = config;
-    const { startPage, endPage, pageParam = 'page' } = pagination!;
+    const { startPage, endPage, pageParam = DEFAULT_PAGE_PARAM } = pagination!;
     const batchSize = rateLimit.batchSize || 1;
     const pages = Array.from({ length: endPage - startPage + 1 }, (_, i) => startPage + i);
     
@@ -99,8 +103,8 @@ export class ExecutorService {
     { actions, options }: ScrapeConfig,
     collection: CollectionPage
   ): Promise<JobSubmissionResult> {
-    const { search, page, pageParam } = collection;
-    const url = `${search}?${pageParam}=${page}`;
+    const { page } = collection;
+    const url = pageUrl(collection);
     const processedActions = actions.map(a => {
       const processed = { ...a };
       if (processed.url) processed.url = processed.url.replace(/{{url}}/g, url);
@@ -113,4 +117,9 @@ export class ExecutorService {
   private sleep(ms: number): Promise<void> {
     return new Promise(r => setTimeout(r, ms));
   }
+}
+
+function pageUrl({ search, page, pageParam = DEFAULT_PAGE_PARAM }: CollectionPage): string {
+  if (!pageParam.includes(PAGE_SLOT)) return `${search}?${pageParam}=${page}`;
+  return page <= FIRST_PAGE ? search : new URL(pageParam.replace(PAGE_SLOT, String(page)), search).href;
 }

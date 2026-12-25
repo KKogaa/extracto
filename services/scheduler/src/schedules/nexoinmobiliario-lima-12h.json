@@ -1,17 +1,11 @@
 {
-  "id": "urbania-san-isidro-12h",
-  "name": "Urbania San Isidro Apartments - Every 12 Hours",
-  "description": "Scrape apartment rentals in San Isidro, Lima every 12 hours",
-  "enabled": false,
-  "schedule": "0 */12 * * *",
+  "id": "nexoinmobiliario-lima-12h",
+  "name": "Nexo Inmobiliario New Apartments - Every 12 Hours",
+  "description": "Scrape new apartments for sale in Peru, Lima included, every 12 hours",
+  "enabled": true,
+  "schedule": "0 10,22 * * *",
   "scrapeConfig": {
-    "baseUrl": "https://urbania.pe/buscar/alquiler-de-departamentos-en-san-isidro--lima--lima",
-    "pagination": {
-      "enabled": true,
-      "startPage": 1,
-      "endPage": 50,
-      "pageParam": "page"
-    },
+    "baseUrl": "https://nexoinmobiliario.pe/departamentos",
     "actions": [
       {
         "type": "navigate",

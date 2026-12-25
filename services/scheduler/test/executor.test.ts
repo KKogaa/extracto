@@ -55,6 +55,21 @@ test('every page of a run names the same collection', async () => {
   );
 });
 
+test('a page in the path is filled into it, and the first page is the search itself', async () => {
+  const pageParam = '/search-pagina-{{page}}.html';
+  const submitted = await submissions({
+    baseUrl: 'https://listings.test/search.html',
+    pagination: { enabled: true, startPage: 1, endPage: 3, pageParam },
+  });
+
+  const urls = ['search.html', 'search-pagina-2.html', 'search-pagina-3.html'].map((path) => `https://listings.test/${path}`);
+  assert.deepEqual(submitted.map(([url, actions]) => [url, actions[0].url]), urls.map((url) => [url, url]));
+  assert.deepEqual(
+    submitted.map(([, , , { search, page, pages, pageParam }]) => ({ search, page, pages, pageParam })),
+    [1, 2, 3].map((page) => ({ search: 'https://listings.test/search.html', page, pages: 3, pageParam })),
+  );
+});
+
 test('a schedule without pagination submits a collection of one page', async () => {
   const [[url, , , { startedAt, ...collection }]] = await submissions({});
 

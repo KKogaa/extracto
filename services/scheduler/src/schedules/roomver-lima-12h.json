@@ -1,0 +1,41 @@
+{
+  "id": "roomver-lima-12h",
+  "name": "Roomver Rooms - Every 12 Hours",
+  "description": "Scrape room rentals in Peru, nearly all in Lima, every 12 hours",
+  "enabled": true,
+  "schedule": "0 7,19 * * *",
+  "scrapeConfig": {
+    "baseUrl": "https://www.roomver.com/pais/peru/",
+    "pagination": {
+      "enabled": true,
+      "startPage": 1,
+      "endPage": 140,
+      "pageParam": "/pais/peru/page/{{page}}/"
+    },
+    "actions": [
+      {
+        "type": "navigate",
+        "url": "{{url}}",
+        "waitUntil": "networkidle",
+        "timeout": 30000
+      },
+      {
+        "type": "waitForTimeout",
+        "timeout": 3000
+      },
+      {
+        "type": "getText",
+        "selector": "body",
+        "saveTo": "data"
+      }
+    ],
+    "rateLimit": {
+      "delayBetweenPages": 3000,
+      "delayBetweenBatches": 8000,
+      "batchSize": 3
+    },
+    "options": {
+      "timeout": 30000
+    }
+  }
+}

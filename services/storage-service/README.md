@@ -104,21 +104,26 @@ SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORD
 | `page N shows new listings after the last page, M` | Page M was cut short, or its next link was missed |
 
 For a run of one page, any link of the same search with a higher whole number in its query
-counts as a next page. A page number in the link's **path** is not recognised: before turning
-pagination off, check by hand that the search really has one page.
+counts as a next page. A page number in the link's **path** is recognised only when `pageParam`
+holds [the path of a page](../scheduler/README.md#-pagination): before turning pagination off,
+check by hand that the search really has one page.
+
+A page after the first that answers `404` counts as empty, not as failed, so `endPage` can be
+above the last page of the search.
 
 The next-page check is **unproven** on real sites. If every run of a search is incomplete,
 its links are never delisted.
 
-## Sources that are off
+## Sources that store nothing yet
 
-`roommatesperu.com` and `roomver.com/pais/peru` have parsers, but no permission record and
-no schedule, so nothing is collected from them:
+The parsers of `roommatesperu.com` and `roomver.com` read a listing's own page, but their
+schedules open only list pages. No plan opens the listings, so nothing is stored and no run is
+complete. Until that changes, a permission record for them only causes requests with no result:
 
-- **roommatesperu.com:** no permission record. Its WhatsApp button needs a login and has a
+- **roommatesperu.com:** no permission record ships. Its WhatsApp button needs a login and has a
   bot check: never log in or pass it.
-- **roomver.com:** no permission record, and its terms forbid copying its content without
-  permission. It may be switched on only after its owner agrees in writing and that is
+- **roomver.com:** no permission record ships, and its terms forbid copying its content without
+  permission. A record may be added only after its owner agrees in writing and that is
   recorded.
 
 Live collection is **unproven**: the property parsers are tested only with invented pages,

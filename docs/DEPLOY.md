@@ -1,8 +1,9 @@
 # Deploying to the Raspberry Pi
 
 Every merge to `master` is a deploy once the [one-time setup](#one-time-setup) is done. That
-includes merges made by unattended agents. The scheduler stays at 0 replicas and no permission
-record ships, so nothing is collected.
+includes merges made by unattended agents. The scheduler runs and submits its plans, but
+no permission record ships, so every page is refused and nothing is collected until you
+[add records](#adding-permission-records).
 
 This repo is public: keep passwords, tokens and addresses out of it, its issues and its logs.
 
@@ -164,9 +165,9 @@ than 5 minutes, Flux reports a failure first and success on a later try.
 sudo kubectl -n extracto get pods
 ```
 
-fetch-api, spider-worker, storage-service and `redis-0` must be `Running`, with no scheduler.
+scheduler, fetch-api, spider-worker, storage-service and `redis-0` must be `Running`.
 
-Nothing can be collected, so this must answer `403`:
+Without permission records nothing can be collected, so this must answer `403`:
 
 ```bash
 sudo kubectl -n extracto port-forward svc/extracto-fetch-api 3000:3000 &

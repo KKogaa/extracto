@@ -1,0 +1,41 @@
+{
+  "id": "adondevivir-lima-12h",
+  "name": "Adondevivir Lima Apartments - Every 12 Hours",
+  "description": "Scrape apartment rentals in all of Lima every 12 hours",
+  "enabled": true,
+  "schedule": "0 3,15 * * *",
+  "scrapeConfig": {
+    "baseUrl": "https://www.adondevivir.com/departamentos-en-alquiler-en-lima-provincia.html",
+    "pagination": {
+      "enabled": true,
+      "startPage": 1,
+      "endPage": 140,
+      "pageParam": "/departamentos-en-alquiler-en-lima-provincia-pagina-{{page}}.html"
+    },
+    "actions": [
+      {
+        "type": "navigate",
+        "url": "{{url}}",
+        "waitUntil": "networkidle",
+        "timeout": 30000
+      },
+      {
+        "type": "waitForTimeout",
+        "timeout": 3000
+      },
+      {
+        "type": "getText",
+        "selector": "body",
+        "saveTo": "data"
+      }
+    ],
+    "rateLimit": {
+      "delayBetweenPages": 3000,
+      "delayBetweenBatches": 8000,
+      "batchSize": 3
+    },
+    "options": {
+      "timeout": 30000
+    }
+  }
+}
