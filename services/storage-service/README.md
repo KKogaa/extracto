@@ -34,10 +34,20 @@ The queue listener inspects the scraped `url`:
 - If the domain matches a known real-estate site → real-estate extractor
 - Otherwise → product extractor
 
-`urbania.pe` and `adondevivir.com` are read from their posting cards, and
-`roommatesperu.com` and `roomver.com` from the labels on a listing's page.
-`properati.com.pe` and `nexoinmobiliario.pe` are read only from schema.org
-structured data: a page without it ends as `needs_review`.
+`urbania.pe`, `adondevivir.com` and `properati.com.pe` are read from the cards of a search
+page. `roomver.com` is read from the cards of a district page (`/distrito/…`) or from the
+labels on a listing's page, and `roommatesperu.com` only from the labels on a listing's page.
+`nexoinmobiliario.pe` is read only from schema.org structured data: a page without it ends as
+`needs_review`.
+
+**Building projects are left out.** A card for a building with many units (Urbania and
+Adondevivir: `data-posting-type="DEVELOPMENT"`; Properati: "PROYECTO", a title "Lima, …" or a price "Desde …")
+shows a starting price and ranges, not the facts of one home. It is counted in the log as
+`no price, area or bedrooms` and does not fail the page.
+
+**A Roomver listing's id is its number**, on both page types: `compare-<id>` on a card, "ID: <id>" on
+the listing's page. It is never taken from the link. A card whose title says "busco" or "buscando" is
+a person looking for a room, so it is left out like a building project.
 
 ## Rooms and whole homes
 
@@ -121,23 +131,48 @@ never complete. Neither is one that fits on a single page, nor any search of a o
 (RoommatesPeru and Nexo Inmobiliario). Links found only by those searches stay active, also
 after the advert is gone; `last_seen_at` says when each was last seen.
 
-The next-page check is **unproven** on real sites. If every run of a search is incomplete,
-its links are never delisted.
+Urbania's pager links have no page number, so they are recognised by `data-qa` (`PAGING_2`,
+`PAGING_NEXT`). A page past the end redirects to the last page: it repeats its cards, so it counts as
+read and shows nothing new.
+
+The next-page check was compared by hand with one Urbania search and has never run on a real
+site. If every run of a search is incomplete, its links are never delisted.
 
 ## Sources that store nothing yet
 
-The parsers of `roommatesperu.com` and `roomver.com` read a listing's own page, but their
-schedules open only list pages. No plan opens the listings, so nothing is stored and no run is
-complete. Until that changes, a permission record for them only causes requests with no result:
+The parser of `roommatesperu.com` reads a listing's own page, but its schedule opens only list
+pages. No plan opens the listings, so nothing is stored and no run is complete. Until that
+changes, a permission record for it only causes requests with no result. None ships. Its WhatsApp
+button needs a login and has a bot check: never log in or pass it.
 
-- **roommatesperu.com:** no permission record ships. Its WhatsApp button needs a login and has a
-  bot check: never log in or pass it.
-- **roomver.com:** no permission record ships, and its terms forbid copying its content without
-  permission. A record may be added only after its owner agrees in writing and that is
-  recorded.
+`roomver.com` has no permission record either, and its terms forbid copying its content without
+permission. A record may be added only after its owner agrees in writing and that is recorded.
+
+## What the card readers have not proven
 
 Live collection is **unproven**: the property parsers are tested only with invented pages,
-and nothing here has run against a real site or the real database.
+and nothing here has run against a real site or the real database. The invented pages follow
+what was seen by hand in a browser on 2026-12-25, with the text masked.
+
+| Site | Confirmed | On |
+|---|---|---|
+| Urbania | Cards, building projects, the pager, `PAGING_NEXT` gone on the last page, a page past the end redirects to the last one | one search page, all 30 cards checked matched; one 3-page search for the end |
+| Adondevivir | Cards, building projects, links to the next page | one search page |
+| Properati | Id, link, title, price, location, bedrooms, bathrooms, area and amenities | one page, 32 cards |
+| Roomver | Cards: id, link, price, address | one page, 9 cards |
+| Roomver | The number of the card is the "ID" of the listing's page | one listing |
+
+Still unproven:
+
+- **Roomver, a listing's own page:** its reader needs the country label, and on the one page seen
+  only "ID" and "Tipo" were found as "label: value" text. Without the country it stores nothing. No
+  plan opens these pages.
+- **Roomver, what is rented:** all 9 cards said "En departamento", which is where the room is. Only
+  the title decides; without words for a room it stays `unknown`.
+- **Roomver, people looking for a room:** none of the 9 cards was one, so the words "busco" and
+  "buscando" are a precaution.
+- **Properati:** a location without exactly four parts ("<area>, <district>, Lima, Lima") gives no
+  district.
 
 ## Where to see failures
 

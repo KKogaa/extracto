@@ -81,15 +81,17 @@ A site is supported when extracto has a parser for it.
   schedule is off.
 
 **Property portals**
-- `urbania.pe` and `adondevivir.com`: read from their posting cards.
-- `properati.com.pe` and `nexoinmobiliario.pe`: read only from schema.org structured data.
-- `roommatesperu.com` and `roomver.com`: read only from a listing's page, so
-  [their schedules store nothing yet](./services/storage-service/README.md#sources-that-store-nothing-yet).
+- `urbania.pe`, `adondevivir.com` and `properati.com.pe`: read from the cards of a search page.
+- `roomver.com`: read from the cards of a district page, or from a listing's page.
+- `nexoinmobiliario.pe`: read only from schema.org structured data.
+- `roommatesperu.com`: read only from a listing's page, so
+  [its schedule stores nothing yet](./services/storage-service/README.md#sources-that-store-nothing-yet).
 
 Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules). Those of
 Roomver and Nexo Inmobiliario are off. All but RoommatesPeru's search district by district.
 
 Live collection is **unproven**: the property parsers are tested only with invented pages.
+[What is not known yet about each site](./services/storage-service/README.md#what-the-card-readers-have-not-proven).
 
 For any other product site, a generic fallback picks up common JSON shapes from the data
 a job captures. It is best effort, not site support. Property extraction has no fallback.

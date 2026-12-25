@@ -46,6 +46,19 @@ for (const { name, domain, fixture } of SITES) {
     assert.equal(candidate.description, 'Departamento ficticio creado para pruebas.');
   });
 
+  test(`${name}: leaves a building with many units out without failing the page`, () => {
+    const building = `<div data-id="900000003" data-posting-type="DEVELOPMENT" data-to-posting="/inmueble/invented-900000003">
+      <span>Departamentos desde</span>
+      <div data-qa="POSTING_CARD_PRICE">S/ 1,000</div>
+      <div data-qa="POSTING_CARD_FEATURES"><span>40 m² tot.</span><span>1 dorm.</span></div>
+    </div>`;
+    const { listings, unread, metadata } = new RealEstateExtractorService().extractListings(html + building, search);
+
+    assert.deepEqual(listings.map(({ listingId }) => listingId), ['900000001', '900000002']);
+    assert.deepEqual(unread, [[domain, '900000003']]);
+    assert.equal(metadata.errors, undefined);
+  });
+
   test(`${name}: sends a page without cards or structured data to review`, async () => {
     const log = mock.method(console, 'log', () => {});
     const save = async () => assert.fail('nothing to save');

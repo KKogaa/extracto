@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, mock, test } from 'node:test';
+import { RealEstateExtractorService } from '../src/services/real-estate-extractor.service';
+
+const PAGE = readFileSync(join(__dirname, 'fixtures', 'properati-search-cards.html'), 'utf-8');
+const SEARCH = 'https://www.properati.com.pe/s/valle-inventado/alquiler/2';
+const extract = (html = PAGE) => new RealEstateExtractorService().extractListings(html, SEARCH);
+
+beforeEach(() => {
+  mock.method(console, 'log', () => {});
+});
+
+test('reads the cards and not the structured data', () => {
+  const { listings, metadata } = extract();
+  const [house, apartment] = listings;
+
+  assert.equal(metadata.strategyUsed, 'Properati');
+  assert.equal(listings.length, 2);
+  assert.deepEqual(
+    [house.listingId, house.domain, house.url],
+    ['inv-1', 'properati.com.pe', 'https://www.properati.com.pe/detalle/invented-1'],
+  );
+  assert.deepEqual([house.operation, house.propertyType, house.rentalUnit], ['rent', 'house', 'whole_home']);
+  assert.deepEqual(house.price, { amount: 1234, currency: 'USD', usdAmount: null });
+  assert.deepEqual([house.bedrooms, house.bathrooms, house.areaM2], [3, 2, 1080]);
+  assert.deepEqual([house.parking, house.balcony], [true, null]);
+  assert.equal(house.district, 'Valle Inventado');
+  assert.deepEqual([apartment.propertyType, apartment.district], ['apartment', 'Lima']);
+  assert.deepEqual([apartment.bedrooms, apartment.bathrooms, apartment.areaM2], [1, 1, 40]);
+  assert.deepEqual([apartment.parking, apartment.balcony], [null, true]);
+  assert.deepEqual(apartment.price, { amount: 3950, currency: 'PEN', usdAmount: null });
+});
+
+test('leaves a building project out without failing the page', () => {
+  const { rejections, unread, metadata } = extract();
+
+  assert.deepEqual(rejections, [{ reason: 'no price, area or bedrooms', count: 1 }]);
+  assert.deepEqual(unread, [['properati.com.pe', 'inv-3']]);
+  assert.equal(metadata.errors, undefined);
+});
+
+test('any sign of a project is enough to leave it out', () => {
+  const home = PAGE.replace('<span>PROYECTO</span>', '')
+    .replace('Lima, Edificio Inventado', 'Departamento en Alquiler')
+    .replace('Desde S/.700', 'S/.700');
+  const signs = [
+    ['Departamento en Alquiler</a>\n      <div data-test="snippet__price">S/.700', '<b>PROYECTO</b></a>\n      <div data-test="snippet__price">S/.700'],
+    ['Departamento en Alquiler</a>\n      <div data-test="snippet__price">S/.700', 'Lima, Edificio Inventado</a>\n      <div data-test="snippet__price">S/.700'],
+    ['S/.700', 'Desde S/.700'],
+  ];
+
+  assert.equal(extract(home).listings.length, 3);
+  for (const [without, sign] of signs) {
+    assert.deepEqual(extract(home.replace(without, sign)).unread, [['properati.com.pe', 'inv-3']], sign);
+  }
+});
+
+test('reads the type of a home from the start of its title', () => {
+  const typeOf = (start: string) => extract(PAGE.replace('Casa en Alquiler', start)).listings[0].propertyType;
+
+  assert.deepEqual(
+    ['Departamento amoblado en Alquiler', 'Oficina en Alquiler', 'Local Comercial'].map(typeOf),
+    ['apartment', 'office', 'commercial'],
+  );
+});
+
+test('keeps a home whose price is on request, without a price', () => {
+  const [house] = extract(PAGE.replace('USD1,234', 'Consultar precio')).listings;
+
+  assert.deepEqual([house.listingId, house.price], ['inv-1', null]);
+});
+
+test('takes no district from a location without its four parts', () => {
+  const [house] = extract(PAGE.replace('Zona Azul, Valle Inventado, Lima, Lima', 'Valle Inventado, Lima')).listings;
+
+  assert.equal(house.district, null);
+});
+
+test('a title that offers a room gives a room without the facts of the home', () => {
+  const [room] = extract(PAGE.replace('Casa en Alquiler', 'Habitación en Alquiler')).listings;
+
+  assert.deepEqual([room.rentalUnit, room.propertyType, room.bedrooms, room.areaM2], ['private_room', 'other', null, null]);
+});
+
+test('rejects a card without an id or a link', () => {
+  const { rejections } = extract(PAGE.replace('data-idanuncio="inv-1"', '').replace('data-url="https://www.properati.com.pe/detalle/invented-2"', ''));
+
+  assert.deepEqual(
+    rejections.map(({ reason }) => reason).sort(),
+    ['no link of its own', 'no price, area or bedrooms', 'no stable id'],
+  );
+});
+
+test('a page without cards has no listings and no error', () => {
+  const { listings, rejections, metadata } = extract('<main><p>Sin resultados</p></main>');
+
+  assert.deepEqual([listings, rejections, metadata.errors], [[], [], undefined]);
+});

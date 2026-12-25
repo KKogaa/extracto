@@ -2,15 +2,19 @@ import * as cheerio from 'cheerio';
 
 const WHOLE_NUMBER = /^\d+$/;
 const PAGE_SLOT = '{{page}}';
+const PAGER_NUMBER = /^PAGING_(\d+)$/;
 
 export function hasNextPage(html: string, url: string, page: number, pageParam?: string): boolean {
   const $ = cheerio.load(html);
-  if ($('link[rel~="next"], a[rel~="next"]').length > 0) return true;
+  if ($('link[rel~="next"], a[rel~="next"], [data-qa="PAGING_NEXT"]').length > 0) return true;
 
-  return $('a[href]')
+  const pagerNumbers = $('[data-qa^="PAGING_"]')
     .toArray()
-    .flatMap((link) => pagesLinkedBy($(link).attr('href') ?? '', url, pageParam))
-    .some((linked) => linked > page);
+    .map((button) => Number($(button).attr('data-qa')?.match(PAGER_NUMBER)?.[1] ?? 0));
+  const linkedNumbers = $('a[href]')
+    .toArray()
+    .flatMap((link) => pagesLinkedBy($(link).attr('href') ?? '', url, pageParam));
+  return [...pagerNumbers, ...linkedNumbers].some((number) => number > page);
 }
 
 export function isPageOfSearch(url: string, search: string, pageParam?: string): boolean {

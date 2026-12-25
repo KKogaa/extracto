@@ -8,7 +8,6 @@ import { SchemaOrgStrategy } from '../src/services/real-estate-strategies/schema
 
 const PAGE = readFileSync(join(__dirname, 'fixtures', 'schema-org-listings.html'), 'utf-8');
 const SITES = [
-  { name: 'Properati', domain: 'properati.com.pe' },
   { name: 'Nexoinmobiliario', domain: 'nexoinmobiliario.pe' },
 ];
 const jsonLd = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
