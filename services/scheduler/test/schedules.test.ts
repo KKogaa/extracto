@@ -1,41 +1,134 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import cron from 'node-cron';
-import type { ScrapeSchedule } from '../src/types/schedule.types';
+import { ApiClientService } from '../src/services/api-client.service';
+import { ExecutorService } from '../src/services/executor.service';
+import type { CollectionPage, ScrapeSchedule } from '../src/types/schedule.types';
 
 const SCHEDULES = join(__dirname, '../src/schedules');
-const EVERY_12_HOURS = /^0 (\d+),(\d+) \* \* \*$/;
+const LIMA_DISTRICTS = 43;
+const MOST_PAGES_OF_A_SEARCH = 10;
+const SLOWEST_PAGE_SECONDS = 33;
+const DAY_SECONDS = 24 * 60 * 60;
+const DAILY_OR_TWICE = /^(\d+) (\d+)(?:,(\d+))? \* \* \*$/;
 
 const shipped: ScrapeSchedule[] = readdirSync(SCHEDULES).map((file) =>
   JSON.parse(readFileSync(join(SCHEDULES, file), 'utf-8')),
 );
 const enabled = shipped.filter((schedule) => schedule.enabled);
+const byId = Object.fromEntries(shipped.map((schedule) => [schedule.id, schedule.scrapeConfig]));
+
+const submissions = async (schedule: ScrapeSchedule) => {
+  const submit = mock.method(ApiClientService.prototype, 'submitScrapeJob', async () => ({ success: true, jobId: 'job-test' }));
+  const log = mock.method(console, 'log', () => {});
+  const { scrapeConfig } = schedule;
+  const rateLimit = { ...scrapeConfig.rateLimit, delayBetweenPages: 0, delayBetweenBatches: 0, batchSize: Infinity };
+
+  await new ExecutorService().executeSchedule({ ...schedule, scrapeConfig: { ...scrapeConfig, rateLimit } });
+
+  log.mock.restore();
+  submit.mock.restore();
+  return submit.mock.calls.map(({ arguments: args }) => {
+    const [url, , , collection] = args as unknown as [string, unknown, unknown, CollectionPage];
+    return { url, ...collection };
+  });
+};
+const urlsOf = async (id: string) => (await submissions(shipped.find((schedule) => schedule.id === id)!)).map(({ url }) => url);
 
 test('only the Lima property plans are enabled', () => {
-  const searches = Object.fromEntries(enabled.map(({ id, scrapeConfig }) => [id, scrapeConfig.baseUrl]));
-
-  assert.deepEqual(searches, {
-    'adondevivir-lima-12h': 'https://www.adondevivir.com/departamentos-en-alquiler-en-lima-provincia.html',
-    'nexoinmobiliario-lima-12h': 'https://nexoinmobiliario.pe/departamentos',
-    'properati-lima-12h': 'https://www.properati.com.pe/s/lima/alquiler',
-    'roommatesperu-lima-12h': 'https://roommatesperu.com/',
-    'roomver-lima-12h': 'https://www.roomver.com/pais/peru/',
-    'urbania-lima-12h': 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lima',
-  });
+  assert.deepEqual(enabled.map(({ id }) => id).sort(), [
+    'adondevivir-lima-24h',
+    'nexoinmobiliario-lima-12h',
+    'properati-lima-24h',
+    'roommatesperu-lima-12h',
+    'roomver-lima-24h',
+    'urbania-lima-24h',
+  ]);
   assert.deepEqual(shipped.filter((schedule) => !schedule.enabled).map(({ id }) => id), ['falabella-celulares-12h']);
 });
 
-test('the enabled plans run every 12 hours and never start together', () => {
-  const starts = enabled.map(({ id, schedule }) => {
-    assert.ok(cron.validate(schedule), id);
-    const [, first, second] = schedule.match(EVERY_12_HOURS) ?? [];
-    assert.equal(Number(second) - Number(first), 12, id);
-    return first;
-  });
+test('no plan goes past page 10 of a search', async () => {
+  for (const schedule of shipped) {
+    const pages = await submissions(schedule);
+    const perSearch = Map.groupBy(pages, ({ search }) => search);
 
-  assert.equal(new Set(starts).size, enabled.length);
+    assert.ok(pages.length > 0, schedule.id);
+    assert.ok(pages.every(({ page }) => page <= MOST_PAGES_OF_A_SEARCH), schedule.id);
+    assert.ok([...perSearch.values()].every(({ length }) => length <= MOST_PAGES_OF_A_SEARCH), schedule.id);
+  }
+});
+
+test('each site is searched by district, without repeating one or leaving a slot unfilled', async () => {
+  const searchesOf = (id: string) => byId[id].searches ?? [];
+  for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h', 'properati-lima-24h']) {
+    assert.equal(new Set(searchesOf(id)).size, LIMA_DISTRICTS, id);
+  }
+  for (const schedule of enabled) {
+    const { searches = [] } = schedule.scrapeConfig;
+    const urls = (await submissions(schedule)).map(({ url }) => url);
+
+    assert.equal(new Set(searches).size, searches.length, schedule.id);
+    assert.equal(new Set(urls).size, urls.length, schedule.id);
+    assert.ok(urls.every((url) => !url.includes('{{')), schedule.id);
+  }
+});
+
+test('each site gets the address of its own pages', async () => {
+  const firstAndLast = async (id: string) => {
+    const urls = await urlsOf(id);
+    return [urls[0], urls[1], urls.at(-1)];
+  };
+
+  assert.deepEqual(await firstAndLast('urbania-lima-24h'), [
+    'https://urbania.pe/buscar/alquiler-de-propiedades-en-ancon--lima--lima',
+    'https://urbania.pe/buscar/alquiler-de-propiedades-en-ancon--lima--lima?page=2',
+    'https://urbania.pe/buscar/alquiler-de-propiedades-en-villa-maria-del-triunfo--lima--lima?page=10',
+  ]);
+  assert.deepEqual(await firstAndLast('adondevivir-lima-24h'), [
+    'https://www.adondevivir.com/departamentos-en-alquiler-en-ancon.html',
+    'https://www.adondevivir.com/departamentos-en-alquiler-en-ancon-pagina-2.html',
+    'https://www.adondevivir.com/departamentos-en-alquiler-en-villa-maria-del-triunfo-pagina-10.html',
+  ]);
+  assert.deepEqual(await firstAndLast('properati-lima-24h'), [
+    'https://www.properati.com.pe/s/ancon/alquiler',
+    'https://www.properati.com.pe/s/ancon/alquiler/2',
+    'https://www.properati.com.pe/s/villa-maria-del-triunfo/alquiler/10',
+  ]);
+  assert.deepEqual(await firstAndLast('roomver-lima-24h'), [
+    'https://www.roomver.com/distrito/ate/',
+    'https://www.roomver.com/distrito/ate/page/2/',
+    'https://www.roomver.com/distrito/villa-maria-del-triunfo/page/10/',
+  ]);
+  assert.deepEqual(await firstAndLast('nexoinmobiliario-lima-12h'), [
+    'https://nexoinmobiliario.pe/departamentos/ancon',
+    'https://nexoinmobiliario.pe/departamentos/ate',
+    'https://nexoinmobiliario.pe/departamentos/surquillo',
+  ]);
+  assert.deepEqual(await urlsOf('roommatesperu-lima-12h'), ['https://roommatesperu.com/']);
+});
+
+test('no plan asks for a sort order', async () => {
+  const urls = (await Promise.all(enabled.map(({ id }) => urlsOf(id)))).flat();
+
+  assert.deepEqual(urls.filter((url) => /[?&]sort=|ordenado-por/.test(url)), []);
+});
+
+test('each run ends before the next plan starts', async () => {
+  const runsOf = async (schedule: ScrapeSchedule) => {
+    assert.ok(cron.validate(schedule.schedule), schedule.id);
+    const [, minute, first, second] = schedule.schedule.match(DAILY_OR_TWICE) ?? assert.fail(schedule.id);
+    const seconds = (await submissions(schedule)).length * SLOWEST_PAGE_SECONDS;
+    const starts = [first, second].filter(Boolean).map((hour) => (Number(hour) * 60 + Number(minute)) * 60);
+    return starts.map((start) => ({ id: schedule.id, start, end: start + seconds }));
+  };
+  const runs = (await Promise.all(enabled.map(runsOf))).flat().sort((one, other) => one.start - other.start);
+
+  runs.forEach(({ id, end }, index) => {
+    const next = runs[index + 1] ?? { ...runs[0], start: runs[0].start + DAY_SECONDS };
+    assert.ok(end <= next.start, `${id} ends after ${next.id} starts`);
+  });
 });
 
 test('the enabled plans start at page 1 and keep the slowest shipped pace', () => {

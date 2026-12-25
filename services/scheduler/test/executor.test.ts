@@ -4,11 +4,8 @@ import { ApiClientService } from '../src/services/api-client.service';
 import { ExecutorService } from '../src/services/executor.service';
 import type { Action, CollectionPage, ScrapeSchedule } from '../src/types/schedule.types';
 
-const submissions = async (scrapeConfig: Partial<ScrapeSchedule['scrapeConfig']>) => {
-  const submit = mock.method(ApiClientService.prototype, 'submitScrapeJob', async () => ({
-    success: true,
-    jobId: 'job-test',
-  }));
+const submissions = async (scrapeConfig: Partial<ScrapeSchedule['scrapeConfig']>, answers: { success: boolean; error: string }[] = []) => {
+  const submit = mock.method(ApiClientService.prototype, 'submitScrapeJob', async () => answers.shift() ?? { success: true, jobId: 'job-test' });
   mock.method(console, 'log', () => {});
   const schedule: ScrapeSchedule = {
     id: 'invented',
@@ -31,16 +28,62 @@ const submissions = async (scrapeConfig: Partial<ScrapeSchedule['scrapeConfig']>
   );
 };
 
-test('submits one job per page with the page URL filled into the actions', async () => {
+test('submits one job per page, the first being the search itself, with the page URL filled into the actions', async () => {
   const submitted = await submissions({ pagination: { enabled: true, startPage: 1, endPage: 3 } });
 
   assert.deepEqual(
     submitted.map(([url, actions]) => [url, actions[0].url]),
-    [1, 2, 3].map((page) => {
-      const url = `https://listings.test/search?page=${page}`;
-      return [url, url];
+    ['search', 'search?page=2', 'search?page=3'].map((path) => [`https://listings.test/${path}`, `https://listings.test/${path}`]),
+  );
+});
+
+test('a run that starts at page 0 opens the search itself and then page 1', async () => {
+  const submitted = await submissions({ pagination: { enabled: true, startPage: 0, endPage: 1 } });
+
+  assert.deepEqual(submitted.map(([url]) => url), ['https://listings.test/search', 'https://listings.test/search?page=1']);
+});
+
+test('a run that starts after page 1 opens that page', async () => {
+  const submitted = await submissions({ pagination: { enabled: true, startPage: 2, endPage: 2 } });
+
+  assert.deepEqual(submitted.map(([url]) => url), ['https://listings.test/search?page=2']);
+});
+
+test('every search of a plan is its own collection, with its own pages', async () => {
+  const submitted = await submissions({
+    baseUrl: 'https://listings.test/rooms/{{search}}',
+    searches: ['north', 'south'],
+    pagination: { enabled: true, startPage: 1, endPage: 2, pageParam: '/rooms/{{search}}/{{page}}' },
+  });
+
+  assert.deepEqual(
+    submitted.map(([url, , , { search, page, pages, pageParam }]) => [url, search, page, pages, pageParam]),
+    ['north', 'south'].flatMap((name) => {
+      const search = `https://listings.test/rooms/${name}`;
+      const pageParam = `/rooms/${name}/{{page}}`;
+      return [[search, search, 1, 2, pageParam], [`${search}/2`, search, 2, 2, pageParam]];
     }),
   );
+  assert.equal(new Set(submitted.map(([, , , { startedAt }]) => startedAt)).size, 1);
+});
+
+test('waits between all batches of a plan, not only within one search', async (t) => {
+  const wait = t.mock.method(globalThis, 'setTimeout', (callback: () => void) => callback());
+  await submissions({
+    searches: ['north', 'south', 'east'],
+    baseUrl: 'https://listings.test/{{search}}',
+    rateLimit: { delayBetweenPages: 1, delayBetweenBatches: 8, batchSize: 1 },
+  });
+
+  assert.deepEqual(wait.mock.calls.map(({ arguments: [, delay] }) => delay), [8, 8]);
+});
+
+test('a refused page does not stop the others', async (t) => {
+  const refused = t.mock.method(console, 'error', () => {});
+  const submitted = await submissions({ searches: ['north', 'south'], baseUrl: 'https://listings.test/{{search}}' }, [{ success: false, error: 'HTTP 403' }]);
+
+  assert.equal(submitted.length, 2);
+  assert.deepEqual(refused.mock.calls.map(({ arguments: [line] }) => line), ['     ❌ https://listings.test/north: HTTP 403']);
 });
 
 test('every page of a run names the same collection', async () => {
@@ -71,9 +114,10 @@ test('a page in the path is filled into it, and the first page is the search its
 });
 
 test('a schedule without pagination submits a collection of one page', async () => {
-  const [[url, , , { startedAt, ...collection }]] = await submissions({});
+  const [[url, actions, , { startedAt, ...collection }]] = await submissions({});
 
   assert.equal(url, 'https://listings.test/search');
+  assert.equal(actions[0].url, url);
   assert.equal(new Date(startedAt).toISOString(), startedAt);
   assert.deepEqual(collection, { search: url, page: 1, pages: 1 });
 });

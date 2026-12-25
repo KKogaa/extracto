@@ -9,7 +9,7 @@
     "pagination": {
       "enabled": true,
       "startPage": 1,
-      "endPage": 157,
+      "endPage": 10,
       "pageParam": "page"
     },
     "actions": [

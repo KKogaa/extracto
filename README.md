@@ -87,7 +87,8 @@ A site is supported when extracto has a parser for it.
   [their schedules store nothing yet](./services/storage-service/README.md#sources-that-store-nothing-yet).
 
 Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules), on by
-default.
+default. Urbania, Adondevivir, Properati, Roomver and Nexo Inmobiliario are searched district by
+district.
 
 Live collection is **unproven**: the property parsers are tested only with invented pages.
 
@@ -112,9 +113,9 @@ storage-service README.
 - **No second identity.** A refused request is not retried under another one.
 - **Defaults.** Starting the scheduler registers the enabled plans in
   [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today one
-  plan for each of the six property portals, every 12 hours. The Falabella plan runs only
-  if you enable it or run it by hand with `--execute-now`. Every plan's jobs are rejected
-  without a permission record.
+  plan for each of the six property portals, every 12 or 24 hours, with at most 10 pages
+  per search. The Falabella plan runs only if you enable it or run it by hand with
+  `--execute-now`. Every plan's jobs are rejected without a permission record.
 - **Permission records.** Nothing is collected without a
   [permission record](#permission-records). extracto does not check `robots.txt` or a
   site's terms: check those yourself before you record a permission.
@@ -166,6 +167,9 @@ The container has `node dist/export-cli.js <file.csv>`. It only reads the databa
 - No file is written, and the reason is shown, when the latest collection of an included
   search is not complete, or when there is nothing to export. An older file at that path is
   left as it was, so check the exit code before importing it.
+- **With the shipped plans the export writes no file:** most of their searches
+  [can never be complete](./services/storage-service/README.md#when-a-link-is-delisted), because a
+  run reads at most 10 pages.
 - A search that was changed or removed after an incomplete run never runs again, so it keeps
   blocking the file. To clear it, delete its rows from `home_source_searches`; homes that only
   it found are then left out as without permission.

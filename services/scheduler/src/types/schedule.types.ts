@@ -18,6 +18,7 @@ export interface RateLimitConfig {
 
 export interface ScrapeConfig {
   baseUrl: string;
+  searches?: string[];
   pagination?: PaginationConfig;
   actions: Action[];
   rateLimit: RateLimitConfig;
@@ -54,5 +55,4 @@ export interface JobSubmissionResult {
   success: boolean;
   jobId?: string;
   error?: string;
-  page?: number;
 }
