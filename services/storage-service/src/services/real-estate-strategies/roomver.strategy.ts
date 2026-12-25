@@ -48,6 +48,7 @@ const UNKNOWN_KIND: Kind = {
 export class RoomverStrategy implements ExtractionStrategy {
   readonly name = 'Roomver';
   readonly domain = 'roomver.com';
+  readonly version = 1;
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);

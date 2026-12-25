@@ -125,3 +125,7 @@ for (const { name, domain } of SITES) {
     }
   });
 }
+
+test('each structured data site has a parser version', () => {
+  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 1);
+});

@@ -308,6 +308,8 @@ and must be collected again.
    `src/services/extraction-strategies/` or `src/services/real-estate-strategies/`.
 2. Implement `canHandle(data, url)` to match the site's URL/structure.
 3. Register it with the corresponding extractor service.
+4. Give it a `version` of 1. A raw page records the version that read it, so whoever changes
+   what a parser reads raises it, also when the change is in a shared reader or normalizer.
 
 See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) for a full walkthrough.
 

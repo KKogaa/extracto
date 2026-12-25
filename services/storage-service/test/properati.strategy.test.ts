@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, mock, test } from 'node:test';
 import { RealEstateExtractorService } from '../src/services/real-estate-extractor.service';
+import { ProperatiStrategy } from '../src/services/real-estate-strategies/properati.strategy';
 
 const PAGE = readFileSync(join(__dirname, 'fixtures', 'properati-search-cards.html'), 'utf-8');
 const SEARCH = 'https://www.properati.com.pe/s/valle-inventado/alquiler/2';
@@ -97,4 +98,8 @@ test('a page without cards has no listings and no error', () => {
   const { listings, rejections, metadata } = extract('<main><p>Sin resultados</p></main>');
 
   assert.deepEqual([listings, rejections, metadata.errors], [[], [], undefined]);
+});
+
+test('the parser has a version', () => {
+  assert.equal(new ProperatiStrategy().version, 1);
 });

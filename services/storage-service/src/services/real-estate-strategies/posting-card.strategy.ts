@@ -89,6 +89,8 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
+  readonly version = 1;
+
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
     const search = readSearch(url);

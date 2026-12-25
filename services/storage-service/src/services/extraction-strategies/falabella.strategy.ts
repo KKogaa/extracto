@@ -3,6 +3,7 @@ import { BaseExtractionStrategy } from './base.strategy';
 
 export class FalabellaStrategy extends BaseExtractionStrategy implements ExtractionStrategy {
   readonly name = 'Falabella';
+  readonly version = 1;
 
   canHandle(data: any, url: string): boolean {
     const isFalabellaUrl = url.includes('falabella.com');

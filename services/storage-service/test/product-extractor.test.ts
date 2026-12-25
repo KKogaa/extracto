@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ProductExtractorService } from '../src/services/product-extractor.service';
+import { FalabellaStrategy } from '../src/services/extraction-strategies/falabella.strategy';
+import { GenericStrategy } from '../src/services/extraction-strategies/generic.strategy';
 
 test('extracts invented Falabella-shaped results and skips items without an id', () => {
   const data = {
@@ -21,4 +23,9 @@ test('extracts invented Falabella-shaped results and skips items without an id',
     products.map(({ productId, price }) => [productId, price.amount, price.currency]),
     [['P-1', 1299, 'PEN']],
   );
+});
+
+test('Falabella has a parser version and the generic fallback has none', () => {
+  assert.equal(new FalabellaStrategy().version, 1);
+  assert.equal(new GenericStrategy().version, null);
 });

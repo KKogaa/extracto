@@ -28,6 +28,8 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
+  readonly version = 1;
+
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
     const blocks = $('script[type="application/ld+json"]')

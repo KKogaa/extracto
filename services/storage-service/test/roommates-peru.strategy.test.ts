@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, mock, test } from 'node:test';
 import { JobOutcomeService } from '../src/services/job-outcome.service';
 import { RealEstateExtractorService } from '../src/services/real-estate-extractor.service';
+import { RoommatesPeruStrategy } from '../src/services/real-estate-strategies/roommates-peru.strategy';
 
 const PAGE = readFileSync(join(__dirname, 'fixtures', 'roommates-peru-listing.html'), 'utf-8');
 const BASE = 'https://roommatesperu.com/habitacion';
@@ -167,4 +168,8 @@ test('keeps the advertiser out of the listing, the rejections and the log', () =
   assert.equal(results[1].rejections.length, 1);
   const output = [...results.map(({ listings, rejections }) => JSON.stringify([listings, rejections])), ...logged];
   assert.doesNotMatch(output.join('\n'), ADVERTISER);
+});
+
+test('the parser has a version', () => {
+  assert.equal(new RoommatesPeruStrategy().version, 1);
 });

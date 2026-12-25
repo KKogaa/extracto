@@ -64,6 +64,7 @@ export interface RealEstateExtractionResult {
 export interface ExtractionStrategy {
   name: string;
   domain: string;
+  readonly version: number;
   extract(html: string, url: string): ListingCandidate[];
   whyPartial?(html: string, url: string): string | undefined;
 }
