@@ -103,7 +103,8 @@ storage-service README.
 - **Browser identity.** The worker presents itself as a normal desktop Chrome, not as
   extracto or as an automated browser: `navigator.webdriver` is `false`, and the user
   agent and client hints come from the real Chromium version and platform, without the
-  headless marker (shared workers are the exception: they still report it). A job's
+  headless marker (shared workers still report it, and on arm64 the architecture hint
+  says `x86`). A job's
   `User-Agent` and `sec-ch-ua*` headers replace the browser's. It does not solve
   CAPTCHAs, use proxies or rotate fingerprints.
 - **No second identity.** A refused request is not retried under another one.

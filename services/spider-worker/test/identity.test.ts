@@ -31,7 +31,13 @@ const PAGE = `<script>
 
 interface Seen {
   headers: IncomingHttpHeaders;
-  js?: any;
+  js?: {
+    webdriver: boolean;
+    userAgent: string;
+    platform: string;
+    hints: { platform: string; brands: { brand: string; version: string }[] };
+    worker?: string;
+  };
 }
 
 const service = new FetchService(recordsPath);
@@ -82,6 +88,7 @@ const run = (path: string, headers?: Record<string, string>, actions?: Action[])
 
 function assertNormalChrome(path: string): void {
   const { headers, js } = seen.get(path)!;
+  assert.ok(js, path);
   const userAgent = headers['user-agent']!;
   assert.match(userAgent, new RegExp(`^Mozilla/5\\.0 \\(X11; Linux x86_64\\) .* Chrome/${version}\\.0\\.0\\.0 Safari/537\\.36$`), path);
   assert.equal(js.userAgent, userAgent, path);
@@ -90,7 +97,7 @@ function assertNormalChrome(path: string): void {
   assert.equal(js.hints.platform, 'Linux', path);
   assert.equal(headers['sec-ch-ua-platform'], '"Linux"', path);
 
-  const brands: { brand: string; version: string }[] = js.hints.brands;
+  const { brands } = js.hints;
   assert.equal(brands.find(({ brand }) => brand === 'Chromium')?.version, version, path);
   assert.equal(headers['sec-ch-ua'], brands.map((b) => `"${b.brand}";v="${b.version}"`).join(', '), path);
   assert.doesNotMatch(JSON.stringify([headers, js]), /headless|extracto/i, path);
@@ -106,7 +113,7 @@ test('presents an action workflow, its popups and its workers as a normal Chrome
   await run('/', undefined, [{ type: 'navigate', url: `${origin}/opener` }, pause]);
 
   ['/opener', '/popup', '/detached'].forEach(assertNormalChrome);
-  assert.equal(seen.get('/opener')!.js.worker, seen.get('/opener')!.headers['user-agent']);
+  assert.equal(seen.get('/opener')!.js!.worker, seen.get('/opener')!.headers['user-agent']);
   assert.equal(seen.get('/worker.js')!.headers['user-agent'], seen.get('/opener')!.headers['user-agent']);
 });
 
@@ -120,6 +127,6 @@ test("honours a job's User-Agent and client hint headers", async () => {
   assert.equal(received['user-agent'], userAgent);
   assert.equal(received['sec-ch-ua'], '"Invented";v="1"');
   assert.equal(received['sec-ch-ua-platform'], '"Windows"');
-  assert.equal(js.userAgent, userAgent);
-  assert.equal(js.hints.platform, 'Windows');
+  assert.equal(js!.userAgent, userAgent);
+  assert.equal(js!.hints.platform, 'Windows');
 });
