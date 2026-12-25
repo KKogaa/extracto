@@ -1,5 +1,6 @@
-import { Worker, Job } from 'bullmq';
+import { Queue, Worker, Job } from 'bullmq';
 import { CONFIG } from './config';
+import { BacklogGate } from './services/backlog-gate';
 import { CollectionError } from './services/collection-error';
 import { FetchService } from './services/fetch.service';
 import type { FetchJobData, FetchResult } from './types';
@@ -26,26 +27,34 @@ async function processFetchJob(job: Job<FetchJobData>): Promise<FetchResult> {
 async function main() {
   await fetchService.initialize();
 
+  const connection = { host: CONFIG.redis.host, port: CONFIG.redis.port };
+  const queue = new Queue(CONFIG.queue.name, {
+    connection,
+    streams: { events: { maxLen: CONFIG.queue.maxEvents } },
+  });
   const worker = new Worker<FetchJobData, FetchResult>(
     CONFIG.queue.name,
     processFetchJob,
     {
-      connection: {
-        host: CONFIG.redis.host,
-        port: CONFIG.redis.port,
-      },
+      connection,
+      autorun: false,
       concurrency: CONFIG.queue.concurrency,
       removeOnComplete: {
-        count: 0,
+        count: -1,
       },
       removeOnFail: {
         count: CONFIG.queue.keepFailedJobs,
       },
     }
   );
+  const backlogGate = new BacklogGate(worker, queue, {
+    maxCompletedJobs: CONFIG.queue.maxCompletedJobs,
+    checkIntervalMs: CONFIG.queue.backlogCheckIntervalMs,
+  });
 
   worker.on('completed', (job) => {
     console.log(`Job ${job.id} has been completed`);
+    void backlogGate.check();
   });
 
   worker.on('failed', (job, err) => {
@@ -56,22 +65,25 @@ async function main() {
     console.error('Worker error:', err);
   });
 
+  queue.on('error', (err) => {
+    console.error('Queue error:', err);
+  });
+
   console.log(`Worker started, listening to queue: ${CONFIG.queue.name}`);
   console.log(`Concurrency: ${CONFIG.queue.concurrency}`);
 
-  process.on('SIGTERM', async () => {
-    console.log('SIGTERM received, closing worker...');
+  const shutdown = async (signal: NodeJS.Signals) => {
+    console.log(`${signal} received, closing worker...`);
+    backlogGate.stop();
     await worker.close();
+    await queue.close();
     await fetchService.close();
     process.exit(0);
-  });
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 
-  process.on('SIGINT', async () => {
-    console.log('SIGINT received, closing worker...');
-    await worker.close();
-    await fetchService.close();
-    process.exit(0);
-  });
+  await backlogGate.start();
 }
 
 main().catch((error) => {

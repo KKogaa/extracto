@@ -12,6 +12,9 @@ export const CONFIG = {
   queue: {
     name: 'fetch-queue',
     keepFailedJobs: 1000,
+    maxCompletedJobs: 20,
+    backlogCheckIntervalMs: 5_000,
+    maxEvents: 10,
     concurrency: parseInt(process.env.QUEUE_CONCURRENCY || '5', 10),
   },
   browser: {

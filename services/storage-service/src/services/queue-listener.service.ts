@@ -1,12 +1,14 @@
 import { Queue, QueueEvents } from 'bullmq';
 import { CONFIG } from '../config';
 import type { JobOutcomeService } from './job-outcome.service';
-import type { FetchResult } from '../types';
+import { QueueDrainer } from './queue-drainer';
+
+const MAX_QUEUE_EVENTS = 10;
 
 export class QueueListenerService {
   private queue: Queue;
   private queueEvents: QueueEvents;
-  private readonly running = new Set<Promise<void>>();
+  private readonly drainer: QueueDrainer;
 
   constructor(private readonly outcomes: JobOutcomeService) {
     this.queue = new Queue(CONFIG.queue.name, {
@@ -14,7 +16,9 @@ export class QueueListenerService {
         host: CONFIG.redis.host,
         port: CONFIG.redis.port,
       },
+      streams: { events: { maxLen: MAX_QUEUE_EVENTS } },
     });
+    this.drainer = new QueueDrainer(this.queue, outcomes);
 
     this.queueEvents = new QueueEvents(CONFIG.queue.name, {
       connection: {
@@ -27,11 +31,7 @@ export class QueueListenerService {
   async start(): Promise<void> {
     console.log(`Queue listener started for: ${CONFIG.queue.name}`);
 
-    this.queueEvents.on('completed', ({ jobId, returnvalue }) => {
-      const storing = this.store(jobId, returnvalue as unknown as FetchResult);
-      this.running.add(storing);
-      void storing.finally(() => this.running.delete(storing));
-    });
+    this.queueEvents.on('completed', () => this.drainer.requestDrain());
 
     this.queueEvents.on('failed', async ({ jobId, failedReason }) => {
       try {
@@ -50,27 +50,14 @@ export class QueueListenerService {
     this.queueEvents.on('error', (error) => {
       console.error('Queue events error:', error);
     });
+
+    await this.drainer.start();
   }
 
   async close(): Promise<void> {
-    await this.queueEvents.close();
-    await Promise.all(this.running);
+    await Promise.all([this.drainer.stop(), this.queueEvents.close()]);
     await this.queue.close();
     console.log('Queue listener closed');
-  }
-
-  private async store(jobId: string, result: FetchResult): Promise<void> {
-    try {
-      await this.outcomes.recordFetched(result);
-
-      const job = await this.queue.getJob(jobId);
-      if (job) {
-        await job.remove();
-        console.log(`Job ${jobId} removed from queue`);
-      }
-    } catch (error) {
-      console.error(`Failed to store job ${jobId}:`, error);
-    }
   }
 
   async getQueueStats(): Promise<void> {
