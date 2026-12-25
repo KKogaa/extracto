@@ -141,8 +141,8 @@ function known<T>(words: Words<T>, value: string): T | undefined {
 }
 
 function currencyOf(sign: string | undefined): Money['currency'] {
-  if (!sign) return null;
-  return sign.startsWith('s') ? 'PEN' : 'USD';
+  if (sign?.startsWith('us')) return 'USD';
+  return sign?.startsWith('s') ? 'PEN' : null;
 }
 
 function readSharedAreas(value: string): SharedArea[] | undefined {
