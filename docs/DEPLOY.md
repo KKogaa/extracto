@@ -94,13 +94,23 @@ sudo kubectl apply -f deploy/bootstrap/namespace.yaml
 
 ### 5. Create `turso-secret`
 
-This is step 2 of [#54](https://github.com/KKogaa/extracto/issues/54). The first line waits for
-the database address (`libsql://…`), the second for its token, which it doesn't show. Paste
-them without quotes.
+This is step 2 of [#54](https://github.com/KKogaa/extracto/issues/54). Run the first two
+commands one at a time: each waits for a value, pasted without quotes. First the database address
+(`libsql://…`):
 
 ```bash
 read -r TURSO_DATABASE_URL
+```
+
+Then its token, which isn't shown:
+
+```bash
 read -rs TURSO_AUTH_TOKEN
+```
+
+Then store both:
+
+```bash
 printf 'TURSO_DATABASE_URL=%s\nTURSO_AUTH_TOKEN=%s\n' "$TURSO_DATABASE_URL" "$TURSO_AUTH_TOKEN" |
   sudo kubectl -n extracto create secret generic turso-secret \
     --from-env-file=/dev/stdin --dry-run=client -o yaml |
@@ -117,10 +127,15 @@ added later: only the commit status is missing until then.
 2. Repository access: **Only select repositories**, `extracto`.
 3. Repository permissions: **Commit statuses: Read and write**. Nothing else.
 4. Choose an expiry and put it in your calendar.
-5. Store it on the Pi. The first line waits for you to paste the token and shows nothing:
+5. On the Pi, run this alone. It waits for you to paste the token and shows nothing:
 
 ```bash
 read -rs TOKEN
+```
+
+Then store it:
+
+```bash
 printf 'token=%s\n' "$TOKEN" |
   sudo kubectl -n extracto create secret generic github-status \
     --from-env-file=/dev/stdin --dry-run=client -o yaml |
@@ -193,11 +208,11 @@ gh workflow run rollback.yml -R KKogaa/extracto
 
 By default this restores the release before the latest. **A second run with the default input
 restores the release you just left**, because the first rollback is itself a commit on `deploy`.
-To go further back, pick a commit and pass it:
+To go further back, pick a commit and put it in place of `COMMIT`:
 
 ```bash
 gh api 'repos/KKogaa/extracto/commits?sha=deploy' --jq '.[] | "\(.sha[:12]) \(.commit.message)"'
-gh workflow run rollback.yml -R KKogaa/extracto -f release=<commit>
+gh workflow run rollback.yml -R KKogaa/extracto -f release=COMMIT
 ```
 
 - It can take up to 5 minutes to start on the Pi, because Flux first finishes waiting for the
