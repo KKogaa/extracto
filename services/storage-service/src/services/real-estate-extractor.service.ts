@@ -34,6 +34,7 @@ export class RealEstateExtractorService {
         return {
           listings: [],
           rejections: [],
+          unread: [],
           metadata: {
             totalExtracted: 0,
             source: url,
@@ -43,11 +44,12 @@ export class RealEstateExtractorService {
         };
       }
 
-      const { listings, rejections } = normalizeListings(strategy.extract(html, url));
+      const { listings, rejections, unread } = normalizeListings(strategy.extract(html, url));
 
       return {
         listings,
         rejections,
+        unread,
         metadata: {
           totalExtracted: listings.length,
           source: url,
@@ -64,6 +66,7 @@ export class RealEstateExtractorService {
       return {
         listings: [],
         rejections: [],
+        unread: [],
         metadata: {
           totalExtracted: 0,
           source: url,
@@ -79,7 +82,11 @@ export class RealEstateExtractorService {
   }
 
   isRealEstateSite(url: string): boolean {
-    return PROPERTY_DOMAINS.some((domain) => isOnDomain(url, domain));
+    return this.realEstateSiteOf(url) !== undefined;
+  }
+
+  realEstateSiteOf(url: string): string | undefined {
+    return PROPERTY_DOMAINS.find((domain) => isOnDomain(url, domain));
   }
 }
 

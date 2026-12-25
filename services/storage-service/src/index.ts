@@ -4,12 +4,14 @@ import { CONFIG } from './config';
 import { JobOutcomeService } from './services/job-outcome.service';
 import { QueueListenerService } from './services/queue-listener.service';
 import { createTursoClient } from './turso/client';
+import { TursoCollectionStore } from './turso/collection-store';
 import { TursoHomeStore } from './turso/home-store';
 import { assertMigrated } from './turso/migrate';
 import { MIGRATIONS } from './turso/migrations';
 import { TursoProductStore } from './turso/product-store';
 
 const SHUTDOWN_WAIT_MS = 10_000;
+const STATS_INTERVAL_MS = 60 * 60 * 1000;
 
 async function main() {
   console.log('Starting Extracto Storage Service...');
@@ -34,7 +36,8 @@ async function main() {
 
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
-    queueListener = new QueueListenerService(new JobOutcomeService(productStore, homeStore));
+    const outcomes = new JobOutcomeService(productStore, homeStore, new TursoCollectionStore(client));
+    queueListener = new QueueListenerService(outcomes);
     await queueListener.start();
     if (stopping) return;
 
@@ -46,22 +49,18 @@ async function main() {
       }
     }, 30000);
 
-    const sweepStale = async () => {
+    const logStoreStats = async () => {
       try {
-        const cutoff = new Date(Date.now() - CONFIG.staleListingHours * 60 * 60 * 1000);
-        const delisted = await homeStore.markStaleListingsInactive(cutoff);
-        console.log(`Stale-listing sweep: ${delisted} listings marked inactive`);
         console.log('Turso Stats (Products):', await productStore.getStats());
         console.log('Turso Stats (Homes):', await homeStore.getStats());
       } catch (error) {
-        console.error('Stale-listing sweep or its stats failed:', error);
+        console.error('Failed to get Turso stats:', error);
       }
     };
-    await sweepStale();
-    setInterval(sweepStale, CONFIG.staleSweepIntervalMinutes * 60 * 1000);
+    await logStoreStats();
+    setInterval(logStoreStats, STATS_INTERVAL_MS);
 
     console.log('Extracto Storage Service is running');
-    console.log(`✓ Listings unseen for ${CONFIG.staleListingHours}h are marked inactive (sweep every ${CONFIG.staleSweepIntervalMinutes}m)`);
   } catch (error) {
     console.error('Fatal error:', error);
     await cleanup(client, queueListener);

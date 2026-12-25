@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, TestContext } from 'node:test';
 import { JobOutcomeService } from '../src/services/job-outcome.service';
-import type { FetchResult } from '../src/types';
+import type { PageReading } from '../src/turso/collection-store';
+import type { CollectionPage, FetchResult } from '../src/types';
 import type { Product } from '../src/types/product.types';
 import type { RealEstateListing } from '../src/types/real-estate.types';
 
@@ -11,6 +12,9 @@ const SEARCH = 'https://urbania.pe/buscar/alquiler-de-departamentos-en-valle-inv
 const CATEGORY = 'https://www.falabella.com.pe/falabella-pe/category/cat000001/Inventada';
 const FETCHED_AT = '2026-01-02T03:04:05.000Z';
 const CARDS = readFileSync(join(__dirname, 'fixtures', 'property-search-cards.html'), 'utf-8');
+
+const COLLECTION: CollectionPage = { search: SEARCH, startedAt: '2026-01-02T03:00:00.000Z', page: 1, pages: 2, pageParam: 'page' };
+const CARD_KEYS = [['urbania.pe', '900000001'], ['urbania.pe', '900000002']];
 
 const kettle = {
   productId: '900001',
@@ -24,6 +28,7 @@ function setUp(t: TestContext, storeError?: Error) {
   const errors = t.mock.method(console, 'error', () => {});
   const products: { ids: string[]; observedAt: string }[] = [];
   const listings: { ids: string[]; observedAt: string }[] = [];
+  const pages: { collection: CollectionPage; reading: PageReading; observedAt: Date }[] = [];
   const outcomes = new JobOutcomeService(
     {
       saveProducts: async (saved: Product[], observedAt) => {
@@ -39,15 +44,25 @@ function setUp(t: TestContext, storeError?: Error) {
         return saved.length;
       },
     },
+    {
+      recordPage: async (collection, reading, observedAt) => {
+        pages.push({ collection, reading, observedAt });
+      },
+    },
   );
-  const fetched = (url: string, html: string, extractedData?: FetchResult['extractedData']) => {
+  const fetched = (
+    url: string,
+    html: string,
+    extractedData?: FetchResult['extractedData'],
+    collection?: CollectionPage,
+  ) => {
     const result = { jobId: 'job', url, html, extractedData, statusCode: 200, fetchedAt: FETCHED_AT };
-    return outcomes.recordFetched(result as unknown as FetchResult);
+    return outcomes.recordFetched(result as unknown as FetchResult, collection);
   };
   const lines = () => log.mock.calls.map(({ arguments: [line] }) => String(line));
   const logged = () => lines().filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
 
-  return { outcomes, fetched, products, listings, errors, lines, logged };
+  return { outcomes, fetched, products, listings, pages, errors, lines, logged };
 }
 
 const outcomeOf = (url: string, facts: object) => ({
@@ -62,11 +77,11 @@ const outcomeOf = (url: string, facts: object) => ({
   ...facts,
 });
 
-test('a failed collection is logged with its reason and status code, and stores nothing', (t) => {
+test('a failed collection is logged with its reason and status code, and stores nothing', async (t) => {
   const { outcomes, products, listings, logged } = setUp(t);
 
-  outcomes.recordFailure('job', SEARCH, 'The site answered with HTTP status 403', 403);
-  outcomes.recordFailure('job', SEARCH, 'Failed to load page');
+  await outcomes.recordFailure({ jobId: 'job', url: SEARCH }, 'The site answered with HTTP status 403', 403);
+  await outcomes.recordFailure({ jobId: 'job', url: SEARCH }, 'Failed to load page');
 
   assert.deepEqual(logged(), [
     outcomeOf(SEARCH, { state: 'failed', reason: 'The site answered with HTTP status 403', statusCode: 403 }),
@@ -164,4 +179,97 @@ test('saved data that is not valid JSON is not quoted in the log', async (t) => 
   await fetched(CATEGORY, '', { productData: 'Invented page' });
 
   assert.doesNotMatch(lines().join('\n'), /Invented/);
+});
+
+test('a page of a collection is recorded with its listings, the unread ones and its next page', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const unread = '<div data-id="900000004" data-to-posting="/inmueble/invented-900000004"></div><a href="?page=2">2</a>';
+
+  await fetched(SEARCH, CARDS + unread, undefined, COLLECTION);
+  await fetched(SEARCH, '<p>nothing here</p>', undefined, COLLECTION);
+
+  const unreadKey = ['urbania.pe', '900000004'];
+  assert.deepEqual(pages, [
+    {
+      collection: COLLECTION,
+      reading: { problem: null, listings: [...CARD_KEYS, unreadKey], unread: [unreadKey], hasNextPage: true },
+      observedAt: new Date(FETCHED_AT),
+    },
+    {
+      collection: COLLECTION,
+      reading: { problem: null, listings: [], unread: [], hasNextPage: false },
+      observedAt: new Date(FETCHED_AT),
+    },
+  ]);
+});
+
+test('a page that cannot be trusted is recorded with its problem', async (t) => {
+  const { outcomes, fetched, pages } = setUp(t);
+  const unidentified = '<div data-to-posting="/inmueble/invented"></div>';
+
+  await fetched(SEARCH, CARDS + unidentified, undefined, COLLECTION);
+  await fetched('https://sign-in.example.test/', CARDS, undefined, COLLECTION);
+  await fetched('https://www.adondevivir.com/', CARDS, undefined, COLLECTION);
+  await fetched('https://urbania.pe/buscar/invented-general-results', CARDS, undefined, COLLECTION);
+  await outcomes.recordFailure({ jobId: 'job', url: SEARCH, collection: COLLECTION }, 'HTTP status 403', 403);
+
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), [
+    '1 listings with no stable id',
+    'the page left the site of the search',
+    'the page left the site of the search',
+    'the page left the search',
+    'HTTP status 403',
+  ]);
+});
+
+test('a page with its number in the path is part of the search', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const search = 'https://www.adondevivir.com/invented.html';
+  const collection = { ...COLLECTION, search, page: 2, pages: 3, pageParam: '/invented-pagina-{{page}}.html' };
+  const linked = `${CARDS}<a href="/invented-pagina-3.html">3</a>`;
+
+  await fetched('https://www.adondevivir.com/invented-pagina-2.html', linked, undefined, collection);
+  await fetched('https://www.adondevivir.com/other-pagina-2.html', linked, undefined, collection);
+
+  assert.deepEqual(
+    pages.map(({ reading }) => [reading.problem, reading.hasNextPage]),
+    [[null, true], ['the page left the search', false]],
+  );
+});
+
+test('a page after the first that does not exist is empty, not a problem', async (t) => {
+  const { outcomes, pages } = setUp(t);
+  const fail = (page: number, status: number) =>
+    outcomes.recordFailure({ jobId: 'job', url: SEARCH, collection: { ...COLLECTION, page } }, `HTTP status ${status}`, status);
+
+  await fail(2, 404);
+  await fail(1, 404);
+  await fail(2, 500);
+
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), [null, 'HTTP status 404', 'HTTP status 500']);
+  assert.deepEqual(pages[0].reading, { problem: null, listings: [], unread: [], hasNextPage: false });
+});
+
+test('a run of one page has a next page when a link of the search has any higher number', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const linked = `${CARDS}<a href="?pagina=2">2</a>`;
+
+  await fetched(`${SEARCH}?page=1`, linked, undefined, { ...COLLECTION, pages: 1, pageParam: 'page' });
+  await fetched(`${SEARCH}?page=1`, linked, undefined, { ...COLLECTION, pages: 2, pageParam: 'page' });
+
+  assert.deepEqual(pages.map(({ reading }) => reading.hasNextPage), [true, false]);
+});
+
+test('a page is not recorded without a collection, for a product search or when its listings were not stored', async (t) => {
+  const { outcomes, fetched, pages } = setUp(t);
+  const products = { ...COLLECTION, search: CATEGORY };
+
+  await fetched(SEARCH, CARDS);
+  await fetched(CATEGORY, '', { data: [kettle] }, products);
+  await outcomes.recordFailure({ jobId: 'job', url: CATEGORY, collection: products }, 'HTTP status 403');
+  assert.deepEqual(pages, []);
+
+  const refused = setUp(t, new Error('invented database outage'));
+  await assert.rejects(refused.fetched(SEARCH, CARDS, undefined, COLLECTION));
+  assert.deepEqual(refused.pages, []);
 });

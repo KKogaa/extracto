@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { whyIncomplete, type PageRecord } from '../src/services/collection-completeness';
+import type { ListingKey } from '../src/types/real-estate.types';
+
+const listing = (id: number): ListingKey => ['one.example.test', String(id)];
+const page = (number: number, facts: Partial<PageRecord> = {}): PageRecord => ({
+  page: number,
+  problem: null,
+  listings: [listing(number)],
+  hasNextPage: true,
+  ...facts,
+});
+const pagesTo = (last: number) => Array.from({ length: last }, (_, index) => page(index + 1));
+const search = (last: number) => [...pagesTo(last - 1), page(last, { hasNextPage: false })];
+const empty = (number: number) => page(number, { listings: [], hasNextPage: false });
+
+test('a search read past its last page is complete', () => {
+  assert.equal(whyIncomplete([...search(9), empty(10)]), null);
+  assert.equal(whyIncomplete([page(0), page(1, { hasNextPage: false }), empty(2)]), null);
+});
+
+test('empty or repeated pages after the last one keep it complete', () => {
+  const after = (facts: Partial<PageRecord>) =>
+    Array.from({ length: 27 }, (_, index) => page(24 + index, { hasNextPage: false, ...facts }));
+
+  assert.equal(whyIncomplete([...search(23), ...after({ listings: [] })]), null);
+  assert.equal(whyIncomplete([...search(23), ...after({ listings: [listing(23)] })]), null);
+  assert.equal(whyIncomplete([...search(23), ...after({ listings: [listing(1)], hasNextPage: true })]), null);
+});
+
+test('an advert that moved to the next page during the run changes nothing', () => {
+  const moved = [page(1), page(2, { listings: [listing(1), listing(2)] }), page(3, { hasNextPage: false }), empty(4)];
+
+  assert.equal(whyIncomplete(moved), null);
+});
+
+const doubtful: Record<string, [pages: PageRecord[], reason: string]> = {
+  'a page failed': [
+    [page(1), page(2, { problem: 'HTTP status 403' }), page(3, { hasNextPage: false })],
+    'page 2: HTTP status 403',
+  ],
+  'the run starts after the first page': [[page(2), page(3, { hasNextPage: false })], 'starts at page 2'],
+  'the search has more pages than the run': [pagesTo(3), 'page 3 links to a next page'],
+  'the run ends on the last page it could read': [search(10), 'the run stops at page 10, so the search may have more'],
+  'the capped run ends on a page that does not exist': [[...pagesTo(9), empty(10)], 'the run stops at page 10, so the search may have more'],
+  'the only page shows no next one': [search(1), 'the run stops at page 1, so the search may have more'],
+  'the only page links to a next one': [[page(1)], 'page 1 links to a next page'],
+  'no next link is recognised': [
+    pagesTo(3).map((read) => ({ ...read, hasNextPage: false })),
+    'page 1 shows no next page',
+  ],
+  'a block page answers in the middle': [
+    [page(1), page(2, { listings: [], hasNextPage: false }), page(3), page(4, { hasNextPage: false })],
+    'page 2 shows no new listings',
+  ],
+  'every page answers with page 1': [
+    [...pagesTo(3).map((read) => ({ ...read, listings: [listing(1)] })), page(4, { listings: [listing(1)], hasNextPage: false }), empty(5)],
+    'page 2 shows no new listings',
+  ],
+  'a page after the last one has new listings': [
+    [page(1), page(2, { hasNextPage: false }), page(3)],
+    'page 3 shows new listings after the last page, 2',
+  ],
+};
+
+for (const [name, [pages, reason]] of Object.entries(doubtful)) {
+  test(`incomplete: ${name}`, () => assert.equal(whyIncomplete(pages), reason));
+}

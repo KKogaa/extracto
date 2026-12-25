@@ -21,7 +21,7 @@ Job flow: scheduler → fetch-api → Redis → spider-worker → storage-servic
 
 ## Conventions
 
-- TypeScript, Node 20 in CI/Docker; `npm run build` = `tsc`. Tests use `node:test` through `tsx` (`npm test`, files in `test/`). scheduler and storage-service declare a `lint` script, but eslint is not installed and has no config, so it does not run.
+- TypeScript, Node 24 in CI/Docker; `npm run build` = `tsc`. Tests use `node:test` through `tsx` (`npm test`, files in `test/`). scheduler and storage-service declare a `lint` script, but eslint is not installed and has no config, so it does not run.
 - Logging is `console.*`; match the surrounding style unless the task is to change it.
 - Strategies: `services/storage-service/src/services/extraction-strategies/` (products) and `real-estate-strategies/` (listings).
 

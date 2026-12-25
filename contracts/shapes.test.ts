@@ -9,10 +9,10 @@ const SERVICES = join(__dirname, '../services');
 const REFERENCE = 'fetch-api';
 
 const EXPECTED: Record<string, SharedType[]> = {
-  'fetch-api': ['Action', 'FetchJobData', 'FetchResult'],
-  scheduler: ['Action'],
-  'spider-worker': ['Action', 'FetchJobData', 'FetchResult'],
-  'storage-service': ['FetchResult'],
+  'fetch-api': ['Action', 'CollectionPage', 'FetchJobData', 'FetchResult'],
+  scheduler: ['Action', 'CollectionPage'],
+  'spider-worker': ['Action', 'CollectionPage', 'FetchJobData', 'FetchResult'],
+  'storage-service': ['CollectionPage', 'FetchResult'],
 };
 
 const INDEX_SIGNATURE_COPIES = new Set(['scheduler Action']);

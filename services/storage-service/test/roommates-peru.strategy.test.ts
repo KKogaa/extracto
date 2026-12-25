@@ -95,6 +95,7 @@ test('ends a page that was not rendered as needs_review', async () => {
   const outcomes = new JobOutcomeService(
     { saveProducts: async () => assert.fail('not a product page') },
     { saveListings: async () => assert.fail('nothing to store') },
+    { recordPage: async () => assert.fail('not part of a collection') },
   );
 
   await outcomes.recordFetched({

@@ -7,18 +7,77 @@ Cron-based scheduler for automated web scraping with pagination support.
 - **Cron Scheduling** - Run scrapes on schedule (daily, weekly, hourly)
 - **JSON Configuration** - Define scraping plans in JSON files
 - **Pagination Support** - Automatically scrapes multiple pages
+- **Several searches per plan** - One plan can cover a list of searches, such as districts
 - **Batch Processing** - Submit pages in parallel batches with rate limiting
 - **Template Variables** - Dynamic URL replacement with `{{url}}`
 
 ## Default schedules
 
-| Schedule | Site | Default |
-|---|---|---|
-| `falabella-celulares-12h` | Falabella (products) | on |
-| `urbania-san-isidro-12h` | Urbania (property listings) | off |
+**On the Pi the scheduler is off:** its deployment ships with 0 replicas, so no plan runs there
+until you [turn it on](../../docs/DEPLOY.md#turning-the-scheduler-on). The table says which plans
+run once it is started. Times are America/Lima.
+
+| Schedule | What it collects | Starts | Searches × pages | Longest run | Default |
+|---|---|---|---|---|---|
+| `urbania-lima-24h` | Rentals of every type, by district | 0:00 | 43 × 10 | 3 h 57 min | on |
+| `adondevivir-lima-24h` | Apartment rentals, by district | 5:00 | 43 × 10 | 3 h 57 min | on |
+| `properati-lima-24h` | Rentals of every type, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
+| `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | off |
+| `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the home page | 9:00, 21:00 | 1 × 1 | 1 min | on |
+| `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 21:15 | 30 × 1 | 17 min | off |
+| `falabella-celulares-12h` | Falabella (products) | 0:00, 12:00 | 1 × 10 | 6 min | off |
+
+**No plan opens more than 10 pages of a search**, and a test over every shipped plan enforces it.
+A district with more listings than fit on 10 pages is only partly collected, in the site's
+default order. No plan asks for the newest first: Urbania's `robots.txt` allows only its
+lowest-price order, and no newest-first address was found for the other sites.
+
+The longest run assumes one worker and 33 seconds per page (a 30-second load limit and a
+3-second wait). All six property plans then take up to 15 hours, too long for every 12 hours, so
+the four large ones run once a day. Each run ends before the next one starts, also with every
+property plan on.
+
+Roomver is off until its owner permits collection in writing. Nexo Inmobiliario is off because it
+only has projects for sale. To turn a plan on, set `"enabled": true` in its file and update
+`test/schedules.test.ts`, which lists the enabled plans.
+
+43 is every district of Lima province. Roomver and Nexo Inmobiliario have only the districts
+whose page was found. The addresses come from a web search and extracto never opened them, so
+every plan is **unproven**. Roomver and RoommatesPeru
+[store nothing yet](../storage-service/README.md#sources-that-store-nothing-yet).
 
 A schedule with `"enabled": false` is not registered; `--execute-now <id>` still runs it.
 The scheduler does not check whether a site allows collection.
+
+### Permission each plan needs
+
+No [permission record](../../README.md#permission-records) ships, so the Fetch API answers `403`
+to every page of these plans until you add one for its site.
+
+| Schedule | `source` | `collect`, one entry per district |
+|---|---|---|
+| `urbania-lima-24h` | `urbania.pe` | `/buscar/alquiler-de-propiedades-en-<district>--lima--lima` |
+| `adondevivir-lima-24h` | `www.adondevivir.com` | `/departamentos-en-alquiler-en-<district>.html`, and `/departamentos-en-alquiler-en-<district>-pagina-<N>.html` for pages 2 to 10 |
+| `properati-lima-24h` | `www.properati.com.pe` | `/s/<district>/alquiler` |
+| `roomver-lima-24h` | `www.roomver.com` | `/distrito/<district>` |
+| `roommatesperu-lima-12h` | `roommatesperu.com` | `/` (the whole site: its home page has no narrower prefix) |
+| `nexoinmobiliario-lima-12h` | `nexoinmobiliario.pe` | `/departamentos/<district>` |
+
+This prints the `collect` list of a plan by district, except Adondevivir's:
+
+```bash
+jq '.scrapeConfig | [.searches[] as $search | .baseUrl | sub("https://[^/]+"; "") | sub("[{]{2}search[}]{2}"; $search) | sub("/$"; "")]' \
+  src/schedules/urbania-lima-24h.json
+```
+
+Adondevivir puts the page number inside a file name, which no prefix covers, so its list has
+the path of every page, 430 in all:
+
+```bash
+jq '.scrapeConfig | .pagination as $p | [.searches[] as $search
+  | (.baseUrl | sub("https://[^/]+"; "")), ($p.pageParam | sub("[{]{2}page[}]{2}"; range(2; $p.endPage + 1) | tostring))
+  | sub("[{]{2}search[}]{2}"; $search)]' src/schedules/adondevivir-lima-24h.json
+```
 
 ## 🚀 Quick Start
 
@@ -49,14 +108,14 @@ Create JSON files in `src/schedules/` directory:
 {
   "id": "falabella-celulares-12h",
   "name": "Falabella Celulares - Every 12 Hours",
-  "enabled": true,
+  "enabled": false,
   "schedule": "0 */12 * * *",
   "scrapeConfig": {
     "baseUrl": "https://www.falabella.com.pe/.../Celulares",
     "pagination": {
       "enabled": true,
       "startPage": 1,
-      "endPage": 157,
+      "endPage": 10,
       "pageParam": "page"
     },
     "actions": [
@@ -114,9 +173,37 @@ When `pagination.enabled = true`:
 4. Waits `delayBetweenBatches` ms (or `delayBetweenPages` if unset) between batches
 5. Logs each job ID
 
+`pageParam` says where the site puts the page number:
+
+- **In the query:** the parameter's name. `"page"` gives `<baseUrl>?page=2`.
+- **In the path:** the path of a page, with `{{page}}` for the number. `"/rooms/{{page}}"` gives
+  `/rooms/2` on the site of `baseUrl`.
+
+The first page of a run that starts at page 1 or 0 is always `baseUrl` itself.
+
+Every page of a search carries the same `collection`: the search's URL, the start time of the
+run and the number of pages. A property listing is delisted only by
+[complete collections](../storage-service/README.md#when-a-link-is-delisted), so start at
+page 1. A search of two pages or more can be complete when `endPage` is above its last page. One
+that `endPage` cuts short, or that fits on a single page, never is, so its listings are never
+delisted.
+
 **Example:**
 - `startPage: 1, endPage: 20, batchSize: 5`
 - Submits 4 batches of 5 pages = 20 total jobs
+
+### Several searches in one plan
+
+`searches` lists names to put in the place of `{{search}}` in `baseUrl` and `pageParam`:
+
+```json
+"baseUrl": "https://example.com/{{search}}/rooms",
+"searches": ["north", "south"],
+"pagination": { "enabled": true, "startPage": 1, "endPage": 10, "pageParam": "/{{search}}/rooms/{{page}}" }
+```
+
+Each name is a search of its own, with its own pages and collection. They are submitted in
+order, in the same batches and with the same delays as one long search.
 
 ## ⚙️ Environment Variables
 
@@ -155,22 +242,26 @@ npm run dev -- --execute-now falabella-celulares-12h
 Expected output:
 ```
 🚀 Executing: Falabella Celulares - Every 12 Hours
-   Processing batch: pages 1-5
-     ✅ Page 1: job-abc123
-     ✅ Page 2: job-abc124
+   Batch 1 of 2
+     ✅ https://www.falabella.com.pe/.../Celulares: job-abc123
+     ✅ https://www.falabella.com.pe/.../Celulares?page=2: job-abc124
 ...
-✅ Completed: 157 pages, 0 failed
+✅ Completed in 8.21s
+   Pages submitted: 10
+   Pages failed: 0
 ```
 
 ## 📈 Monitoring
 
 ### Check Scheduler Logs
 ```
-📂 Loading 1 schedule(s)...
-   ✅ Falabella Celulares - Every 12 Hours
+📂 Loading 7 schedule(s)...
+   ✅ Urbania Lima Rentals - Every 24 Hours
+   ...
    
 📅 Registering cron jobs...
-   ✅ Falabella Celulares - Every 12 Hours - 0 */12 * * *
+   ✅ Urbania Lima Rentals - Every 24 Hours - 0 0 * * *
+   ...
 
 ✅ Scheduler running
 ```

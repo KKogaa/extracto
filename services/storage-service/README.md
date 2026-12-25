@@ -23,7 +23,8 @@ Storage Service (this)
 - **Property extraction** — one parser per portal, under
   `src/services/real-estate-strategies/`
 - **Price history** — a new row only when a price really changes
-- **Stale-listing sweep** — links not seen within a configurable window are delisted
+- **Safe delisting** — a link is delisted only after it is missing from three complete
+  collections of a search it was found in
 - Graceful shutdown
 
 ## Routing: products vs real estate
@@ -42,8 +43,10 @@ structured data: a page without it ends as `needs_review`.
 
 Each listing says what is rented: `whole_home`, `private_room`, `shared_room` (a bed or a
 shared bedroom) or `unknown`. It comes from the words of the advert, then from its
-category. `roommate_option` says the home is offered for sharing, and `rental_evidence`
-says why.
+category. The category is the search's. When the search covers every property type
+(`propiedades`), it is the link's, but only if the link states a home in the site's own form
+(`…-alquiler-de-departamento-en-…`, `…-alquiler-de-casa-en-…`). `roommate_option` says the home is offered for sharing, and
+`rental_evidence` says why.
 
 - Words that offer a room, a bed or a shared home win over the category.
 - `whole_home` needs a home category and no doubtful wording. Otherwise it is `unknown`.
@@ -70,15 +73,67 @@ only when this proves it. In doubt, both are kept.
 
 A home is delisted only when all its links are gone.
 
-## Sources that are off
+## When a link is delisted
 
-`roommatesperu.com` and `roomver.com/pais/peru` have parsers, but no permission record and
-no schedule, so nothing is collected from them:
+A collection is one run of a schedule: every page of one search, tagged with the search
+and the time the run started. A link is marked inactive when it is missing from the three
+latest **complete** collections of a search it was found in, unless another search it was
+found in had a run in that time that is not complete: the link may be on a page that run did
+not read. It becomes active again, with its history, as soon as it is stored again.
 
-- **roommatesperu.com:** no permission record. Its WhatsApp button needs a login and has a
+A collection is judged once, when all its pages have arrived. It is complete only when:
+
+- no page failed, was unreadable, was redirected away from the search, or held a listing
+  without an id or link, or a structured data block that is not valid JSON;
+- it starts at page 1 or 0, reaches a page with no link to a next one, and also read the page
+  after that one, which shows nothing new;
+- every page up to that one shows some new listing, and no later page does.
+
+Anything else is `incomplete`, with the reason. A run whose pages don't all arrive stays
+`open`. Neither one delists anything, counts as a miss or resets the count. A page submitted
+without a collection still saves its listings, but never counts.
+
+```sql
+SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORDER BY started_at DESC;
+```
+
+| `reason` | Usual cause |
+|---|---|
+| `page N: …` | The page failed; the text says why |
+| `starts at page N` | `startPage` is above 1 |
+| `page N links to a next page` | The search has more pages than `endPage`, or a one-page run has a filter link with a number |
+| `page N: 1 listings with no stable id` | A listing without an id, or a structured data block that is not valid JSON |
+| `the run stops at page N, so the search may have more` | The search ends on the last page the run may read, or the run has one page |
+| `page 1 shows no next page` | The site's next links are not recognised, or the search now fits on one page |
+| `page N shows no new listings` | A block page, or the site ignores `pageParam` |
+| `page N shows new listings after the last page, M` | Page M was cut short, or its next link was missed |
+
+For a run of one page, any link of the same search with a higher whole number in its query
+counts as a next page. A page number in the link's **path** is recognised only when `pageParam`
+holds [the path of a page](../scheduler/README.md#-pagination). A run of one page is never
+complete either way, so without pagination nothing the search found is delisted.
+
+A page after the first that answers `404` counts as empty, not as failed, so `endPage` can be
+above the last page of the search.
+
+**The shipped plans read at most 10 pages of a search**, so a search with 10 pages or more is
+never complete. Neither is one that fits on a single page, nor any search of a one-page plan
+(RoommatesPeru and Nexo Inmobiliario). Links found only by those searches stay active, also
+after the advert is gone; `last_seen_at` says when each was last seen.
+
+The next-page check is **unproven** on real sites. If every run of a search is incomplete,
+its links are never delisted.
+
+## Sources that store nothing yet
+
+The parsers of `roommatesperu.com` and `roomver.com` read a listing's own page, but their
+schedules open only list pages. No plan opens the listings, so nothing is stored and no run is
+complete. Until that changes, a permission record for them only causes requests with no result:
+
+- **roommatesperu.com:** no permission record ships. Its WhatsApp button needs a login and has a
   bot check: never log in or pass it.
-- **roomver.com:** no permission record, and its terms forbid copying its content without
-  permission. It may be switched on only after its owner agrees in writing and that is
+- **roomver.com:** no permission record ships, and its terms forbid copying its content without
+  permission. A record may be added only after its owner agrees in writing and that is
   recorded.
 
 Live collection is **unproven**: the property parsers are tested only with invented pages,
@@ -117,8 +172,6 @@ Copy `.env.example` to `.env` and set:
 | `TURSO_DATABASE_URL` | none, required | `libsql://…` for Turso, or `file:local.db` for a local database |
 | `TURSO_AUTH_TOKEN` | empty | Required for a remote database |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | The queue |
-| `STALE_LISTING_HOURS` | `26` | Delist links unseen this long |
-| `STALE_SWEEP_INTERVAL_MINUTES` | `60` | How often to sweep |
 
 ## Migrations
 
@@ -183,6 +236,9 @@ exactly one row, so collecting it again updates that row.
 | `product_prices` | price change of a product | amount and currency, the newest 100 |
 | `homes` | home | operation, type, price, maintenance, area, rooms, district, address fingerprint, features, rental and room facts, active or delisted, first and last seen |
 | `home_sources` | `(domain, listing_id)` | the home it belongs to, link, price, active or delisted, first and last seen |
+| `home_source_searches` | link and search | that the search has shown the link |
+| `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why |
+| `collection_pages` | page of a run not judged yet | listing ids, problem, whether there is a next page; deleted once judged |
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
 | `schema_migrations` | migration | version, name, when it was applied |
 
@@ -205,8 +261,8 @@ See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) 
 
 ## Monitoring
 
-Besides `job_outcome`, the log shows queue counts every 30s, and product and home counts
-with each sweep.
+Besides `job_outcome`, the log shows queue counts every 30s, product and home counts every
+hour, and one line for each collection that was judged.
 
 ## Project Structure
 

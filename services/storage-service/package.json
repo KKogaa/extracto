@@ -6,6 +6,7 @@
   "scripts": {
     "test": "TURSO_DATABASE_URL=:memory: TURSO_AUTH_TOKEN= tsx --test test/*.test.ts",
     "migrate": "tsx src/turso/migrate-cli.ts",
+    "export": "tsx src/export-cli.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
@@ -26,8 +27,13 @@
     "dotenv": "^16.4.7"
   },
   "devDependencies": {
-    "@types/node": "^22.10.5",
+    "@types/node": "^24.19.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "8.0.0",
+    "parse5-parser-stream": "^8.1.1"
   }
 }

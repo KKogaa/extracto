@@ -106,4 +106,14 @@ test('rejects a submitted job with the reason, including a navigate action', asy
     await submit({ url: permitted, actions: [{ type: 'navigate', url: 'https://other.example.com/' }] }),
     [403, { error: 'No permission record for other.example.com' }],
   );
+
+  const collection = { search: 'https://other.example.com/', startedAt: '2026-01-02T03:04:05.000Z', page: 1, pages: 1 };
+  assert.deepEqual(await submit({ url: 'https://other.example.com/', collection }), [
+    403,
+    { error: 'No permission record for other.example.com' },
+  ]);
+  assert.deepEqual(await submit({ url: permitted, collection: { ...collection, search: permitted, pages: 0 } }), [
+    400,
+    { error: 'Invalid collection', details: ['pages must be an integer of 1 or more'] },
+  ]);
 });

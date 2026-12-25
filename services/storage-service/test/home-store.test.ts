@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { test, TestContext } from 'node:test';
 import type { Client } from '@libsql/client';
 import { createTursoClient } from '../src/turso/client';
+import { TursoCollectionStore } from '../src/turso/collection-store';
 import { TursoHomeStore } from '../src/turso/home-store';
 import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
-import type { RealEstateListing } from '../src/types/real-estate.types';
+import type { ListingKey, RealEstateListing } from '../src/types/real-estate.types';
 
 const at = (day: number) => new Date(Date.UTC(2026, 0, day));
 const seen = (day: number) => at(day).toISOString();
@@ -95,6 +96,22 @@ const states = async (client: Client) => ({
   home: (await homeRows(client)).map(({ active, delisted_at }) => [active, delisted_at !== null]),
   links: (await linkRows(client)).map(({ active, delisted_at }) => [active, delisted_at !== null]),
 });
+
+async function delistUnseenSince(t: TestContext, client: Client, day: number) {
+  t.mock.method(console, 'log', () => {});
+  const collections = new TursoCollectionStore(client);
+  const listings = (await linkRows(client)).map(({ domain, listing_id }) => [domain, listing_id] as ListingKey);
+  const pages = [listings, [['one.example.test', 'on the last page'] as ListingKey], []];
+  const readings = [0, 1, 2].flatMap((minute) => {
+    const startedAt = new Date(at(day).getTime() + minute * 60_000);
+    return pages.map((seen, index) => ({
+      startedAt,
+      page: { search: 'https://one.example.test/search', startedAt: startedAt.toISOString(), page: index + 1, pages: pages.length },
+      reading: { problem: null, listings: seen, unread: [], hasNextPage: index === 0 },
+    }));
+  });
+  for (const { page, reading, startedAt } of readings) await collections.recordPage(page, reading, startedAt);
+}
 
 test('missing facts are stored as NULL', async (t) => {
   const { client, store } = await emptyStore(t);
@@ -310,27 +327,31 @@ test('a link that contradicts its shared home leaves, and the first home keeps i
   ]);
 });
 
-test('a home is active until its last link is stale, and again when one returns', async (t) => {
+test('a home is active until its last link is inactive, and again with its history when one returns', async (t) => {
   const { client, store } = await emptyStore(t);
   await store.saveListings([flat()], at(1));
   await store.saveListings([elsewhere()], at(3));
 
-  assert.equal(await store.markStaleListingsInactive(at(2)), 1);
+  await delistUnseenSince(t, client, 2);
   assert.deepEqual(await states(client), { home: [[1, false]], links: [[0, true], [1, false]] });
 
-  assert.equal(await store.markStaleListingsInactive(at(4)), 1);
+  await delistUnseenSince(t, client, 4);
   assert.deepEqual(await states(client), { home: [[0, true]], links: [[0, true], [0, true]] });
   assert.deepEqual(await store.getStats(), { activeHomes: 0, delistedHomes: 1 });
+  const prices = await priceRows(client);
+  assert.equal(prices.length, 1);
 
   await store.saveListings([flat()], at(5));
   assert.deepEqual(await states(client), { home: [[1, false]], links: [[1, false], [0, true]] });
   assert.deepEqual(await store.getStats(), { activeHomes: 1, delistedHomes: 0 });
+  assert.deepEqual((await linkRows(client)).map(({ first_seen_at }) => first_seen_at), [seen(1), seen(3)]);
+  assert.deepEqual(await priceRows(client), prices);
 });
 
 test('a listing that returns with a new id joins its delisted home', async (t) => {
   const { client, store } = await emptyStore(t);
   await store.saveListings([flat()], at(1));
-  await store.markStaleListingsInactive(at(2));
+  await delistUnseenSince(t, client, 2);
 
   await store.saveListings([flat({ listingId: '900000002' })], at(3));
 
@@ -366,16 +387,15 @@ test('when one write of a page fails, nothing from the page is stored', async (t
   assert.equal(await store.saveListings([flat(asking(1400))], at(2)), 1);
 });
 
-test('saves and delistings started together run one at a time', async (t) => {
+test('saves started together run one at a time', async (t) => {
   const { client, store } = await emptyStore(t);
 
   await Promise.all([
     store.saveListings([flat()], at(1)),
     store.saveListings([elsewhere()], at(2)),
-    store.markStaleListingsInactive(at(2)),
   ]);
 
-  assert.deepEqual(await states(client), { home: [[1, false]], links: [[0, true], [1, false]] });
+  assert.deepEqual(await states(client), { home: [[1, false]], links: [[1, false], [1, false]] });
 });
 
 test('a new home gets an id of 24 lowercase letters', async (t) => {

@@ -30,12 +30,14 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
-    const entities = $('script[type="application/ld+json"]')
+    const blocks = $('script[type="application/ld+json"]')
       .toArray()
-      .flatMap((script) => findListings(parseJson($(script).text(), this.name)));
+      .map((script) => parseJson($(script).text(), this.name));
+    const entities = blocks.flatMap(findListings);
     if (entities.length === 0) throw new Error('no reader matches the page');
 
-    return entities.map((entity) => this.readEntity(entity, url));
+    const unreadable = blocks.filter((block) => block === undefined).map(() => ({}));
+    return [...entities.map((entity) => this.readEntity(entity, url)), ...unreadable];
   }
 
   private readEntity(entity: JsonObject, pageUrl: string): ListingCandidate {

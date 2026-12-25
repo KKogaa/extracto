@@ -1,8 +1,9 @@
 # Deploying to the Raspberry Pi
 
 Every merge to `master` is a deploy once the [one-time setup](#one-time-setup) is done. That
-includes merges made by unattended agents. The scheduler stays at 0 replicas and no permission
-record ships, so nothing is collected.
+includes merges made by unattended agents. The scheduler ships with 0 replicas and no
+permission record ships, so nothing is collected until you
+[turn the scheduler on](#turning-the-scheduler-on).
 
 This repo is public: keep passwords, tokens and addresses out of it, its issues and its logs.
 
@@ -196,7 +197,7 @@ sudo kubectl -n extracto get pods
 ```
 
 fetch-api, spider-worker, storage-service, `redis-0` and `mongodb-0` must be `Running`, with no
-scheduler.
+scheduler until you [turn it on](#turning-the-scheduler-on).
 
 Nobody has tested MongoDB on this Pi's system, so watch its first start (step 3 of
 [#81](https://github.com/KKogaa/extracto/issues/81)). After 10 minutes the `RESTARTS` column must
@@ -206,7 +207,7 @@ still say 0:
 sudo kubectl -n extracto get pod mongodb-0
 ```
 
-Nothing can be collected, so this must answer `403`:
+This address has no permission record, so this must answer `403`:
 
 ```bash
 sudo kubectl -n extracto port-forward svc/extracto-fetch-api 3000:3000 &
@@ -279,8 +280,25 @@ sudo kubectl -n extracto create configmap extracto-permissions \
   sudo kubectl apply -f -
 ```
 
-fetch-api and spider-worker read it within a few minutes, without a restart. Releases don't
+fetch-api and spider-worker read it within a few minutes, without a restart. storage-service
+reads it only when the [export](../README.md#export-for-encaja) runs. Releases don't
 touch it. To withdraw a source, set `withdrawnDate` on all its records and run the command again.
+
+## Turning the scheduler on
+
+1. [Add a permission record](#adding-permission-records) for each site whose owner allows
+   collection. The scheduler README lists
+   [the host and paths each plan needs](../services/scheduler/README.md#permission-each-plan-needs).
+2. Test one page per site: open the port as in [step 9](#9-check-the-result) and send one search
+   address of the plan to `/fetch`. The storage-service
+   [log](../services/storage-service/README.md#where-to-see-failures) says how many listings were
+   saved in the database. RoommatesPeru's page saves none yet.
+3. In one pull request, set `replicas: 1` in `services/scheduler/k8s/deployment.yaml` and make
+   `deploy/check.sh` and `deploy/check.test.sh`, which require 0, require 1. Also update this page,
+   the main README and the scheduler README, which say the scheduler is off. Merging it starts
+   each enabled plan at its next start time.
+
+To turn it off, change it back and merge. Flux undoes a manual `kubectl scale`.
 
 ## Renewing the tokens
 

@@ -49,7 +49,7 @@ for (const { name, domain, fixture } of SITES) {
   test(`${name}: sends a page without cards or structured data to review`, async () => {
     const log = mock.method(console, 'log', () => {});
     const save = async () => assert.fail('nothing to save');
-    const outcomes = new JobOutcomeService({ saveProducts: save }, { saveListings: save });
+    const outcomes = new JobOutcomeService({ saveProducts: save }, { saveListings: save }, { recordPage: save });
 
     await outcomes.recordFetched({ jobId: 'job', url: search, html: '<p>nothing here</p>', fetchedAt: new Date() });
 
@@ -57,3 +57,59 @@ for (const { name, domain, fixture } of SITES) {
     assert.deepEqual([state, reason], ['needs_review', 'No listings extracted: no listings on the page']);
   });
 }
+
+const postingCard = (link: string, location = 'Valle Inventado') => `<div data-id="900000001" data-to-posting="${link}">
+  <div data-qa="POSTING_CARD_PRICE">S/ 1,500</div>
+  <div data-qa="POSTING_CARD_LOCATION">${location}</div>
+  <div data-qa="POSTING_CARD_DESCRIPTION">Aviso inventado</div>
+</div>`;
+const readCard = (link: string, search: string) =>
+  new RealEstateExtractorService().extractListings(postingCard(link), search).listings[0];
+
+test('Urbania: in a search of every property type, only a link that states a home gives a whole home', () => {
+  const read = (slug: string) => {
+    const link = `/inmueble/clasificado/${slug}-900000001`;
+    const listing = readCard(link, 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lince--lima--lima?page=2');
+    return [listing.operation, listing.rentalUnit];
+  };
+  const homes = ['invented-alquiler-de-departamento-en-valle-inventado', 'invented-alquiler-de-casa-en-valle-inventado'];
+  const others = [
+    'invented-alquiler-de-habitacion-en-casas-inventadas',
+    'invented-alquiler-de-oficina-en-valle-inventado',
+    'invented-habitacion-amoblada-casa-familiar',
+    'invented-alquiler-de-casa-oficina-en-valle-inventado',
+    'invented-habitacion-alquiler-de-casa-en-valle-inventado',
+    'invented',
+  ];
+
+  for (const slug of homes) assert.deepEqual(read(slug), ['rent', 'whole_home'], slug);
+  for (const slug of others) assert.deepEqual(read(slug), ['rent', 'unknown'], slug);
+});
+
+test('Urbania: a district search keeps the district that each card shows', () => {
+  const search = 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lince--lima--lima';
+  const districtOf = (location: string) =>
+    new RealEstateExtractorService().extractListings(postingCard('/inmueble/clasificado/invented-900000001', location), search).listings[0].district;
+
+  assert.equal(districtOf('Lince, Lima'), 'Lince');
+  assert.equal(districtOf('Zona Azul, Jesús María, Lima, Lima'), 'Jesús María');
+});
+
+test('Adondevivir: every page of the search gives the operation and the type', () => {
+  for (const page of ['', '-pagina-2']) {
+    const search = `https://www.adondevivir.com/departamentos-en-alquiler-en-lince${page}.html`;
+    const listing = readCard('/propiedades/clasificado/invented-de-estreno-900000001.html', search);
+
+    assert.deepEqual([listing.operation, listing.propertyType, listing.rentalUnit], ['rent', 'apartment', 'whole_home']);
+  }
+});
+
+test('Adondevivir: the number before .html ties a card to its structured data', () => {
+  const link = '/propiedades/clasificado/invented-900000001.html';
+  const entity = { url: link, datePosted: '3/4/26' };
+  const data = JSON.stringify({ '@type': 'RealEstateListing', mainEntity: [entity] });
+  const html = `<script type="application/ld+json">${data}</script>${postingCard(link)}`;
+  const [candidate] = new PostingCardStrategy('Adondevivir', 'adondevivir.com').extract(html, 'https://www.adondevivir.com/invented.html');
+
+  assert.equal(candidate.publishedAt, '2026-03-04');
+});
