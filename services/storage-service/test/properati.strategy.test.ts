@@ -43,11 +43,18 @@ test('either sign of a project is enough to leave it out', () => {
     ['<span>PROYECTO</span>', ''],
     ['Desde S/.700', 'S/.700'],
     ['<div data-test="snippet__price">Desde S/.700', '<b>Desde</b><div data-test="snippet__price">S/.700'],
+    ['<span>PROYECTO</span>\n      <a data-test="snippet__title">Departamento en Alquiler en Zona Azul</a>\n      <div data-test="snippet__price">Desde S/.700', '<div data-test="snippet__price">A partir de S/.700'],
   ];
 
   for (const [sign, without] of signs) {
     assert.deepEqual(extract(PAGE.replace(sign, without)).unread, [['properati.com.pe', 'inv-3']], sign);
   }
+});
+
+test('reads the type of a title with a second word before the operation', () => {
+  const typeOf = (kind: string) => extract(PAGE.replace('Casa en Alquiler', `${kind} en Alquiler`)).listings[0].propertyType;
+
+  assert.deepEqual([typeOf('Departamento amoblado'), typeOf('Local comercial')], ['apartment', 'commercial']);
 });
 
 test('a title that offers a room gives a room without the facts of the home', () => {

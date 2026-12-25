@@ -154,7 +154,9 @@ the structure seen on one search page per site on 2026-12-25. Not known yet:
 - **Urbania:** whether `PAGING_NEXT` disappears on the last page. If it stays, every run is
   incomplete and nothing is delisted.
 - **Properati:** how bathrooms and area are marked. They are read only from a text such as
-  "2 baños" or "80 m²" inside `div.properties`; any other form leaves them empty.
+  "2 baños" or "80 m²" inside `div.properties`; any other form leaves them empty. Three more forms
+  are guesses: a title such as "Departamento en Alquiler …" (it gives the home type), bedrooms as
+  "3" or "3 dormitorios", and a location that ends "<district>, Lima, Lima".
 - **Roomver:** whether the number in `compare-<id>` is the "ID" of the listing's page, so neither
   is used. A card does not say what is rented: "En departamento" is where the room is, so only the
   title decides, and without words for a room it stays `unknown`. It is also not known whether a

@@ -14,7 +14,7 @@ const NUMBER = String.raw`\d(?:(?:[\d.,]|\s(?=\d{3}(?!\d)))*\d)?`;
 const SOLES = String.raw`S\/\.?`;
 const DOLLARS = String.raw`(?<![A-Z])(?:USD|US\$|U\$S|\$)`;
 const NO_SIGN = '';
-const OPEN_ENDED_PRICE = /desde|hasta|a partir de/i;
+export const OPEN_ENDED_PRICE = /desde|hasta|a partir de/i;
 
 export const TOTAL_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2](?!\s*cub)/i;
 const BUILT_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2]\s*cub/i;

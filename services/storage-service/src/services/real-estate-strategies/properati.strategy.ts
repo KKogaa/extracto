@@ -3,6 +3,7 @@ import type { ExtractionStrategy, ListingCandidate } from '../../types/real-esta
 import {
   BATHROOMS,
   findWord,
+  OPEN_ENDED_PRICE,
   OPERATION_WORDS,
   ownDistrict,
   PROPERTY_TYPE_WORDS,
@@ -13,7 +14,7 @@ import {
 
 type Card = ReturnType<CheerioAPI>;
 
-const KIND_IN_TITLE = /^(\p{L}+) en (?:alquiler|venta)\b/iu;
+const KIND_IN_TITLE = /^(\p{L}+(?: \p{L}+)?) en (?:alquiler|venta)\b/iu;
 const BEDROOMS = /^(\d+)(?:\s*(?:dorm|hab)\D*)?$/i;
 const PROJECT = /^(?:proyecto$|desde(?:$|\s*(?:S\/|US|\$)))/i;
 
@@ -42,7 +43,8 @@ export class ProperatiStrategy implements ExtractionStrategy {
       domain: this.domain,
       url: link && URL.canParse(link, pageUrl) ? new URL(link, pageUrl).href : undefined,
     };
-    if (textsOf('*').some((text) => PROJECT.test(text))) return source;
+    const price = factOf('snippet__price');
+    if (OPEN_ENDED_PRICE.test(price) || textsOf('*').some((text) => PROJECT.test(text))) return source;
 
     const title = factOf('snippet__title');
     const kind = title.match(KIND_IN_TITLE)?.[1];
@@ -52,7 +54,7 @@ export class ProperatiStrategy implements ExtractionStrategy {
       ...source,
       operation: findWord(OPERATION_WORDS, [title, new URL(pageUrl).pathname]),
       propertyType: findWord(PROPERTY_TYPE_WORDS, [kind]),
-      price: readMoney(factOf('snippet__price')),
+      price: readMoney(price),
       bedrooms: factOf('bedrooms-value').match(BEDROOMS)?.[1],
       bathrooms: readLabel(properties, BATHROOMS),
       areaM2: readLabel(properties, TOTAL_AREA),

@@ -88,6 +88,12 @@ test('takes the district from the page, spelled as in the address when it is the
   assert.deepEqual(listings.map(({ district }) => district), ['Válle Inventado', 'Valle Inventado']);
 });
 
+test('spells a district with its accents when the address does not name it', () => {
+  const { listings } = extract(DISTRICT_PAGE, 'https://www.roomver.com/distrito/san-martin-de-porres/');
+
+  assert.equal(listings[1].district, 'San Martín de Porres');
+});
+
 test('only words that offer a room say what a card rents, not its place in an apartment', () => {
   const { listings } = extract(DISTRICT_PAGE, DISTRICT);
 

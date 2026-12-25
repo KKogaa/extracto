@@ -11,6 +11,12 @@ const LISTING_PATH = /^\/aquilerhabitaciones\/([^/]+)\/?$/i;
 const DISTRICT_PATH = /^\/distrito\/([^/]+)/i;
 const MONTHLY_SOLES = /^([\d.,]+) ?s\/\.? ?\/ ?mes$/;
 const LOWERCASE_WORDS = ['de', 'del'];
+const ACCENTED_DISTRICTS = new Map([
+  ['brena', 'Breña'],
+  ['jesus-maria', 'Jesús María'],
+  ['rimac', 'Rímac'],
+  ['san-martin-de-porres', 'San Martín de Porres'],
+]);
 const PERSON_LOOKING = 'personas buscando habitacion';
 const COUNTRY = 'peru';
 
@@ -102,7 +108,7 @@ function readMonthlySoles(text: string): { amount: string; currency: 'PEN' } | u
 function districtOf(address: string, slug: string): string {
   const words = slug.toLowerCase().split('-').filter(Boolean);
   const spelled = address.split(',').find((part) => plain(part) === words.join(' '));
-  return spelled ?? words.map(capitalize).join(' ');
+  return spelled ?? ACCENTED_DISTRICTS.get(slug.toLowerCase()) ?? words.map(capitalize).join(' ');
 }
 
 function capitalize(word: string, index: number): string {
