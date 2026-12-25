@@ -14,6 +14,8 @@ if [[ $found != *"$image: not found"* ]]; then
   exit 1
 fi
 
-docker build -t "$image" "services/$service"
+docker build -t "$image" \
+  --label org.opencontainers.image.source=https://github.com/KKogaa/extracto \
+  "services/$service"
 "$scripts/smoke-image.sh" "$service" "$image"
 docker push "$image"

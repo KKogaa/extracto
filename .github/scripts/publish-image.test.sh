@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/repo/services/scheduler/k8s"
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
-echo "$1" >>"$DOCKER_CALLS"
+echo "$*" >>"$DOCKER_CALLS"
 case "$1" in
   buildx)
     [[ $REGISTRY == published ]] && exit 0
@@ -35,12 +35,14 @@ expect_calls() {
   local name=$1 expected_status=$2 expected_calls=$3 status=0
   : >"$DOCKER_CALLS"
   REGISTRY=$4 SMOKE=$5 "$scripts/publish-image.sh" scheduler >/dev/null 2>&1 || status=$?
-  expect_equal "$name" "$status $(paste -sd ' ' "$DOCKER_CALLS")" "$expected_status $expected_calls"
+  expect_equal "$name" "$status $(cut -d ' ' -f 1 "$DOCKER_CALLS" | paste -sd ' ')" "$expected_status $expected_calls"
 }
 
 expect_equal 'the tag ignores commits that only change k8s/' \
-  "$("$scripts/image-ref.sh" scheduler)" "ghcr.io/kkogaa/extracto-scheduler:$code"
+  "$("$scripts/image-ref.sh" scheduler)" "ghcr.io/kkogaa/extracto/scheduler:$code"
 expect_calls 'a missing tag is built, smoke tested and pushed' 0 'buildx build run push' missing pass
+expect_equal 'the image is linked to the repo' \
+  "$(grep -c '^build .*--label org.opencontainers.image.source=https://github.com/KKogaa/extracto ' "$DOCKER_CALLS")" 1
 expect_calls 'a published tag is left alone' 0 'buildx' published pass
 expect_calls 'an image that fails its smoke test is not pushed' 1 'buildx build run' missing fail
 expect_calls 'a registry error does not count as a missing tag' 1 'buildx' refused pass

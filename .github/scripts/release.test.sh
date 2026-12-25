@@ -36,7 +36,7 @@ expect_equal 'the first release creates the branch' "$(deploy_log)" "release $fi
 expect_equal 'the branch holds only the manifests' \
   "$(git -C "$work/origin" ls-tree -r --name-only deploy)" 'release/manifests.yaml'
 expect_equal 'all four images have the tag of their last commit' \
-  "$(git -C "$work/origin" show deploy:release/manifests.yaml | grep -c "image: ghcr.io/kkogaa/extracto-.*:${first:0:12}$")" 4
+  "$(git -C "$work/origin" show deploy:release/manifests.yaml | grep -c "image: ghcr.io/kkogaa/extracto/.*:${first:0:12}$")" 4
 
 commit_all 'change nothing that is deployed'
 git push --quiet origin master

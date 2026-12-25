@@ -176,7 +176,7 @@ whose folder changed (`fixtures/` changes also count for `storage-service`), and
 tests the shared type shapes in `contracts/`.
 
 On `master` it always tests all four services. If everything passes, `publish` pushes the
-missing images to GHCR for `linux/arm64`, and `release` commits the rendered manifests to
+missing images to GHCR for `linux/arm64` as `ghcr.io/kkogaa/extracto/<service>`, and `release` commits the rendered manifests to
 branch `deploy`, one commit per release. To go back, run the **Roll back** workflow. By
 default it restores the release before the latest. Only these workflows write to `deploy`.
 

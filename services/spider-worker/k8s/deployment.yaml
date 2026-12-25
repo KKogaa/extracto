@@ -19,7 +19,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
       - name: worker
-        image: ghcr.io/kkogaa/extracto-spider-worker:64eeaad
+        image: ghcr.io/kkogaa/extracto/spider-worker:64eeaad
         imagePullPolicy: IfNotPresent
         env:
         - name: REDIS_HOST
