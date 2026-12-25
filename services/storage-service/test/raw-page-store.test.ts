@@ -7,6 +7,7 @@ import { RawPageCollection, RawPageRecord, RawPageStore } from '../src/raw-pages
 import type { FetchResult } from '../src/types';
 
 const day = (number: number) => new Date(Date.UTC(2026, 0, number));
+const LIMITS = { deadlineMs: 9_000, maxContentBytes: 15 * 1024 * 1024 };
 const SECRETS = /invented-host|invented-user|invented-password/;
 
 const page = (jobId: string, facts: Partial<FetchResult> = {}): FetchResult => ({
@@ -48,7 +49,7 @@ function fakeCollection() {
 
 function newStore() {
   const { pages, records } = fakeCollection();
-  return { store: new RawPageStore(pages), records };
+  return { store: new RawPageStore(pages, LIMITS), records };
 }
 
 const COMPLETED = { state: 'completed', reason: null, parserVersion: 1 } as const;
@@ -173,7 +174,7 @@ for (const [operation, call] of calls) {
       name: 'MongoServerError',
       codeName: 'AuthenticationFailed',
     });
-    const store = new RawPageStore(collectionThat(() => Promise.reject(refused)));
+    const store = new RawPageStore(collectionThat(() => Promise.reject(refused)), LIMITS);
 
     await assert.rejects(call(store), (error: Error) => {
       assert.equal(error.message, `Raw page ${operation} failed: MongoServerError AuthenticationFailed`);
@@ -191,7 +192,8 @@ for (const [operation, call] of calls) {
       collectionThat(() => {
         reached();
         return new Promise<never>(() => {});
-      })
+      }),
+      LIMITS
     );
     let failure: Error | undefined;
     const pending = call(store).catch((error: Error) => (failure = error));

@@ -22,9 +22,9 @@ test('under npm test the database is in memory, whatever a .env file says', asyn
 
   assert.equal(process.env.DOTENV_WAS_READ, 'yes');
   assert.deepEqual(CONFIG.turso, { url: ':memory:', authToken: '' });
-  assert.deepEqual(CONFIG.mongodb, {
-    url: process.env.MONGODB_URL,
-    user: process.env.MONGODB_USER,
-    password: process.env.MONGODB_PASSWORD,
-  });
+  const { url, user, password } = CONFIG.mongodb;
+  assert.deepEqual(
+    { url, user, password },
+    { url: process.env.MONGODB_URL, user: process.env.MONGODB_USER, password: process.env.MONGODB_PASSWORD },
+  );
 });

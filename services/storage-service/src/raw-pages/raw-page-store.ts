@@ -41,9 +41,10 @@ export interface WaitingPage {
   collection?: CollectionPage;
 }
 
-const DEADLINE_MS = 9_000;
-// A MongoDB document holds 16 MiB; the rest of it is left for the other fields.
-const MAX_CONTENT_BYTES = 15 * 1024 * 1024;
+export interface RawPageLimits {
+  deadlineMs: number;
+  maxContentBytes: number;
+}
 
 class NoAnswerError extends Error {
   override name = 'no answer in time';
@@ -55,6 +56,7 @@ const decompress = promisify(gunzip);
 export class RawPageStore {
   constructor(
     private readonly pages: RawPageCollection,
+    private readonly limits: RawPageLimits,
     readonly close: () => Promise<void> = async () => {}
   ) {}
 
@@ -69,18 +71,18 @@ export class RawPageStore {
       fetchedAt: new Date(fetchedAt),
       storedAt: new Date(),
       compressedSize: content.length,
-      ...(content.length <= MAX_CONTENT_BYTES
+      ...(content.length <= this.limits.maxContentBytes
         ? { content: new Binary(content), state: 'waiting' }
         : { state: 'failed', reason: `The page is too large to store: ${content.length} bytes compressed` }),
     };
 
-    await withinDeadline('save', () =>
+    await this.withinDeadline('save', () =>
       this.pages.updateOne({ _id: jobId }, { $setOnInsert: record }, { upsert: true })
     );
   }
 
   async nextWaiting(): Promise<WaitingPage | null> {
-    const record = await withinDeadline('read', async () => {
+    const record = await this.withinDeadline('read', async () => {
       await this.pages.createIndex({ state: 1, fetchedAt: 1 });
       return this.pages.findOne({ state: 'waiting' }, { sort: { fetchedAt: 1 } });
     });
@@ -89,7 +91,25 @@ export class RawPageStore {
 
   async recordOutcome(jobId: string, { state, reason, parserVersion }: PageOutcome): Promise<void> {
     const outcome = { state, reason, parserVersion, processedAt: new Date() };
-    await withinDeadline('outcome', () => this.pages.updateOne({ _id: jobId }, { $set: outcome }));
+    await this.withinDeadline('outcome', () => this.pages.updateOne({ _id: jobId }, { $set: outcome }));
+  }
+
+  /**
+   * The driver's messages name hosts and users, so only the error's kind is passed on, without the cause.
+   */
+  private async withinDeadline<T>(operation: string, call: () => Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new NoAnswerError()), this.limits.deadlineMs);
+    });
+
+    try {
+      return await Promise.race([call(), deadline]);
+    } catch (error) {
+      throw new Error(`Raw page ${operation} failed: ${kindOf(error)}`);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -102,24 +122,6 @@ async function toWaitingPage(record: RawPageRecord): Promise<WaitingPage> {
     result: { jobId, url, statusCode: statusCode ?? undefined, fetchedAt, html, extractedData },
     collection: collection ?? undefined,
   };
-}
-
-/**
- * The driver's messages name hosts and users, so only the error's kind is passed on, without the cause.
- */
-async function withinDeadline<T>(operation: string, call: () => Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new NoAnswerError()), DEADLINE_MS);
-  });
-
-  try {
-    return await Promise.race([call(), deadline]);
-  } catch (error) {
-    throw new Error(`Raw page ${operation} failed: ${kindOf(error)}`);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 function kindOf(error: unknown): string {

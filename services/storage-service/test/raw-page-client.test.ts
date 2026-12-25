@@ -1,21 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { CONFIG } from '../src/config';
 import { createRawPageStore } from '../src/raw-pages/client';
 
-const CONFIG = { url: 'mongodb://invented-db.invalid', user: 'invented-user', password: 'invented-password' };
+const SETTINGS = {
+  ...CONFIG.mongodb,
+  url: 'mongodb://invented-db.invalid',
+  user: 'invented-user',
+  password: 'invented-password',
+};
 
 test('each missing setting is named and no value is printed', () => {
-  assert.throws(() => createRawPageStore({ ...CONFIG, url: '' }), { message: 'MONGODB_URL is not set' });
-  assert.throws(() => createRawPageStore({ ...CONFIG, user: '' }), { message: 'MONGODB_USER is not set' });
-  assert.throws(() => createRawPageStore({ ...CONFIG, password: '' }), { message: 'MONGODB_PASSWORD is not set' });
+  assert.throws(() => createRawPageStore({ ...SETTINGS, url: '' }), { message: 'MONGODB_URL is not set' });
+  assert.throws(() => createRawPageStore({ ...SETTINGS, user: '' }), { message: 'MONGODB_USER is not set' });
+  assert.throws(() => createRawPageStore({ ...SETTINGS, password: '' }), { message: 'MONGODB_PASSWORD is not set' });
 });
 
 test('a URL the driver refuses is not quoted back', () => {
-  assert.throws(() => createRawPageStore({ ...CONFIG, url: 'invented-secret-value' }), {
+  assert.throws(() => createRawPageStore({ ...SETTINGS, url: 'invented-secret-value' }), {
     message: 'MONGODB_URL is not a usable MongoDB URL',
   });
 });
 
+test('every call and every connection attempt ends within 10 seconds', () => {
+  const { deadlineMs, connectTimeoutMs, socketTimeoutMs, maxContentBytes } = CONFIG.mongodb;
+
+  assert.ok(Math.max(deadlineMs, connectTimeoutMs, socketTimeoutMs) < 10_000);
+  assert.ok(maxContentBytes < 16 * 1024 * 1024);
+});
+
 test('creating a store does not connect, and it can be closed', async () => {
-  await createRawPageStore(CONFIG).close();
+  await createRawPageStore(SETTINGS).close();
 });

@@ -1,33 +1,34 @@
 import { MongoClient } from 'mongodb';
-import { RawPageRecord, RawPageStore } from './raw-page-store';
+import { RawPageLimits, RawPageRecord, RawPageStore } from './raw-page-store';
 
-export interface MongoConfig {
+export interface MongoConfig extends RawPageLimits {
   url: string;
   user: string;
   password: string;
+  database: string;
+  collection: string;
+  connectTimeoutMs: number;
+  socketTimeoutMs: number;
 }
 
-const DATABASE = 'extracto';
-const COLLECTION = 'raw_pages';
-const CONNECT_TIMEOUT_MS = 5_000;
-const SOCKET_TIMEOUT_MS = 9_000;
-
-export function createRawPageStore({ url, user, password }: MongoConfig): RawPageStore {
+export function createRawPageStore(config: MongoConfig): RawPageStore {
+  const { url, user, password } = config;
   if (!url) throw new Error('MONGODB_URL is not set');
   if (!user) throw new Error('MONGODB_USER is not set');
   if (!password) throw new Error('MONGODB_PASSWORD is not set');
 
-  const client = connectionTo(url, user, password);
-  return new RawPageStore(client.db(DATABASE).collection<RawPageRecord>(COLLECTION), () => client.close());
+  const client = connectionTo(config);
+  const pages = client.db(config.database).collection<RawPageRecord>(config.collection);
+  return new RawPageStore(pages, config, () => client.close());
 }
 
-function connectionTo(url: string, username: string, password: string): MongoClient {
+function connectionTo({ url, user, password, connectTimeoutMs, socketTimeoutMs }: MongoConfig): MongoClient {
   try {
     return new MongoClient(url, {
-      auth: { username, password },
-      serverSelectionTimeoutMS: CONNECT_TIMEOUT_MS,
-      connectTimeoutMS: CONNECT_TIMEOUT_MS,
-      socketTimeoutMS: SOCKET_TIMEOUT_MS,
+      auth: { username: user, password },
+      serverSelectionTimeoutMS: connectTimeoutMs,
+      connectTimeoutMS: connectTimeoutMs,
+      socketTimeoutMS: socketTimeoutMs,
     });
   } catch {
     throw new Error('MONGODB_URL is not a usable MongoDB URL');
