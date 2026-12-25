@@ -18,7 +18,14 @@ export const CONFIG = {
     concurrency: parseInt(process.env.QUEUE_CONCURRENCY || '5', 10),
   },
   browser: {
-    contactUrl: 'https://github.com/KKogaa/extracto',
+    // The full Chromium build: the default headless shell names itself in its client hints.
+    channel: 'chromium',
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-blink-features=AutomationControlled',
+    ],
     viewport: { width: 1920, height: 1080 },
     locale: 'es-PE',
   },

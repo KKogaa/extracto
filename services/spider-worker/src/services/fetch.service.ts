@@ -6,8 +6,6 @@ import { permissionRefusal, requestedUrls } from '../permissions/permission-reco
 import { ActionExecutor } from './action-executor.service';
 import { watchSiteStatus } from './collection-error';
 
-const { version } = require('../../package.json');
-
 export class FetchService {
   private browser: Browser | null = null;
   private userAgent = '';
@@ -21,28 +19,23 @@ export class FetchService {
   async initialize(): Promise<void> {
     this.browser = await chromium.launch({
       headless: true,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-      ],
+      channel: CONFIG.browser.channel,
+      args: [...CONFIG.browser.args],
     });
     const session = await this.browser.newBrowserCDPSession();
     const { userAgent } = await session.send('Browser.getVersion');
     await session.detach();
-    this.userAgent = `${userAgent} extracto/${version} (+${CONFIG.browser.contactUrl})`;
+    this.userAgent = userAgent.replace('HeadlessChrome/', 'Chrome/');
     this.guard = await NavigationGuard.attach(this.browser, this.permissionRecordsPath);
     console.log('Playwright browser initialized');
   }
 
   private newContext(headers: Record<string, string>): Promise<BrowserContext> {
-    const extraHTTPHeaders = Object.fromEntries(
-      Object.entries(headers).filter(([name]) => !/^(user-agent$|sec-ch-ua)/i.test(name))
-    );
+    const jobUserAgent = Object.entries(headers).find(([name]) => name.toLowerCase() === 'user-agent')?.[1];
 
     return this.browser!.newContext({
-      extraHTTPHeaders,
-      userAgent: this.userAgent,
+      extraHTTPHeaders: headers,
+      userAgent: jobUserAgent ?? this.userAgent,
       viewport: CONFIG.browser.viewport,
       locale: CONFIG.browser.locale,
       serviceWorkers: 'block',
