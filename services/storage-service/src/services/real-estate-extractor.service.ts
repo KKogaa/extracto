@@ -1,5 +1,8 @@
 import type { ExtractionStrategy, RealEstateExtractionResult } from '../types/real-estate.types';
+import { normalizeListings } from './listing-normalizer';
 import { UrbaniaStrategy } from './real-estate-strategies/urbania.strategy';
+
+const PROPERTY_DOMAINS = ['urbania.pe', 'adondevivir.com', 'properati.com.pe', 'nexoinmobiliario.pe'];
 
 export class RealEstateExtractorService {
   private strategies: ExtractionStrategy[] = [];
@@ -12,16 +15,17 @@ export class RealEstateExtractorService {
     this.strategies.push(strategy);
   }
 
-  extractListings(data: any, url: string, jobId?: string): RealEstateExtractionResult {
+  extractListings(html: string, url: string): RealEstateExtractionResult {
     const errors: string[] = [];
 
     try {
-      const strategy = this.findStrategy(data, url);
+      const strategy = this.strategies.find(({ domain }) => isOnDomain(url, domain));
 
       if (!strategy) {
         errors.push('No strategy found for this real estate site');
         return {
           listings: [],
+          rejections: [],
           metadata: {
             totalExtracted: 0,
             source: url,
@@ -31,10 +35,11 @@ export class RealEstateExtractorService {
         };
       }
 
-      const listings = strategy.extract(data, url, jobId);
+      const { listings, rejections } = normalizeListings(strategy.extract(html, url));
 
       return {
         listings,
+        rejections,
         metadata: {
           totalExtracted: listings.length,
           source: url,
@@ -50,6 +55,7 @@ export class RealEstateExtractorService {
 
       return {
         listings: [],
+        rejections: [],
         metadata: {
           totalExtracted: 0,
           source: url,
@@ -60,28 +66,17 @@ export class RealEstateExtractorService {
     }
   }
 
-  private findStrategy(data: any, url: string): ExtractionStrategy | null {
-    for (const strategy of this.strategies) {
-      if (strategy.canHandle(data, url)) {
-        return strategy;
-      }
-    }
-
-    return null;
-  }
-
   getRegisteredStrategies(): string[] {
     return this.strategies.map((s) => s.name);
   }
 
   isRealEstateSite(url: string): boolean {
-    const realEstateDomains = [
-      'urbania.pe',
-      'adondevivir.com',
-      'properati.com.pe',
-      'nexoinmobiliario.pe',
-    ];
-
-    return realEstateDomains.some(domain => url.includes(domain));
+    return PROPERTY_DOMAINS.some((domain) => isOnDomain(url, domain));
   }
+}
+
+function isOnDomain(url: string, domain: string): boolean {
+  if (!URL.canParse(url)) return false;
+  const { hostname } = new URL(url);
+  return hostname === domain || hostname.endsWith(`.${domain}`);
 }

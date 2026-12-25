@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { normalizeListings } from '../src/services/listing-normalizer';
+import type { ListingCandidate } from '../src/types/real-estate.types';
+
+const evidence = { source: 'words', value: 'alquilo habitacion' };
+const candidate = (facts: ListingCandidate = {}): ListingCandidate => ({
+  listingId: '900000001',
+  domain: 'urbania.pe',
+  url: 'https://urbania.pe/inmueble/invented-900000001',
+  price: { amount: 1500, currency: 'PEN' },
+  ...facts,
+});
+const normalize = (facts: ListingCandidate) => normalizeListings([candidate(facts)]).listings[0];
+
+test('leaves every fact that is not stated missing', () => {
+  assert.deepEqual(normalizeListings([candidate()]), {
+    listings: [
+      {
+        listingId: '900000001',
+        domain: 'urbania.pe',
+        url: 'https://urbania.pe/inmueble/invented-900000001',
+        operation: 'other',
+        propertyType: 'other',
+        price: { amount: 1500, currency: 'PEN', usdAmount: null },
+        maintenance: null,
+        areaM2: null,
+        bedrooms: null,
+        bathrooms: null,
+        district: null,
+        balcony: null,
+        parking: null,
+        petsAllowed: null,
+        furnished: null,
+        publishedAt: null,
+        rentalUnit: 'unknown',
+        roommateOption: null,
+        rentalEvidence: null,
+        bathroomType: null,
+        maxOccupants: null,
+        currentHousemates: null,
+        tenantPreference: null,
+        billsIncluded: null,
+        minimumStayMonths: null,
+        visitorsAllowed: null,
+        smokingAllowed: null,
+        sharedAreas: null,
+        addressKey: null,
+      },
+    ],
+    rejections: [],
+  });
+});
+
+test('keeps every valid fact', () => {
+  const stated = {
+    operation: 'rent',
+    propertyType: 'apartment',
+    price: { amount: 1500, currency: 'PEN', usdAmount: 400 },
+    maintenance: { amount: 120.5, currency: 'PEN' },
+    areaM2: 60.5,
+    bedrooms: 2,
+    bathrooms: 1,
+    district: 'Valle Inventado',
+    balcony: true,
+    parking: false,
+    petsAllowed: true,
+    furnished: false,
+    publishedAt: '2026-03-04',
+    rentalUnit: 'whole_home',
+    roommateOption: false,
+    rentalEvidence: { source: 'category', value: 'departamento' },
+    bathroomType: 'private',
+    maxOccupants: 2,
+    currentHousemates: 0,
+    tenantPreference: 'Solo estudiantes',
+    billsIncluded: 'some',
+    minimumStayMonths: 6,
+    visitorsAllowed: true,
+    smokingAllowed: false,
+    sharedAreas: ['kitchen', 'patio'],
+  };
+
+  assert.deepEqual(normalize(stated), { ...normalize({}), ...stated });
+});
+
+test('turns unreadable facts into missing ones', () => {
+  const unreadable = {
+    operation: 'swap',
+    propertyType: 'toString',
+    maintenance: { amount: 0, currency: 'PEN' },
+    areaM2: 'grande',
+    bedrooms: 1.5,
+    bathrooms: -1,
+    district: 'x'.repeat(61),
+    balcony: 'yes',
+    parking: 'yes',
+    petsAllowed: 1,
+    furnished: {},
+    publishedAt: '2026-02-31',
+    rentalUnit: 'castle',
+    roommateOption: 'yes',
+    rentalEvidence: { source: 'guess', value: 'x' },
+    bathroomType: 'big',
+    maxOccupants: 0,
+    currentHousemates: Number.NaN,
+    tenantPreference: 'x'.repeat(41),
+    billsIncluded: true,
+    minimumStayMonths: 0,
+    visitorsAllowed: 'no',
+    smokingAllowed: null,
+    sharedAreas: ['roof'],
+    addressKey: 'Calle Imaginaria 123',
+  };
+
+  assert.deepEqual(normalize(unreadable), normalize({}));
+});
+
+test('never stores the address, texts, photos or contacts', () => {
+  const extra = {
+    address: 'Calle Imaginaria 123',
+    category: 'departamentos',
+    title: 'Aviso inventado',
+    description: 'Texto inventado',
+    images: ['https://images.example.test/1.jpg'],
+    contact: { name: 'Persona Inventada' },
+  };
+
+  assert.deepEqual(normalize(extra), normalize({}));
+});
+
+test('reads prices without guessing', () => {
+  const cases: [unknown, unknown][] = [
+    [{ amount: '1,500', currency: 'USD' }, { amount: 1500, currency: 'USD', usdAmount: null }],
+    [{ amount: 1500, currency: 'EUR' }, { amount: 1500, currency: null, usdAmount: null }],
+    [{ amount: 1500 }, { amount: 1500, currency: null, usdAmount: null }],
+    [{ amount: ['900', '900'], currency: 'PEN' }, { amount: 900, currency: 'PEN', usdAmount: null }],
+    [{ amount: ['900', '1,200'], currency: 'PEN' }, null],
+    [{ amount: [900, undefined], currency: 'PEN' }, null],
+    [{ amount: [], currency: 'PEN' }, null],
+    [{ amount: '1.500', currency: 'PEN' }, null],
+    [{ amount: 0, currency: 'PEN' }, null],
+    [undefined, null],
+  ];
+
+  for (const [price, expected] of cases) assert.deepEqual(normalize({ price, areaM2: 50 }).price, expected);
+});
+
+test('keeps an unknown maintenance currency missing and accepts included maintenance', () => {
+  assert.deepEqual(normalize({ maintenance: { amount: 100 } }).maintenance, { amount: 100, currency: null });
+  assert.equal(normalize({ maintenance: 'included' }).maintenance, 'included');
+});
+
+test('keeps a studio at 0 bedrooms', () => {
+  assert.equal(normalize({ bedrooms: 0 }).bedrooms, 0);
+});
+
+test('turns a parking count into yes, no or missing', () => {
+  assert.deepEqual(
+    [2, '1', 0, undefined].map((parking) => normalize({ parking }).parking),
+    [true, true, false, null],
+  );
+});
+
+test('rejects what has no id, no link or no main fact, and counts each reason', () => {
+  const { listings, rejections } = normalizeListings([
+    candidate({ listingId: undefined }),
+    candidate({ listingId: ' ' }),
+    candidate({ url: undefined }),
+    candidate({ url: 'javascript:void(0)' }),
+    candidate({ url: '/inmueble/900000001' }),
+    candidate({ price: undefined, district: 'Valle Inventado' }),
+  ]);
+
+  assert.deepEqual(listings, []);
+  assert.deepEqual(rejections, [
+    { reason: 'no stable id', count: 2 },
+    { reason: 'no link of its own', count: 3 },
+    { reason: 'no price, area or bedrooms', count: 1 },
+  ]);
+});
+
+test('joins the same id into one listing, the later one first', () => {
+  const { listings, rejections } = normalizeListings([
+    candidate({ price: { amount: 1000, currency: 'PEN' }, district: 'Valle Inventado', operation: 'rent' }),
+    candidate({ price: { amount: 1100, currency: 'PEN' }, bedrooms: 2 }),
+  ]);
+
+  assert.equal(listings.length, 1);
+  assert.deepEqual(rejections, []);
+  assert.deepEqual(listings[0], {
+    ...normalize({ bedrooms: 2, district: 'Valle Inventado', operation: 'rent' }),
+    price: { amount: 1100, currency: 'PEN', usdAmount: null },
+  });
+});
+
+test('applies the room rule after joining the same id', () => {
+  const [listing] = normalizeListings([
+    candidate({ rentalUnit: 'private_room', roommateOption: true, rentalEvidence: evidence }),
+    candidate({ bedrooms: 3, areaM2: 90 }),
+  ]).listings;
+
+  assert.deepEqual(
+    [listing.rentalUnit, listing.roommateOption, listing.rentalEvidence, listing.bedrooms, listing.areaM2],
+    ['private_room', true, evidence, null, null],
+  );
+});
+
+test('takes what is rented, the flag and the evidence from the same advert', () => {
+  const category = { source: 'category', value: 'departamento' };
+  const [listing] = normalizeListings([
+    candidate({ roommateOption: true, rentalEvidence: evidence }),
+    candidate({ rentalUnit: 'whole_home', rentalEvidence: category }),
+  ]).listings;
+
+  assert.deepEqual(
+    [listing.rentalUnit, listing.roommateOption, listing.rentalEvidence],
+    ['whole_home', null, category],
+  );
+});
+
+test("drops the home's facts from a room-like offer and keeps the room's own area", () => {
+  const home = { bedrooms: 3, bathrooms: 2, areaM2: 90 };
+  const roomLike = [
+    { rentalUnit: 'private_room' },
+    { rentalUnit: 'shared_room' },
+    { roommateOption: true, rentalEvidence: evidence },
+  ];
+  const facts = (offer: ListingCandidate) => {
+    const { bedrooms, bathrooms, areaM2, price } = normalize({ ...home, ...offer });
+    return [bedrooms, bathrooms, areaM2, price?.amount];
+  };
+
+  for (const offer of roomLike) {
+    assert.deepEqual(facts(offer), [null, null, null, 1500]);
+    assert.deepEqual(facts({ ...offer, roomAreaM2: 12 }), [null, null, 12, 1500]);
+  }
+  assert.deepEqual(facts({ rentalUnit: 'whole_home', roomAreaM2: 12 }), [3, 2, 90, 1500]);
+  assert.deepEqual(facts({}), [3, 2, 90, 1500]);
+});
+
+test('rejects a room left with no main fact after the room rule', () => {
+  const room = candidate({ price: undefined, rentalUnit: 'private_room', bedrooms: 3 });
+
+  assert.deepEqual(normalizeListings([room]), {
+    listings: [],
+    rejections: [{ reason: 'no price, area or bedrooms', count: 1 }],
+  });
+  assert.equal(normalizeListings([{ ...room, roomAreaM2: 12 }]).listings[0].areaM2, 12);
+});
+
+test('drops a flag without evidence', () => {
+  const listing = normalize({ roommateOption: true, bedrooms: 3 });
+
+  assert.deepEqual([listing.roommateOption, listing.bedrooms], [null, 3]);
+});
+
+test('drops a tenant preference that may hold a contact', () => {
+  const contacts = ['Damas 900 000 000', 'Damas a@example.test', 'Damas https://x.test', 'Damas www.x', 'Ver example.test/a'];
+
+  for (const tenantPreference of contacts) assert.equal(normalize({ tenantPreference }).tenantPreference, null);
+  assert.equal(normalize({ tenantPreference: 'Damas de 18 a 30' }).tenantPreference, 'Damas de 18 a 30');
+});

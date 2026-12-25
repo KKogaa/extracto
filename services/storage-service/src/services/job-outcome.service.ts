@@ -4,6 +4,7 @@ import type { ProductStorageService } from './product-storage.service';
 import { RealEstateExtractorService } from './real-estate-extractor.service';
 import type { RealEstateStorageService } from './real-estate-storage.service';
 import type { FetchResult, JobState } from '../types';
+import type { Rejection } from '../types/rejection.types';
 
 interface Outcome {
   state: JobState;
@@ -44,32 +45,9 @@ export class JobOutcomeService {
   }
 
   private async storeListings(result: FetchResult): Promise<Outcome> {
-    const isRealEstate =
-      this.realEstateExtractor.isRealEstateSite(result.url) || this.isRealEstateDomain(result.url);
-
-    return isRealEstate ? this.extractAndSaveRealEstate(result) : this.extractAndSaveProducts(result);
-  }
-
-  private isRealEstateDomain(url: string): boolean {
-    try {
-      const urlObj = new URL(url);
-      const hostname = urlObj.hostname.replace(/^www\./, '');
-      
-      const realEstateDomains = [
-        'urbania.pe',
-        'urbania',
-        'adondevivir.com',
-        'adondevivir',
-        'properati.com.pe',
-        'properati',
-        'nexoinmobiliario.pe',
-        'nexoinmobiliario',
-      ];
-      
-      return realEstateDomains.some(domain => hostname.includes(domain));
-    } catch (error) {
-      return false;
-    }
+    return this.realEstateExtractor.isRealEstateSite(result.url)
+      ? this.extractAndSaveRealEstate(result)
+      : this.extractAndSaveProducts(result);
   }
 
   private async extractAndSaveProducts(result: FetchResult): Promise<Outcome> {
@@ -98,22 +76,24 @@ export class JobOutcomeService {
   }
 
   private async extractAndSaveRealEstate(result: FetchResult): Promise<Outcome> {
-    const extraction = this.realEstateExtractor.extractListings(
-      result.html || result.extractedData,
-      result.url,
-      result.jobId
-    );
+    const extraction = this.realEstateExtractor.extractListings(result.html, result.url);
+    const rejected = this.describeRejections(extraction.rejections);
 
     if (extraction.listings.length === 0) {
-      return this.needsReview(result, extraction.metadata.errors?.join('; ') ?? 'no listings on the page');
+      const cause = rejected ? `every listing was rejected (${rejected})` : 'no listings on the page';
+      return this.needsReview(result, extraction.metadata.errors?.join('; ') ?? cause);
     }
 
     console.log(
-      `✅ Extracted ${extraction.listings.length} real estate listings using ${extraction.metadata.strategyUsed} strategy`
+      `✅ Extracted ${extraction.listings.length} real estate listings using ${extraction.metadata.strategyUsed} strategy, rejected: ${rejected || 'none'}`
     );
 
     const stats = await this.realEstateStorage.upsertListings(extraction.listings);
     return this.stored(result, 'listings', stats);
+  }
+
+  private describeRejections(rejections: Rejection[]): string {
+    return rejections.map(({ reason, count }) => `${count} with ${reason}`).join(', ');
   }
 
   private needsReview(result: FetchResult, cause: string): Outcome {

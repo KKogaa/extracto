@@ -1,84 +1,53 @@
+import type { Rejection } from './rejection.types';
+
+export interface Money {
+  amount: number;
+  currency: 'PEN' | 'USD' | null;
+}
+
 export interface RealEstateListing {
   listingId: string;
-
-  source: {
-    url: string;
-    domain: string;
-    scrapedAt: Date;
-    jobId?: string;
-  };
-
-  title: string;
-  description?: string;
-
-  listingType: 'sale' | 'rent' | 'vacation_rental' | 'shared' | 'other';
+  domain: string;
+  url: string;
+  operation: 'rent' | 'sale' | 'vacation_rental' | 'other';
   propertyType: 'apartment' | 'house' | 'condo' | 'land' | 'commercial' | 'office' | 'other';
-
-  price: {
-    amount: number;
-    currency: string;
-    period?: 'monthly' | 'daily' | 'one_time';
-    pricePerSqm?: number;
-    usdAmount?: number;
-    maintenance?: number;
-    maintenanceCurrency?: string;
-  };
-
-  location: {
-    country?: string;
-    region?: string;
-    city?: string;
-    district?: string;
-    neighborhood?: string;
-    address?: string;
-    coordinates?: {
-      lat: number;
-      lng: number;
-    };
-  };
-
-  details: {
-    bedrooms?: number;
-    bathrooms?: number;
-    halfBathrooms?: number;
-    parkingSpaces?: number;
-    totalArea?: number;
-    builtArea?: number;
-    lotArea?: number;
-    floor?: number;
-    totalFloors?: number;
-    yearBuilt?: number;
-    condition?: 'new' | 'excellent' | 'good' | 'needs_renovation' | 'under_construction';
-  };
-
-  features?: string[];
-  amenities?: string[];
-
-  images?: string[];
-  videos?: string[];
-  virtualTour?: string;
-
-  contact?: {
-    name?: string;
-    phone?: string;
-    email?: string;
-    agency?: string;
-    agentId?: string;
-  };
-
-  metadata?: {
-    publishedAt?: Date;
-    updatedAt?: Date;
-    expiresAt?: Date;
-    viewCount?: number;
-    featured?: boolean;
-    verified?: boolean;
-    [key: string]: any;
-  };
+  price: (Money & { usdAmount: number | null }) | null;
+  maintenance: Money | 'included' | null;
+  areaM2: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  district: string | null;
+  balcony: boolean | null;
+  parking: boolean | null;
+  petsAllowed: boolean | null;
+  furnished: boolean | null;
+  publishedAt: string | null;
+  rentalUnit: 'whole_home' | 'private_room' | 'shared_room' | 'unknown';
+  roommateOption: boolean | null;
+  rentalEvidence: { source: 'category' | 'words'; value: string } | null;
+  bathroomType: 'private' | 'shared' | null;
+  maxOccupants: number | null;
+  currentHousemates: number | null;
+  tenantPreference: string | null;
+  billsIncluded: 'all' | 'some' | 'none' | null;
+  minimumStayMonths: number | null;
+  visitorsAllowed: boolean | null;
+  smokingAllowed: boolean | null;
+  sharedAreas: ('kitchen' | 'living_room' | 'dining_room' | 'laundry' | 'terrace' | 'patio')[] | null;
+  addressKey: string | null;
 }
+
+export type ListingCandidate = { [K in keyof RealEstateListing]?: unknown } & {
+  address?: unknown;
+  category?: unknown;
+  title?: unknown;
+  description?: unknown;
+  roomAreaM2?: unknown;
+};
 
 export interface RealEstateExtractionResult {
   listings: RealEstateListing[];
+  rejections: Rejection[];
   metadata: {
     totalExtracted: number;
     source: string;
@@ -90,6 +59,6 @@ export interface RealEstateExtractionResult {
 
 export interface ExtractionStrategy {
   name: string;
-  canHandle(data: any, url: string): boolean;
-  extract(data: any, url: string, jobId?: string): RealEstateListing[];
+  domain: string;
+  extract(html: string, url: string): ListingCandidate[];
 }

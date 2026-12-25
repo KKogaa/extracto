@@ -1,645 +1,251 @@
-import type { ExtractionStrategy, RealEstateListing } from '../../types/real-estate.types';
-import { load } from 'cheerio';
+import { load, type CheerioAPI } from 'cheerio';
+import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
+
+type JsonObject = Record<string, unknown>;
+type Card = ReturnType<CheerioAPI>;
+type WordTable<T> = [words: RegExp, value: T][];
+
+interface Search {
+  category: string;
+  widerPlaces: string[];
+}
+
+const SITE = 'https://urbania.pe';
+const NUMBER = String.raw`\d(?:(?:[\d.,]|\s(?=\d{3}(?!\d)))*\d)?`;
+const SOLES = String.raw`S\/\.?`;
+const DOLLARS = String.raw`(?<![A-Z])(?:USD|US\$|U\$S|\$)`;
+const NO_SIGN = '';
+const OPEN_ENDED_PRICE = /desde|hasta|a partir de/i;
+
+const TOTAL_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2](?!\s*cub)/i;
+const BUILT_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2]\s*cub/i;
+const BEDROOMS = /^(\d+)\s*(?:dorm|hab)/i;
+const STUDIO = /^(?:monoambiente|studio)$/i;
+const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
+const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
+
+const REGIONS_AND_CITIES = [
+  'Perú',
+  'Amazonas',
+  'Áncash',
+  'Apurímac',
+  'Arequipa',
+  'Ayacucho',
+  'Cajamarca',
+  'Callao',
+  'Cusco',
+  'Huancavelica',
+  'Huánuco',
+  'Ica',
+  'Junín',
+  'La Libertad',
+  'Lambayeque',
+  'Lima',
+  'Loreto',
+  'Madre de Dios',
+  'Moquegua',
+  'Pasco',
+  'Piura',
+  'Puno',
+  'San Martín',
+  'Tacna',
+  'Tumbes',
+  'Ucayali',
+  'Chachapoyas',
+  'Huaraz',
+  'Abancay',
+  'Trujillo',
+  'Huancayo',
+  'Chiclayo',
+  'Iquitos',
+  'Puerto Maldonado',
+  'Cerro de Pasco',
+  'Moyobamba',
+  'Tarapoto',
+  'Pucallpa',
+];
+
+const OPERATION_WORDS: WordTable<RealEstateListing['operation']> = [
+  [/vacacional|\btemporal\b|\btemporada\b/i, 'vacation_rental'],
+  [/^(?!.*(?:vacacional|\btemporal\b|\btemporada\b)).*(?:alquiler|\brent)/i, 'rent'],
+  [/\bventas?\b|\bsale\b/i, 'sale'],
+];
+const PROPERTY_TYPE_WORDS: WordTable<RealEstateListing['propertyType']> = [
+  [/departamento|apartment/i, 'apartment'],
+  [/\bcasas?\b|\bhouse\b/i, 'house'],
+  [/terreno|\bland\b/i, 'land'],
+  [/oficina|office/i, 'office'],
+  [/\blocal(?:es)?[ -]comercial/i, 'commercial'],
+];
 
 export class UrbaniaStrategy implements ExtractionStrategy {
   readonly name = 'Urbania';
+  readonly domain = 'urbania.pe';
 
-  canHandle(data: any, url: string): boolean {
-    return url.includes('urbania.pe');
-  }
-
-  extract(data: any, url: string, jobId?: string): RealEstateListing[] {
-    try {
-      if (typeof data === 'object' && data.html) {
-        return this.extractFromHTML(data.html, url, jobId);
-      }
-
-      if (typeof data === 'string') {
-        return this.extractFromHTML(data, url, jobId);
-      }
-
-      if (typeof data === 'object' && !data.html) {
-        return this.extractFromJSON(data, url, jobId);
-      }
-
-      console.log('⚠️  Urbania: Unsupported data format');
-      return [];
-    } catch (error) {
-      console.error('Urbania extraction error:', error);
-      return [];
-    }
-  }
-
-  private extractFromJSON(data: any, url: string, jobId?: string): RealEstateListing[] {
-    try {
-      console.log('Attempting to extract Urbania listings from JSON data');
-      
-      if (Array.isArray(data)) {
-        return data.map(item => this.parseJsonListing(item, url, jobId)).filter(Boolean) as RealEstateListing[];
-      }
-      
-      if (data.listings && Array.isArray(data.listings)) {
-        return data.listings.map((item: any) => this.parseJsonListing(item, url, jobId)).filter(Boolean) as RealEstateListing[];
-      }
-      
-      if (data.results && Array.isArray(data.results)) {
-        return data.results.map((item: any) => this.parseJsonListing(item, url, jobId)).filter(Boolean) as RealEstateListing[];
-      }
-      
-      if (data.id || data.listingId) {
-        const listing = this.parseJsonListing(data, url, jobId);
-        return listing ? [listing] : [];
-      }
-      
-      console.log('⚠️  Could not find listings array in JSON data');
-      return [];
-    } catch (error) {
-      console.error('JSON extraction error:', error);
-      return [];
-    }
-  }
-
-  private parseJsonListing(item: any, url: string, jobId?: string): RealEstateListing | null {
-    try {
-      const listing: RealEstateListing = {
-        listingId: String(item.id || item.listingId || item.propertyId || `unknown-${Date.now()}`),
-        source: {
-          url: item.url || item.link || url,
-          domain: 'urbania.pe',
-          scrapedAt: new Date(),
-          jobId,
-        },
-        title: item.title || item.name || 'Sin título',
-        description: item.description || undefined,
-        listingType: this.determineListingType(item),
-        propertyType: this.determinePropertyType(item),
-        price: {
-          amount: parseFloat(item.price?.amount || item.price || 0),
-          currency: item.price?.currency || 'PEN',
-          period: item.price?.period || this.determinePricePeriod(url, item),
-        },
-        location: {
-          country: 'Peru',
-          city: item.location?.city || item.city || undefined,
-          district: item.location?.district || item.district || undefined,
-          region: item.location?.region || item.region || undefined,
-          address: item.location?.address || item.address || undefined,
-        },
-        details: {
-          bedrooms: parseInt(item.bedrooms || item.rooms || 0) || undefined,
-          bathrooms: parseInt(item.bathrooms || 0) || undefined,
-          parkingSpaces: parseInt(item.parking || item.parkingSpaces || 0) || undefined,
-          totalArea: parseFloat(item.area || item.totalArea || 0) || undefined,
-        },
-        images: item.images || (item.image ? [item.image] : undefined),
-      };
-
-      return listing;
-    } catch (error) {
-      console.error('Failed to parse JSON listing:', error);
-      return null;
-    }
-  }
-
-  private determineListingType(item: any): RealEstateListing['listingType'] {
-    const type = (item.type || item.listingType || '').toLowerCase();
-    if (type.includes('alquiler') || type.includes('rent')) return 'rent';
-    if (type.includes('venta') || type.includes('sale')) return 'sale';
-    return 'other';
-  }
-
-  private determinePropertyType(item: any): RealEstateListing['propertyType'] {
-    const type = (item.propertyType || item.category || '').toLowerCase();
-    if (type.includes('departamento') || type.includes('apartment')) return 'apartment';
-    if (type.includes('casa') || type.includes('house')) return 'house';
-    if (type.includes('terreno') || type.includes('land')) return 'land';
-    if (type.includes('oficina') || type.includes('office')) return 'office';
-    return 'other';
-  }
-
-  private determinePricePeriod(url: string, item: any): 'monthly' | 'one_time' {
-    const urlLower = url.toLowerCase();
-    const isRent = urlLower.includes('alquiler') || urlLower.includes('rent') ||
-                   (item.type && item.type.toLowerCase().includes('rent'));
-    return isRent ? 'monthly' : 'one_time';
-  }
-
-  private extractFromCards($: any, url: string, jobId?: string): RealEstateListing[] {
-    const listings: RealEstateListing[] = [];
-    const cards = $('div[data-to-posting]');
-    console.log(`Found ${cards.length} Urbania posting cards`);
-
-    const datePostedById = this.buildDatePostedMap($);
-
-    const ctx = this.parseSearchContext(url);
-
-    cards.each((_: any, el: any) => {
-      try {
-        const $card = $(el);
-
-        const href = $card.attr('data-to-posting') || $card.find('a').first().attr('href') || '';
-        const listingUrl = href
-          ? (href.startsWith('http') ? href : `https://urbania.pe${href}`)
-          : url;
-        const listingId = $card.attr('data-id') || this.generateIdFromUrl(listingUrl);
-
-        if (!listingId) return;
-
-        const priceText = $card.find('[data-qa="POSTING_CARD_PRICE"]').first().text().trim();
-        const price = this.parseCardPrice(priceText, url);
-
-        const expensasText = $card.find('[data-qa="expensas"]').first().text().trim();
-        const maintenance = this.parseMaintenance(expensasText);
-        if (maintenance) {
-          price.maintenance = maintenance.amount;
-          price.maintenanceCurrency = maintenance.currency;
-        }
-
-        const details = this.parseCardFeatures($, $card);
-
-        const area = details.totalArea || details.builtArea;
-        if (price.amount && area) {
-          price.pricePerSqm = Math.round((price.amount / area) * 100) / 100;
-        }
-
-        const publishedAt = datePostedById.get(String(listingId));
-
-        const address = $card
-          .find('[class*="location-address"]')
-          .first()
-          .text()
-          .trim();
-        const locationText = $card.find('[data-qa="POSTING_CARD_LOCATION"]').first().text().trim();
-        const district = ctx.district || this.fallbackDistrict(locationText);
-        const neighborhood = this.extractNeighborhood(locationText, district, ctx.city);
-        const location: RealEstateListing['location'] = {
-          country: 'Peru',
-          region: ctx.region,
-          city: ctx.city,
-          district,
-          neighborhood,
-          address: address || undefined,
-        };
-
-        const description = $card.find('[data-qa="POSTING_CARD_DESCRIPTION"]').first().text().trim();
-        const images = this.extractCardImages($, $card);
-
-        const title = address
-          ? `${address}${district ? ', ' + district : ''}`
-          : (description.slice(0, 80) || 'Sin título');
-        const fallbackTypes = this.determineTypes(url, `${title} ${description}`);
-
-        listings.push({
-          listingId: String(listingId),
-          source: {
-            url: listingUrl,
-            domain: 'urbania.pe',
-            scrapedAt: new Date(),
-            jobId,
-          },
-          title,
-          description: description || undefined,
-          listingType: ctx.listingType || fallbackTypes.listingType,
-          propertyType: ctx.propertyType || fallbackTypes.propertyType,
-          price,
-          location,
-          details,
-          images: images.length > 0 ? images : undefined,
-          metadata: publishedAt ? { publishedAt } : undefined,
-        });
-      } catch (error) {
-        console.error('Failed to parse Urbania posting card:', error);
-      }
-    });
-
-    return listings;
-  }
-
-  private buildDatePostedMap($: any): Map<string, Date> {
-    const map = new Map<string, Date>();
-    $('script[type="application/ld+json"]').each((_: any, el: any) => {
-      try {
-        const j = JSON.parse($(el).html() || '');
-        if (j['@type'] !== 'RealEstateListing' || !Array.isArray(j.mainEntity)) return;
-        for (const entity of j.mainEntity) {
-          const id = (String(entity.url || '').match(/(\d+)(?:\?|$)/) || [])[1];
-          const date = this.parseUsDate(entity.datePosted);
-          if (id && date) map.set(id, date);
-        }
-      } catch {
-      }
-    });
-    return map;
-  }
-
-  private parseUsDate(raw?: string): Date | null {
-    if (!raw) return null;
-    const m = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-    if (!m) return null;
-    const month = parseInt(m[1], 10) - 1;
-    const day = parseInt(m[2], 10);
-    let year = parseInt(m[3], 10);
-    if (year < 100) year += 2000;
-    const d = new Date(Date.UTC(year, month, day));
-    return isNaN(d.getTime()) ? null : d;
-  }
-
-  private parseSearchContext(url: string): {
-    listingType?: RealEstateListing['listingType'];
-    propertyType?: RealEstateListing['propertyType'];
-    district?: string;
-    city?: string;
-    region?: string;
-  } {
-    const ctx: any = {};
-    try {
-      const seg = (new URL(url).pathname.split('/').filter(Boolean).pop() || '').toLowerCase();
-      const i = seg.indexOf('-en-');
-      if (i < 0) return ctx;
-
-      const typePart = seg.slice(0, i);
-      const locPart = seg.slice(i + 4);
-
-      if (/alquiler|rent/.test(typePart)) ctx.listingType = 'rent';
-      else if (/venta|sale/.test(typePart)) ctx.listingType = 'sale';
-
-      if (/departamento|apartment/.test(typePart)) ctx.propertyType = 'apartment';
-      else if (/casa|house/.test(typePart)) ctx.propertyType = 'house';
-      else if (/oficina|office/.test(typePart)) ctx.propertyType = 'office';
-      else if (/terreno|land/.test(typePart)) ctx.propertyType = 'land';
-
-      const parts = locPart.split('--').map((s) => this.titleCase(s.replace(/-/g, ' ').trim())).filter(Boolean);
-      if (parts[0]) ctx.district = parts[0];
-      if (parts[1]) ctx.city = parts[1];
-      if (parts[2]) ctx.region = parts[2];
-    } catch {
-    }
-    return ctx;
-  }
-
-  private fallbackDistrict(locationText: string): string | undefined {
-    const parts = locationText.split(',').map((s) => s.trim()).filter(Boolean);
-    if (parts.length >= 3) return parts[parts.length - 2];
-    if (parts.length === 2) return parts[1];
-    return parts[0] || undefined;
-  }
-
-  private extractNeighborhood(locationText: string, district?: string, city?: string): string | undefined {
-    const parts = locationText.split(',').map((s) => s.trim()).filter(Boolean);
-    const skip = new Set([district?.toLowerCase(), city?.toLowerCase(), 'lima', 'peru']);
-    const hood = parts.find((p) => !skip.has(p.toLowerCase()));
-    return hood && hood.toLowerCase() !== district?.toLowerCase() ? hood : undefined;
-  }
-
-  private titleCase(s: string): string {
-    return s.replace(/\b\w/g, (c) => c.toUpperCase());
-  }
-
-  private parseCardPrice(priceText: string, url: string): RealEstateListing['price'] {
-    const isRent = /alquiler|rent/i.test(url);
-    const period: 'monthly' | 'one_time' = isRent ? 'monthly' : 'one_time';
-
-    const pen = this.toNumber((priceText.match(/S\/\s*([\d.,]+)/) || [])[1] || '');
-    const usd = this.toNumber((priceText.match(/(?:USD|US\$|\$)\s*([\d.,]+)/i) || [])[1] || '');
-
-    const price: RealEstateListing['price'] = pen
-      ? { amount: pen, currency: 'PEN', period }
-      : { amount: usd, currency: usd ? 'USD' : 'PEN', period };
-
-    if (usd && price.currency !== 'USD') {
-      price.usdAmount = usd;
-    }
-    return price;
-  }
-
-  private parseMaintenance(text: string): { amount: number; currency: string } | null {
-    if (!text) return null;
-    const usd = /USD|US\$|\$/i.test(text) && !/S\//.test(text);
-    const match = text.match(/([\d.,]+)/);
-    if (!match) return null;
-    const amount = this.toNumber(match[1]);
-    if (!amount) return null;
-    return { amount, currency: usd ? 'USD' : 'PEN' };
-  }
-
-  private parseCardFeatures($: any, $card: any): RealEstateListing['details'] {
-    const details: RealEstateListing['details'] = {};
-    $card.find('[data-qa="POSTING_CARD_FEATURES"] span').each((_: any, el: any) => {
-      const t = $(el).text().replace(/\s+/g, ' ').trim();
-      const num = this.toNumber((t.match(/[\d.,]+/) || [])[0] || '');
-      if (!t) return;
-      if (/m²|m2/i.test(t)) {
-        if (/cub/i.test(t)) details.builtArea = num;
-        else details.totalArea = num;
-      } else if (/dorm|hab|amb/i.test(t)) {
-        details.bedrooms = num || undefined;
-      } else if (/baño|bano/i.test(t)) {
-        details.bathrooms = num || undefined;
-      } else if (/estac|coch|garage|parking/i.test(t)) {
-        details.parkingSpaces = num || undefined;
-      }
-    });
-    return details;
-  }
-
-  private extractCardImages($: any, $card: any): string[] {
-    const images: string[] = [];
-    $card.find('img').each((_: any, img: any) => {
-      const src = $(img).attr('src') || $(img).attr('data-src') || '';
-      if (/\/avisos\//.test(src) && !/\.svg(\?|$)/.test(src) && !/logo/i.test(src)) {
-        const clean = src.split('?')[0];
-        if (!images.includes(clean)) images.push(clean);
-      }
-    });
-    return images;
-  }
-
-  private toNumber(raw: string): number {
-    if (!raw) return 0;
-    const cleaned = raw.replace(/,/g, '');
-    return parseFloat(cleaned) || 0;
-  }
-
-  private extractFromHTML(html: string, url: string, jobId?: string): RealEstateListing[] {
+  extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
+    const search = readSearch(url);
+    const { entities, unreadable } = readEntities($);
+    const cards = $('div[data-to-posting]').toArray();
+    console.log(`Found ${cards.length} Urbania posting cards and ${entities.length} structured listings`);
 
-    const cardListings = this.extractFromCards($, url, jobId);
-    if (cardListings.length > 0) {
-      console.log(`✅ Extracted ${cardListings.length} listings from posting cards`);
-      return cardListings;
+    if (cards.length === 0 && entities.length === 0 && unreadable > 0) {
+      throw new Error(`${unreadable} structured data blocks are not valid JSON`);
     }
+    if (cards.length === 0) return entities.map((entity) => this.readEntity(entity, search));
 
-    const listings: RealEstateListing[] = [];
-
-    const jsonLdScripts = $('script[type="application/ld+json"]');
-    console.log(`Found ${jsonLdScripts.length} JSON-LD script tags`);
-    
-    jsonLdScripts.each((_, element) => {
-      try {
-        const scriptContent = $(element).html();
-        if (scriptContent) {
-          const jsonData = JSON.parse(scriptContent);
-          
-          if (jsonData['@type'] === 'RealEstateListing') {
-            const extracted = this.extractFromJsonLd(jsonData, url, jobId);
-            listings.push(...extracted);
-          }
-        }
-      } catch (e) {
-        console.log('Failed to parse JSON-LD:', e instanceof Error ? e.message : e);
-      }
-    });
-
-    if (listings.length > 0) {
-      console.log(`✅ Extracted ${listings.length} listings from JSON-LD`);
-      return listings;
-    }
-
-    console.log('No JSON-LD data found, trying HTML selectors...');
-    const listingCards = $('.listing-card, .property-card, [data-property-id]');
-    console.log(`Found ${listingCards.length} potential listings on page`);
-
-    listingCards.each((index, element) => {
-      try {
-        const $card = $(element);
-
-        const listingId = $card.attr('data-property-id') ||
-                         $card.find('[data-property-id]').attr('data-property-id') ||
-                         this.generateIdFromUrl($card.find('a').attr('href') || '');
-
-        const title = $card.find('.title, .property-title, h2, h3').first().text().trim();
-        const description = $card.find('.description, .property-description').first().text().trim();
-
-        const priceText = $card.find('.price, .property-price, [class*="price"]').first().text().trim();
-        const price = this.parsePrice(priceText, url);
-
-        const locationText = $card.find('.location, .address, [class*="location"]').text().trim();
-        const location = this.parseLocation(locationText);
-
-        const details = this.extractDetails($card);
-
-        const images = this.extractImages($card);
-
-        const types = this.determineTypes(url, title);
-
-        const listingUrl = this.extractListingUrl($card, url);
-
-        if (!listingId || !title) {
-          console.log(`⚠️  Skipping listing ${index}: missing required fields`);
-          return;
-        }
-
-        const listing: RealEstateListing = {
-          listingId,
-          source: {
-            url: listingUrl,
-            domain: 'urbania.pe',
-            scrapedAt: new Date(),
-            jobId,
-          },
-          title,
-          description: description || undefined,
-          listingType: types.listingType,
-          propertyType: types.propertyType,
-          price,
-          location,
-          details,
-          images: images.length > 0 ? images : undefined,
-        };
-
-        listings.push(listing);
-      } catch (error) {
-        console.error(`Failed to extract listing ${index}:`, error);
-      }
-    });
-
-    console.log(`✅ Successfully extracted ${listings.length} Urbania listings`);
-    return listings;
+    const entitiesById = new Map(entities.map((entity) => [idFromLink(linkOf(entity.url)), entity]));
+    return cards.map((element) => this.readCard($, $(element), search, entitiesById));
   }
 
-  private extractFromJsonLd(jsonData: any, url: string, jobId?: string): RealEstateListing[] {
-    const listings: RealEstateListing[] = [];
-    
-    try {
-      if (jsonData.mainEntity && Array.isArray(jsonData.mainEntity)) {
-        for (const entity of jsonData.mainEntity) {
-          const listing = this.parseJsonLdEntity(entity, jsonData, url, jobId);
-          if (listing) listings.push(listing);
-        }
-      }
-      else if (jsonData.name || jsonData.description) {
-        const listing = this.parseJsonLdEntity(jsonData, jsonData, url, jobId);
-        if (listing) listings.push(listing);
-      }
-    } catch (error) {
-      console.error('Error extracting from JSON-LD:', error);
-    }
-    
-    return listings;
-  }
-
-  private parseJsonLdEntity(entity: any, parent: any, url: string, jobId?: string): RealEstateListing | null {
-    try {
-      const listingUrl = entity.url || parent.url || url;
-      const listingId = this.generateIdFromUrl(listingUrl);
-      
-      const offers = entity.offers || parent.offers;
-      let priceAmount = 0;
-      let priceCurrency = 'PEN';
-      
-      if (offers) {
-        if (offers['@type'] === 'AggregateOffer') {
-          priceAmount = parseFloat(offers.lowPrice || offers.highPrice || 0);
-        } else {
-          priceAmount = parseFloat(offers.price || 0);
-        }
-        priceCurrency = offers.priceCurrency || 'PEN';
-      }
-      
-      const contentLocation = entity.contentLocation || {};
-      const location: RealEstateListing['location'] = {
-        country: 'Peru',
-        district: contentLocation.name || undefined,
-      };
-      
-      const types = this.determineTypes(listingUrl, entity.name || '');
-      
-      const listing: RealEstateListing = {
-        listingId,
-        source: {
-          url: listingUrl,
-          domain: 'urbania.pe',
-          scrapedAt: new Date(),
-          jobId,
-        },
-        title: entity.name || 'Sin título',
-        description: entity.description || undefined,
-        listingType: types.listingType,
-        propertyType: types.propertyType,
-        price: {
-          amount: priceAmount,
-          currency: priceCurrency,
-          period: types.listingType === 'rent' ? 'monthly' : 'one_time',
-        },
-        location,
-        details: {},
-        images: entity.image ? [entity.image] : undefined,
-      };
-      
-      return listing;
-    } catch (error) {
-      console.error('Failed to parse JSON-LD entity:', error);
-      return null;
-    }
-  }
-
-  private parsePrice(priceText: string, url: string): RealEstateListing['price'] {
-    const cleanPrice = priceText.replace(/[^\d.]/g, '');
-    const amount = parseFloat(cleanPrice) || 0;
-
-    const isRent = url.includes('alquiler') || url.includes('rent');
+  private readCard(
+    $: CheerioAPI,
+    card: Card,
+    search: Search,
+    entitiesById: Map<string | undefined, JsonObject>,
+  ): ListingCandidate {
+    const textOf = (selector: string) => card.find(selector).first().text().replace(/\s+/g, ' ').trim();
+    const labels = card
+      .find('[data-qa="POSTING_CARD_FEATURES"] span')
+      .toArray()
+      .map((label) => $(label).text().trim());
+    const url = linkOf(card.attr('data-to-posting'));
+    const listingId = card.attr('data-id') || idFromLink(url);
+    const entity = listingId ? entitiesById.get(listingId) : undefined;
 
     return {
-      amount,
-      currency: 'PEN',
-      period: isRent ? 'monthly' : 'one_time',
+      listingId,
+      domain: this.domain,
+      url,
+      operation: findWord(OPERATION_WORDS, [search.category, url]),
+      propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url]),
+      price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]')),
+      maintenance: readMaintenance(textOf('[data-qa="expensas"]')),
+      areaM2: readLabel(labels, TOTAL_AREA) ?? readLabel(labels, BUILT_AREA),
+      bedrooms: readLabel(labels, BEDROOMS) ?? (labels.some((label) => STUDIO.test(label)) ? 0 : undefined),
+      bathrooms: readLabel(labels, BATHROOMS),
+      parking: readLabel(labels, PARKING),
+      district: ownDistrict(textOf('[data-qa="POSTING_CARD_LOCATION"]'), search.widerPlaces),
+      publishedAt: isoDate(entity?.datePosted),
+      address: textOf('[class*="location-address"]'),
+      category: search.category,
+      title: entity?.name,
+      description: textOf('[data-qa="POSTING_CARD_DESCRIPTION"]'),
     };
   }
 
-  private parseLocation(locationText: string): RealEstateListing['location'] {
-    const parts = locationText.split(',').map(s => s.trim());
+  private readEntity(entity: JsonObject, search: Search): ListingCandidate {
+    const url = linkOf(entity.url);
+    const name = typeof entity.name === 'string' ? entity.name : undefined;
+    const location = isJsonObject(entity.contentLocation) ? entity.contentLocation.name : undefined;
 
     return {
-      country: 'Peru',
-      district: parts[0] || undefined,
-      city: parts[1] || undefined,
-      region: parts[2] || undefined,
+      listingId: idFromLink(url),
+      domain: this.domain,
+      url,
+      operation: findWord(OPERATION_WORDS, [search.category, url]),
+      propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url, name]),
+      price: readOffer(entity.offers),
+      district: typeof location === 'string' ? ownDistrict(location, search.widerPlaces) : undefined,
+      publishedAt: isoDate(entity.datePosted),
+      category: search.category,
+      title: name,
+      description: entity.description,
     };
   }
+}
 
-  private extractDetails($card: any): RealEstateListing['details'] {
-    const details: RealEstateListing['details'] = {};
+function readSearch(url: string): Search {
+  const slug = new URL(url).pathname.split('/').filter(Boolean).pop() ?? '';
+  const [category, ...place] = slug.split('-en-');
+  return { category: category.replace(/-/g, ' '), widerPlaces: place.join('-en-').split('--').slice(1) };
+}
 
-    const detailsText = $card.find('.details, .property-details, .features').text();
+function readEntities($: CheerioAPI): { entities: JsonObject[]; unreadable: number } {
+  const blocks = $('script[type="application/ld+json"]')
+    .toArray()
+    .map((script) => parseJson($(script).text()));
+  const entities = blocks
+    .filter(isJsonObject)
+    .filter((block) => block['@type'] === 'RealEstateListing')
+    .flatMap((block) => (Array.isArray(block.mainEntity) ? block.mainEntity.filter(isJsonObject) : [block]));
+  return { entities, unreadable: blocks.filter((block) => block === undefined).length };
+}
 
-    const bedroomsMatch = detailsText.match(/(\d+)\s*(?:dorm|hab|bedroom|recámara)/i);
-    if (bedroomsMatch) {
-      details.bedrooms = parseInt(bedroomsMatch[1]);
-    }
-
-    const bathroomsMatch = detailsText.match(/(\d+)\s*(?:baño|bath|bathroom)/i);
-    if (bathroomsMatch) {
-      details.bathrooms = parseInt(bathroomsMatch[1]);
-    }
-
-    const parkingMatch = detailsText.match(/(\d+)\s*(?:estac|parking|garage)/i);
-    if (parkingMatch) {
-      details.parkingSpaces = parseInt(parkingMatch[1]);
-    }
-
-    const areaMatch = detailsText.match(/(\d+(?:\.\d+)?)\s*m[²2]/i);
-    if (areaMatch) {
-      details.totalArea = parseFloat(areaMatch[1]);
-    }
-
-    return details;
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    console.log('⚠️  Urbania: skipped a structured data block that is not valid JSON');
+    return undefined;
   }
+}
 
-  private extractImages($card: any): string[] {
-    const images: string[] = [];
+function linkOf(href: unknown): string | undefined {
+  return typeof href === 'string' && href !== '' && URL.canParse(href, SITE) ? new URL(href, SITE).href : undefined;
+}
 
-    $card.find('img').each((_: any, img: any) => {
-      const $img = $card.constructor(img);
-      const src = $img.attr('src') || $img.attr('data-src');
-      if (src && !src.includes('placeholder') && !src.includes('logo')) {
-        const absoluteUrl = src.startsWith('http') ? src : `https://urbania.pe${src}`;
-        images.push(absoluteUrl);
-      }
-    });
+function idFromLink(link: string | undefined): string | undefined {
+  return link ? new URL(link).pathname.match(/(\d+)\/?$/)?.[1] : undefined;
+}
 
-    return images;
-  }
+function findWord<T>(table: WordTable<T>, texts: (string | undefined)[]): T | undefined {
+  return texts.map((text) => onlyMatch(table, text ?? '')).find((value) => value !== undefined);
+}
 
-  private determineTypes(url: string, title: string): {
-    listingType: RealEstateListing['listingType'];
-    propertyType: RealEstateListing['propertyType'];
-  } {
-    const urlLower = url.toLowerCase();
-    const titleLower = title.toLowerCase();
+function onlyMatch<T>(table: WordTable<T>, text: string): T | undefined {
+  const matches = table.filter(([words]) => words.test(text));
+  return matches.length === 1 ? matches[0][1] : undefined;
+}
 
-    let listingType: RealEstateListing['listingType'] = 'other';
-    if (urlLower.includes('alquiler') || urlLower.includes('rent')) {
-      listingType = 'rent';
-    } else if (urlLower.includes('venta') || urlLower.includes('sale')) {
-      listingType = 'sale';
-    }
+function readMoney(text: string): { amount: string[]; currency?: string; usdAmount?: string[] } | undefined {
+  if (OPEN_ENDED_PRICE.test(text)) return undefined;
+  const soles = amountsAfter(SOLES, text);
+  const dollars = amountsAfter(DOLLARS, text);
+  if (soles.length > 0) return { amount: soles, currency: 'PEN', usdAmount: dollars };
+  if (dollars.length > 0) return { amount: dollars, currency: 'USD' };
+  return { amount: amountsAfter(NO_SIGN, text) };
+}
 
-    let propertyType: RealEstateListing['propertyType'] = 'other';
-    if (titleLower.includes('departamento') || titleLower.includes('apartment')) {
-      propertyType = 'apartment';
-    } else if (titleLower.includes('casa') || titleLower.includes('house')) {
-      propertyType = 'house';
-    } else if (titleLower.includes('terreno') || titleLower.includes('land')) {
-      propertyType = 'land';
-    } else if (titleLower.includes('oficina') || titleLower.includes('office')) {
-      propertyType = 'office';
-    }
+function amountsAfter(sign: string, text: string): string[] {
+  const amountOrRange = new RegExp(`${sign}\\s*(${NUMBER})(?:\\s*(?:-|–|a)\\s*(${NUMBER}))?`, 'gi');
+  return [...text.matchAll(amountOrRange)].flatMap(([, low, high]) => (high ? [low, high] : [low]));
+}
 
-    return { listingType, propertyType };
-  }
+function readMaintenance(text: string): unknown {
+  const money = readMoney(text);
+  if (money && money.amount.length > 0) return money;
+  return /inclu[ií]d[oa]/i.test(text) && !/\bno\b/i.test(text) ? 'included' : undefined;
+}
 
-  private extractListingUrl($card: any, baseUrl: string): string {
-    const href = $card.find('a').first().attr('href');
-    if (!href) return baseUrl;
+function readOffer(offers: unknown): unknown {
+  if (!isJsonObject(offers)) return undefined;
+  const amount = offers['@type'] === 'AggregateOffer' ? [offers.lowPrice, offers.highPrice] : offers.price;
+  return { amount, currency: offers.priceCurrency };
+}
 
-    return href.startsWith('http') ? href : `https://urbania.pe${href}`;
-  }
+function readLabel(labels: string[], pattern: RegExp): string | undefined {
+  return labels.map((label) => label.match(pattern)?.[1]).find((value) => value !== undefined);
+}
 
-  private generateIdFromUrl(href: string): string {
-    const match = href.match(/\/(\d+)/);
-    if (match) return match[1];
+function ownDistrict(location: string, widerPlaces: string[]): string | undefined {
+  const parts = location.split(',').map((part) => part.trim()).filter(Boolean);
+  const wider = new Set([...REGIONS_AND_CITIES, ...widerPlaces].map(plain));
+  const narrower = parts.filter((part) => !wider.has(plain(part)));
+  const endsInUnknownCity = narrower.length === parts.length && parts.length >= 3;
+  return narrower.at(endsInUnknownCity ? -2 : -1);
+}
 
-    const parts = href.split('/').filter(Boolean);
-    return parts[parts.length - 1] || `unknown-${Date.now()}`;
-  }
+function plain(place: string): string {
+  return place.normalize('NFD').replace(/\p{M}/gu, '').replace(/-/g, ' ').trim().toLowerCase();
+}
+
+function isoDate(usDate: unknown): string | undefined {
+  const [, month, day, year] = (typeof usDate === 'string' && usDate.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/)) || [];
+  return year && `${year.padStart(4, '20')}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+}
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
