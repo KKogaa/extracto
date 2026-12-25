@@ -1,0 +1,258 @@
+import type { ListingCandidate, Money, RealEstateListing } from '../types/real-estate.types';
+import type { Rejection } from '../types/rejection.types';
+
+type RejectionReason = 'no stable id' | 'no link of its own' | 'no price, area or bedrooms';
+type ListingFacts = RealEstateListing & { roomAreaM2: number | null };
+type SharedArea = NonNullable<RealEstateListing['sharedAreas']>[number];
+type Options<T extends string> = Record<T, true>;
+
+const CURRENCIES: Options<NonNullable<Money['currency']>> = { PEN: true, USD: true };
+const OPERATIONS: Options<RealEstateListing['operation']> = {
+  rent: true,
+  sale: true,
+  vacation_rental: true,
+  other: true,
+};
+const PROPERTY_TYPES: Options<RealEstateListing['propertyType']> = {
+  apartment: true,
+  house: true,
+  condo: true,
+  land: true,
+  commercial: true,
+  office: true,
+  other: true,
+};
+const RENTAL_UNITS: Options<RealEstateListing['rentalUnit']> = {
+  whole_home: true,
+  private_room: true,
+  shared_room: true,
+  unknown: true,
+};
+const EVIDENCE_SOURCES: Options<NonNullable<RealEstateListing['rentalEvidence']>['source']> = {
+  category: true,
+  words: true,
+};
+const BATHROOM_TYPES: Options<NonNullable<RealEstateListing['bathroomType']>> = { private: true, shared: true };
+const BILLS: Options<NonNullable<RealEstateListing['billsIncluded']>> = { all: true, some: true, none: true };
+const SHARED_AREAS: Options<SharedArea> = {
+  kitchen: true,
+  living_room: true,
+  dining_room: true,
+  laundry: true,
+  terrace: true,
+  patio: true,
+};
+
+const MAX_DISTRICT_LENGTH = 60;
+const MAX_SHORT_TEXT_LENGTH = 40;
+const CONTACT_DIGITS = 6;
+const NUMBER_TEXT = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/;
+const ISO_DATE = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/;
+const LINK_OR_EMAIL = /@|:\/\/|www\.|\S\.\p{L}{2,}/iu;
+
+export function normalizeListings(candidates: ListingCandidate[]): {
+  listings: RealEstateListing[];
+  rejections: Rejection[];
+} {
+  const factsById = new Map<string, ListingFacts>();
+  const rejected = new Map<RejectionReason, number>();
+
+  for (const candidate of candidates) {
+    const facts = readFacts(candidate);
+    if (typeof facts === 'string') {
+      rejected.set(facts, (rejected.get(facts) ?? 0) + 1);
+      continue;
+    }
+    const earlier = factsById.get(facts.listingId);
+    factsById.set(facts.listingId, earlier ? fillMissing(facts, earlier) : facts);
+  }
+
+  return {
+    listings: [...factsById.values()].map(applyRoomRule),
+    rejections: [...rejected].map(([reason, count]) => ({ reason, count })),
+  };
+}
+
+function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason {
+  const listingId = readId(candidate.listingId);
+  if (listingId === null) return 'no stable id';
+
+  const url = readLink(candidate.url);
+  if (url === null) return 'no link of its own';
+
+  const price = readPrice(candidate.price);
+  const areaM2 = readPositive(candidate.areaM2);
+  const bedrooms = readCount(candidate.bedrooms);
+  const roomAreaM2 = readPositive(candidate.roomAreaM2);
+  if (price === null && areaM2 === null && bedrooms === null && roomAreaM2 === null) {
+    return 'no price, area or bedrooms';
+  }
+
+  return {
+    listingId,
+    domain: readText(candidate.domain) ?? url.hostname.replace(/^www\./, ''),
+    url: url.href,
+    operation: readOption(OPERATIONS, candidate.operation) ?? 'other',
+    propertyType: readOption(PROPERTY_TYPES, candidate.propertyType) ?? 'other',
+    price,
+    maintenance: candidate.maintenance === 'included' ? 'included' : readMoney(candidate.maintenance),
+    areaM2,
+    bedrooms,
+    bathrooms: readCount(candidate.bathrooms),
+    district: readText(candidate.district, MAX_DISTRICT_LENGTH),
+    balcony: readYesNo(candidate.balcony),
+    parking: readParking(candidate.parking),
+    petsAllowed: readYesNo(candidate.petsAllowed),
+    furnished: readYesNo(candidate.furnished),
+    publishedAt: readDate(candidate.publishedAt),
+    ...readRental(candidate),
+    bathroomType: readOption(BATHROOM_TYPES, candidate.bathroomType),
+    maxOccupants: readPositiveCount(candidate.maxOccupants),
+    currentHousemates: readCount(candidate.currentHousemates),
+    tenantPreference: readTextWithoutContact(candidate.tenantPreference),
+    billsIncluded: readOption(BILLS, candidate.billsIncluded),
+    minimumStayMonths: readPositiveCount(candidate.minimumStayMonths),
+    visitorsAllowed: readYesNo(candidate.visitorsAllowed),
+    smokingAllowed: readYesNo(candidate.smokingAllowed),
+    sharedAreas: readSharedAreas(candidate.sharedAreas),
+    addressKey: null,
+    roomAreaM2,
+  };
+}
+
+function fillMissing(later: ListingFacts, earlier: ListingFacts): ListingFacts {
+  const stated: Partial<ListingFacts> = Object.fromEntries(
+    Object.entries(later).filter(([, value]) => value !== null),
+  );
+  const { rentalUnit, roommateOption, rentalEvidence } = statesRental(later) ? later : earlier;
+  return {
+    ...earlier,
+    ...stated,
+    operation: later.operation === 'other' ? earlier.operation : later.operation,
+    propertyType: later.propertyType === 'other' ? earlier.propertyType : later.propertyType,
+    rentalUnit,
+    roommateOption,
+    rentalEvidence,
+  };
+}
+
+function statesRental({ rentalUnit, roommateOption }: ListingFacts): boolean {
+  return rentalUnit !== 'unknown' || roommateOption !== null;
+}
+
+function applyRoomRule({ roomAreaM2, ...listing }: ListingFacts): RealEstateListing {
+  return isRoomLike(listing) ? { ...listing, bedrooms: null, bathrooms: null, areaM2: roomAreaM2 } : listing;
+}
+
+function isRoomLike({ rentalUnit, roommateOption }: RealEstateListing): boolean {
+  if (rentalUnit === 'unknown') return roommateOption === true;
+  return rentalUnit !== 'whole_home';
+}
+
+function readRental(
+  candidate: ListingCandidate,
+): Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'rentalEvidence'> {
+  const rentalEvidence = readEvidence(candidate.rentalEvidence);
+  return {
+    rentalUnit: readOption(RENTAL_UNITS, candidate.rentalUnit) ?? 'unknown',
+    roommateOption: rentalEvidence && readYesNo(candidate.roommateOption),
+    rentalEvidence,
+  };
+}
+
+function readEvidence(value: unknown): RealEstateListing['rentalEvidence'] {
+  if (!isRecord(value)) return null;
+  const source = readOption(EVIDENCE_SOURCES, value.source);
+  const words = readTextWithoutContact(value.value);
+  return source && words ? { source, value: words } : null;
+}
+
+function readPrice(value: unknown): RealEstateListing['price'] {
+  const money = readMoney(value);
+  return money && isRecord(value) ? { ...money, usdAmount: readAmount(value.usdAmount) } : null;
+}
+
+function readMoney(value: unknown): Money | null {
+  if (!isRecord(value)) return null;
+  const amount = readAmount(value.amount);
+  return amount === null ? null : { amount, currency: readOption(CURRENCIES, value.currency) };
+}
+
+function readAmount(value: unknown): number | null {
+  const [first = null, ...others] = Array.isArray(value) ? value.map(readPositive) : [readPositive(value)];
+  return others.every((other) => other === first) ? first : null;
+}
+
+function readParking(value: unknown): boolean | null {
+  const spaces = readCount(value);
+  return spaces === null ? readYesNo(value) : spaces > 0;
+}
+
+function readSharedAreas(value: unknown): RealEstateListing['sharedAreas'] {
+  if (!Array.isArray(value)) return null;
+  const areas = value.map((area) => readOption(SHARED_AREAS, area)).filter((area) => area !== null);
+  return areas.length > 0 ? [...new Set(areas)] : null;
+}
+
+function readId(value: unknown): string | null {
+  return Number.isSafeInteger(value) ? String(value) : readText(value);
+}
+
+function readLink(value: unknown): URL | null {
+  if (typeof value !== 'string' || !URL.canParse(value)) return null;
+  const link = new URL(value);
+  return ['http:', 'https:'].includes(link.protocol) ? link : null;
+}
+
+function readDate(value: unknown): string | null {
+  const day = typeof value === 'string' ? value.match(ISO_DATE)?.[1] : undefined;
+  if (!day) return null;
+  const date = new Date(day);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day) ? day : null;
+}
+
+function readTextWithoutContact(value: unknown): string | null {
+  const text = readText(value, MAX_SHORT_TEXT_LENGTH);
+  if (text === null || LINK_OR_EMAIL.test(text)) return null;
+  return (text.match(/\p{Nd}/gu) ?? []).length < CONTACT_DIGITS ? text : null;
+}
+
+function readText(value: unknown, maxLength = Infinity): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text.length > 0 && text.length <= maxLength ? text : null;
+}
+
+function readYesNo(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
+function readPositiveCount(value: unknown): number | null {
+  return readCount(value) || null;
+}
+
+function readCount(value: unknown): number | null {
+  const count = readNumber(value);
+  return Number.isSafeInteger(count) ? count : null;
+}
+
+function readPositive(value: unknown): number | null {
+  return readNumber(value) || null;
+}
+
+function readNumber(value: unknown): number | null {
+  if (typeof value === 'string') return NUMBER_TEXT.test(value.trim()) ? Number(value.replace(/,/g, '')) : null;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function readOption<T extends string>(options: Options<T>, value: unknown): T | null {
+  return isOption(options, value) ? value : null;
+}
+
+function isOption<T extends string>(options: Options<T>, value: unknown): value is T {
+  return typeof value === 'string' && Object.hasOwn(options, value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}

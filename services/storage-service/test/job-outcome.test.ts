@@ -68,6 +68,27 @@ test('flags a page that should have listings and yields none', async () => {
   assert.equal(upserts, 0);
 });
 
+test('logs each rejection reason with its count', async () => {
+  const log = mock.method(console, 'log', () => {});
+  const broken = '<div data-to-posting=""></div><div data-to-posting="/inmueble/invented"></div>';
+  const unread = '<div data-id="900000004" data-to-posting="/inmueble/invented-900000004"></div>';
+
+  await fetched(search, cards + broken + unread);
+
+  const lines = log.mock.calls.map(({ arguments: [line] }) => String(line));
+  assert.ok(lines.some((line) => line.endsWith('rejected: 2 with no stable id, 1 with no price, area or bedrooms')));
+  assert.deepEqual(saved, [[undefined, 'completed', undefined]]);
+});
+
+test('flags a page where every listing is rejected', async () => {
+  await fetched(search, '<div data-to-posting="/inmueble/invented"></div>');
+
+  assert.deepEqual(saved, [
+    [undefined, 'needs_review', 'No listings extracted: every listing was rejected (1 with no stable id)'],
+  ]);
+  assert.equal(upserts, 0);
+});
+
 test('fails the job when its listings cannot be saved', async () => {
   upsertErrors = 2;
 

@@ -11,7 +11,7 @@ interface StoredListing extends RealEstateListing {
   delistedAt?: Date;
   priceHistory?: Array<{
     amount: number;
-    currency: string;
+    currency: string | null;
     usdAmount?: number;
     changedAt: Date;
   }>;
@@ -102,7 +102,7 @@ export class RealEstateStorageService {
       throw new Error('MongoDB not connected. Call connect() first.');
     }
 
-    const uniqueKey = this.generateUniqueKey(listing.source.domain, listing.listingId);
+    const uniqueKey = this.generateUniqueKey(listing.domain, listing.listingId);
     const now = new Date();
 
     const existing = await this.collection.findOne({ uniqueKey });
@@ -146,7 +146,7 @@ export class RealEstateStorageService {
   private makePriceEntry(
     listing: RealEstateListing,
     at: Date
-  ): { amount: number; currency: string; usdAmount?: number; changedAt: Date } | null {
+  ): { amount: number; currency: string | null; usdAmount?: number; changedAt: Date } | null {
     if (!listing.price?.amount) return null;
     return {
       amount: listing.price.amount,
@@ -157,11 +157,11 @@ export class RealEstateStorageService {
   }
 
   private priceChanged(existing: StoredListing, listing: RealEstateListing): boolean {
-    const bothUsd = existing.price.usdAmount != null && listing.price.usdAmount != null;
+    const bothUsd = existing.price?.usdAmount != null && listing.price?.usdAmount != null;
     if (bothUsd) {
-      return existing.price.usdAmount !== listing.price.usdAmount;
+      return existing.price?.usdAmount !== listing.price?.usdAmount;
     }
-    return existing.price.amount !== listing.price.amount;
+    return existing.price?.amount !== listing.price?.amount;
   }
 
   private generateUniqueKey(domain: string, listingId: string): string {
