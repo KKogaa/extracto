@@ -29,6 +29,13 @@ test('permits only what a current record covers', () => {
   assert.match(refusal('file:///etc/hosts')!, /Only http and https/);
 });
 
+test('accepts exceptions to robots.txt without widening what the record covers', () => {
+  save([{ ...record, robotsExceptions: ['/rentals/feed', '/sales'] }]);
+
+  assert.equal(refusal(permitted), undefined);
+  assert.equal(refusal('https://listings.example.com/sales'), 'Permission for listings.example.com does not cover /sales');
+});
+
 test('refuses expired, withdrawn and not yet started records', () => {
   save([{ ...record, endDate: '2000-12-31' }]);
   assert.equal(refusal(permitted), 'Permission for listings.example.com ended on 2000-12-31');
@@ -54,6 +61,8 @@ test('refuses everything when the records cannot be trusted', () => {
     { ...record, withdrawnDat: '2000-01-01' },
     { ...record, source: 'https://listings.example.com' },
     { ...record, collect: [] },
+    { ...record, robotsExceptions: [] },
+    { ...record, robotsExceptions: ['closed'] },
   ];
   invalid.forEach((broken) => {
     save([record, broken]);
