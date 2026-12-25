@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasNextPage } from '../src/services/next-page';
+import { hasNextPage, isPageOfSearch } from '../src/services/next-page';
 
 const PAGE_2 = 'https://listings.example.test/search?page=2';
 const linkTo = (href: string) => `<a href="${href}">3</a>`;
@@ -43,4 +43,43 @@ test('without a page parameter, any higher whole number in a link of the same se
   for (const href of ['/search', '?page=1', '?order=new', '?area=1.5', '/other-search?page=2']) {
     assert.equal(hasNextPage(linkTo(href), first, 1), false, href);
   }
+});
+
+const IN_PATH = '/search-pagina-{{page}}.html';
+const SEARCH = 'https://listings.example.test/search.html';
+
+test('finds a higher page number in the path of a link', () => {
+  const second = 'https://listings.example.test/search-pagina-2.html';
+
+  assert.equal(hasNextPage(linkTo('/search-pagina-2.html'), SEARCH, 1, IN_PATH), true);
+  assert.equal(hasNextPage(linkTo('search-pagina-10.html?order=new'), second, 2, IN_PATH), true);
+  assert.equal(hasNextPage(linkTo('/rooms/page/3'), 'https://listings.example.test/rooms/', 1, '/rooms/page/{{page}}/'), true);
+});
+
+test('any other path is not a next page', () => {
+  const others = [
+    '/search.html?page=3',
+    '/search-pagina-2.html',
+    '/search-pagina-last.html',
+    '/search-pagina-3-q-garden.html',
+    '/other-pagina-3.html',
+    'https://other.example.test/search-pagina-3.html',
+  ];
+
+  for (const href of others) {
+    assert.equal(hasNextPage(linkTo(href), 'https://listings.example.test/search-pagina-2.html', 2, IN_PATH), false, href);
+  }
+});
+
+test('a page belongs to the search by the same path or by a page number in it', () => {
+  const at = (path: string) => `https://listings.example.test${path}`;
+
+  for (const path of ['/search.html', '/search.html?page=2', '/search-pagina-7.html']) {
+    assert.equal(isPageOfSearch(at(path), SEARCH, IN_PATH), true, path);
+  }
+  for (const path of ['/', '/search-pagina-.html', '/search-pagina-2-q-garden.html', '/other.html']) {
+    assert.equal(isPageOfSearch(at(path), SEARCH, IN_PATH), false, path);
+  }
+  assert.equal(isPageOfSearch(at('/rooms'), at('/rooms/'), 'page'), true);
+  assert.equal(isPageOfSearch(at('/rooms/2'), at('/rooms'), 'page'), false);
 });

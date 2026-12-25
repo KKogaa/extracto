@@ -23,6 +23,10 @@ const STUDIO = /^(?:monoambiente|studio)$/i;
 const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
 const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
+const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
+const ANY_PROPERTY = /\bpropiedades\b/;
+const HOME_LINK = /\/[a-z]+-(alquiler-de-(?:departamento|casa))-en-[^/]*$/;
+
 const REGIONS_AND_CITIES = [
   'Perú',
   'Amazonas',
@@ -138,7 +142,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
       district: ownDistrict(textOf('[data-qa="POSTING_CARD_LOCATION"]'), search.widerPlaces),
       publishedAt: isoDate(entity?.datePosted) ?? structured.publishedAt,
       address: textOf('[class*="location-address"]') || structured.address,
-      category: search.category,
+      category: categoryOf(search, url),
       title: entity?.name,
       description: textOf('[data-qa="POSTING_CARD_DESCRIPTION"]'),
     };
@@ -161,7 +165,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
       price: readOffer(entity.offers),
       district: typeof location === 'string' ? ownDistrict(location, search.widerPlaces) : undefined,
       publishedAt: isoDate(entity.datePosted) ?? structured.publishedAt,
-      category: search.category,
+      category: categoryOf(search, url),
       title: name,
       description: entity.description,
     };
@@ -175,8 +179,15 @@ export class PostingCardStrategy implements ExtractionStrategy {
 
 function readSearch(url: string): Search {
   const slug = new URL(url).pathname.split('/').filter(Boolean).pop() ?? '';
-  const [category, ...place] = slug.split('-en-');
+  const [category, ...place] = slug.split(PLACE_SEPARATOR);
   return { category: category.replace(/-/g, ' '), widerPlaces: place.join('-en-').split('--').slice(1) };
+}
+
+function categoryOf(search: Search, link: string | undefined): string {
+  if (!link || !ANY_PROPERTY.test(search.category)) return search.category;
+
+  const [, statedHome = search.category] = new URL(link).pathname.match(HOME_LINK) ?? [];
+  return statedHome.replace(/-/g, ' ');
 }
 
 function readEntities($: CheerioAPI, site: string): { entities: JsonObject[]; unreadable: number } {
@@ -201,7 +212,7 @@ export function parseJson(text: string, site: string): unknown {
 }
 
 function idFromLink(link: string | undefined): string | undefined {
-  return link ? new URL(link).pathname.match(/(\d+)\/?$/)?.[1] : undefined;
+  return link ? new URL(link).pathname.match(/(\d+)(?:\.html)?\/?$/)?.[1] : undefined;
 }
 
 export function findWord<T>(table: WordTable<T>, texts: (string | undefined)[]): T | undefined {

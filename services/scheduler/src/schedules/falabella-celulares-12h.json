@@ -2,14 +2,14 @@
   "id": "falabella-celulares-12h",
   "name": "Falabella Celulares - Every 12 Hours",
   "description": "Scrape cellphones every 12 hours",
-  "enabled": true,
+  "enabled": false,
   "schedule": "0 */12 * * *",
   "scrapeConfig": {
     "baseUrl": "https://www.falabella.com.pe/falabella-pe/category/cat760706/Celulares-y-Telefonos",
     "pagination": {
       "enabled": true,
       "startPage": 1,
-      "endPage": 157,
+      "endPage": 10,
       "pageParam": "page"
     },
     "actions": [

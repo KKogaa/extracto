@@ -5,11 +5,14 @@ import type { CollectionPage, FetchResult, StoredJob } from '../types';
 import type { ListingKey } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import type { RejectionReason } from './listing-normalizer';
-import { hasNextPage } from './next-page';
+import { hasNextPage, isPageOfSearch } from './next-page';
 import { logJobOutcome, type JobOutcome } from './outcome-log';
 import { ProductExtractorService } from './product-extractor.service';
 import { normalizeProducts } from './product-normalizer';
 import { RealEstateExtractorService } from './real-estate-extractor.service';
+
+const FIRST_PAGE = 1;
+const NOT_FOUND = 404;
 
 type PageListings = Omit<PageReading, 'hasNextPage'>;
 
@@ -49,7 +52,10 @@ export class JobOutcomeService {
 
   async recordFailure({ jobId, url, collection }: StoredJob, reason: string, statusCode?: number): Promise<void> {
     logJobOutcome({ jobId, url, state: 'failed', reason, statusCode: statusCode ?? null, saved: 0, rejections: [] });
-    if (collection) await this.recordPage(collection, unusablePage(reason), new Date());
+    if (!collection) return;
+
+    const isPastTheLastPage = statusCode === NOT_FOUND && collection.page > FIRST_PAGE;
+    await this.recordPage(collection, pageWithoutListings(isPastTheLastPage ? null : reason), new Date());
   }
 
   private async storeRecords(result: FetchResult, reading: Reading): Promise<void> {
@@ -78,8 +84,8 @@ export class JobOutcomeService {
   private readPage({ html, url }: FetchResult, reading: Reading, collection: CollectionPage): PageReading {
     const { search, page, pages, pageParam } = collection;
     const isSameSite = this.realEstateExtractor.realEstateSiteOf(url) === this.realEstateExtractor.realEstateSiteOf(search);
-    if (!reading.page || !isSameSite) return unusablePage('the page left the site of the search');
-    if (pathOf(url) !== pathOf(search)) return unusablePage('the page left the search');
+    if (!reading.page || !isSameSite) return pageWithoutListings('the page left the site of the search');
+    if (!isPageOfSearch(url, search, pageParam)) return pageWithoutListings('the page left the search');
 
     const isUsable = reading.page.problem === null;
     return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pages > 1 ? pageParam : undefined) };
@@ -93,7 +99,7 @@ export class JobOutcomeService {
     } catch (error) {
       console.error(`Failed to extract the records of job ${result.jobId}:`, error);
       const reason = `Step extraction failed: ${messageOf(error)}`;
-      return { kind: 'none', state: 'failed', reason, rejections: [], page: unusablePage(reason) };
+      return { kind: 'none', state: 'failed', reason, rejections: [], page: pageWithoutListings(reason) };
     }
   }
 
@@ -163,11 +169,7 @@ function needsReview(emptyCause: string, rejections: Rejection[] = []): NoRecord
   return { kind: 'none', state: 'needs_review', reason: `No listings extracted: ${cause}`, rejections };
 }
 
-function pathOf(url: string): string {
-  return new URL(url).pathname.replace(/\/$/, '');
-}
-
-function unusablePage(problem: string): PageReading {
+function pageWithoutListings(problem: string | null): PageReading {
   return { problem, listings: [], unread: [], hasNextPage: false };
 }
 

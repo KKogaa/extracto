@@ -78,14 +78,16 @@ A site is supported when extracto has a parser for it.
 
 **Product sites**
 - Falabella (`falabella.com.pe`): parses the Next.js `__NEXT_DATA__` JSON. Its
-  schedule is **on by default**.
+  schedule is off.
 
 **Property portals**
-- `urbania.pe` and `adondevivir.com`: read from their posting cards. The Urbania schedule
-  is **off by default** (`"enabled": false`).
+- `urbania.pe` and `adondevivir.com`: read from their posting cards.
 - `properati.com.pe` and `nexoinmobiliario.pe`: read only from schema.org structured data.
-- `roommatesperu.com` and `roomver.com`: read from a listing's page. Both are
-  [off](./services/storage-service/README.md#sources-that-are-off).
+- `roommatesperu.com` and `roomver.com`: read only from a listing's page, so
+  [their schedules store nothing yet](./services/storage-service/README.md#sources-that-store-nothing-yet).
+
+Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules). Those of
+Roomver and Nexo Inmobiliario are off. All but RoommatesPeru's search district by district.
 
 Live collection is **unproven**: the property parsers are tested only with invented pages.
 
@@ -109,10 +111,12 @@ storage-service README.
   CAPTCHAs, use proxies or rotate fingerprints.
 - **No second identity.** A refused request is not retried under another one.
 - **Defaults.** Starting the scheduler registers the enabled plans in
-  [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today the
-  Falabella plan, every 12 hours. The Urbania plan runs only if you enable it or run it
-  by hand with `--execute-now`. Either plan's jobs are rejected without a permission
-  record.
+  [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today
+  Urbania, Adondevivir and Properati every 24 hours and RoommatesPeru every 12, with at most
+  10 pages per search. The Roomver, Nexo Inmobiliario and Falabella plans run only if you enable
+  them or run them by hand with `--execute-now`. On the Pi the scheduler ships with 0 replicas,
+  so no plan runs until you [turn it on](./docs/DEPLOY.md#turning-the-scheduler-on). Every
+  plan's jobs are rejected without a permission record.
 - **Permission records.** Nothing is collected without a
   [permission record](#permission-records). extracto does not check `robots.txt` or a
   site's terms: check those yourself before you record a permission.
@@ -140,8 +144,9 @@ real file, and any agreement or contact detail, out of the repo.
   is sent. No content from that job is saved.
 - Only page navigations are checked. Images, scripts, frames and other requests a
   permitted page makes are not.
-- **No record ships for Falabella or Urbania, so their jobs are rejected** until you add
-  one.
+- **No record ships for any site, so every scheduled job is rejected** until you add one.
+  The scheduler README lists
+  [the host and paths each plan needs](./services/scheduler/README.md#permission-each-plan-needs).
 
 ### Export for encaja
 
@@ -163,6 +168,9 @@ The container has `node dist/export-cli.js <file.csv>`. It only reads the databa
 - No file is written, and the reason is shown, when the latest collection of an included
   search is not complete, or when there is nothing to export. An older file at that path is
   left as it was, so check the exit code before importing it.
+- **With the shipped plans the export writes no file:** most of their searches
+  [can never be complete](./services/storage-service/README.md#when-a-link-is-delisted), because a
+  run reads at most 10 pages.
 - A search that was changed or removed after an incomplete run never runs again, so it keeps
   blocking the file. To clear it, delete its rows from `home_source_searches`; homes that only
   it found are then left out as without permission.

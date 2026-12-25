@@ -46,7 +46,7 @@ const STATED_ROOM = words(OFFERED_ROOM, NOT_OFFERED);
 const TITLE_OF_ROOM = new RegExp(`^${ARTICLE}${ROOM}${NOT_MAIN}`);
 const STATED_SHARED_HOME = words(`${SHARING}|${NOT_LISTED}coliving`, NOT_WANTED + NOT_AN_AMENITY);
 const DOUBTFUL = words([SHARED_ROOM, OFFERED_ROOM, SHARING, 'coliving', `${RENT} ${NUMBER} ${ROOMS}`].join('|'));
-const HOME_CATEGORY = words(`${HOME}|condominios?`);
+const HOME_CATEGORY = words(`${HOME}|condominios?|apartment|house|singlefamilyresidence`);
 
 export function detectRental(advert: AdvertText): Rental {
   const titles = (advert.title ?? '').split('\n').map(plain);

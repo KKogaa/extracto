@@ -17,6 +17,7 @@ export function whyIncomplete(pages: PageRecord[]): string | null {
   const last = pages.find(({ hasNextPage }) => !hasNextPage);
   if (!last) return `page ${pages[pages.length - 1].page} links to a next page`;
   if (pages.length > 1 && last === first) return `page ${first.page} shows no next page`;
+  if (last === pages[pages.length - 1]) return `the run stops at page ${last.page}, so the search may have more`;
 
   const withNewListings = pagesWithNewListings(pages);
   const repeated = pages.find((page) => page.page <= last.page && !withNewListings.has(page));
