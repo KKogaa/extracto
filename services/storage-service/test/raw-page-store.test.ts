@@ -104,7 +104,7 @@ async function storeOverLimit(t: TestContext, states: readonly RawPageRecord['st
   }
   const maxGb = (records()[0].compressedSize * pagesThatFit) / BYTES_PER_GB;
   const store = new RawPageStore(pages, database, { ...LIMITS, maxGb });
-  return { store, left: () => records().map(({ _id }) => _id) };
+  return { store, pages, left: () => records().map(({ _id }) => _id) };
 }
 
 const COMPLETED = { state: 'completed', reason: null, parserVersion: 1 } as const;
@@ -257,6 +257,26 @@ test('above the limit the pages stored first go, in any processed state, until t
 
   assert.deepEqual(left(), ['c', 'e']);
   assert.equal(store.isFull, false);
+});
+
+test('two checks at once delete no more than one', async (t) => {
+  const { store, left } = await storeOverLimit(t, ['completed', 'completed', 'completed', 'completed'], 3);
+
+  const deleted = await Promise.all([store.deleteOverLimit(), store.deleteOverLimit()]);
+
+  assert.deepEqual(deleted, [1, 0]);
+  assert.deepEqual(left(), ['b', 'c', 'd']);
+});
+
+test('a check still runs after one that failed', async (t) => {
+  const { store, pages, left } = await storeOverLimit(t, ['completed', 'completed'], 1);
+  const { aggregate } = pages;
+  pages.aggregate = () => ({ toArray: () => Promise.reject(mongoError('Interrupted')) });
+  await assert.rejects(store.deleteOverLimit());
+  pages.aggregate = aggregate;
+
+  assert.equal(await store.deleteOverLimit(), 1);
+  assert.deepEqual(left(), ['b']);
 });
 
 test('pages that add up to the limit are all kept', async (t) => {

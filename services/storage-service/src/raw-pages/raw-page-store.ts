@@ -87,6 +87,7 @@ const decompress = promisify(gunzip);
 
 export class RawPageStore {
   private full = false;
+  private lastCheck: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly pages: RawPageCollection,
@@ -105,17 +106,11 @@ export class RawPageStore {
     await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, storedAt: 1, compressedSize: 1 }));
   }
 
-  async deleteOverLimit(): Promise<number> {
-    const excess = (await this.contentBytes()) - this.limits.maxGb * BYTES_PER_GB;
-    let freed = 0;
-    let deleted = 0;
-    for (; freed < excess; deleted++) {
-      const page = await this.deleteOldestProcessed();
-      if (!page) break;
-      freed += page.compressedSize;
-    }
-    this.full = freed < excess;
-    return deleted;
+  deleteOverLimit(): Promise<number> {
+    const check = () => this.deleteExcess();
+    const next = this.lastCheck.then(check, check);
+    this.lastCheck = next;
+    return next;
   }
 
   async save(result: FetchResult, collection?: CollectionPage): Promise<void> {
@@ -149,6 +144,19 @@ export class RawPageStore {
   async recordOutcome(jobId: string, { state, reason, parserVersion }: PageOutcome): Promise<void> {
     const outcome = { state, reason, parserVersion, processedAt: new Date() };
     await this.withinDeadline('outcome', () => this.pages.updateOne({ _id: jobId }, { $set: outcome }));
+  }
+
+  private async deleteExcess(): Promise<number> {
+    const excess = (await this.contentBytes()) - this.limits.maxGb * BYTES_PER_GB;
+    let freed = 0;
+    let deleted = 0;
+    for (; freed < excess; deleted++) {
+      const page = await this.deleteOldestProcessed();
+      if (!page) break;
+      freed += page.compressedSize;
+    }
+    this.full = freed < excess;
+    return deleted;
   }
 
   private async setExpiry(): Promise<void> {
