@@ -139,7 +139,7 @@ real file, and any agreement or contact detail, out of the repo.
 ## Quick Start
 
 ### Prerequisites
-- Node.js 20+, npm
+- Node.js 24+, npm
 - Redis (local install or Docker)
 - For storage-service, a local libSQL file or a Turso database, set with
   `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`
@@ -164,7 +164,7 @@ everyday steps are in [`docs/DEPLOY.md`](./docs/DEPLOY.md).
 
 ## Tech Stack
 
-- **Runtime:** Node.js 20 + TypeScript
+- **Runtime:** Node.js 24 + TypeScript
 - **Queue:** Redis + BullMQ
 - **Scraping:** Playwright (Chromium)
 - **Database:** Turso (libSQL)
