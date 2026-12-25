@@ -38,7 +38,6 @@ async function main() {
       removeOnComplete: {
         count: 0,
       },
-      // Storage reads a failed job back from the queue to record it, then removes it.
       removeOnFail: {
         count: CONFIG.queue.keepFailedJobs,
       },

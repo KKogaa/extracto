@@ -1,10 +1,6 @@
 import type { ExtractionStrategy, Product, ProductPrice } from '../../types/product.types';
 import { BaseExtractionStrategy } from './base.strategy';
 
-/**
- * GenericStrategy
- * Fallback strategy for unknown e-commerce formats
- */
 export class GenericStrategy extends BaseExtractionStrategy implements ExtractionStrategy {
   readonly name = 'Generic';
 

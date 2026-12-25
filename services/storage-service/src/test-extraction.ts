@@ -11,7 +11,6 @@ async function test() {
   console.log('');
 
   try {
-    // Test with products.json
     console.log('--- Testing with products.json ---');
     const productsData = JSON.parse(readFileSync(join(__dirname, '../../../fixtures/products.json'), 'utf-8'));
     
@@ -38,7 +37,6 @@ async function test() {
       }
     }
 
-    // Test with next_data.json
     console.log('\n--- Testing with next_data.json ---');
     const nextData = JSON.parse(readFileSync(join(__dirname, '../../../fixtures/next_data.json'), 'utf-8'));
     
@@ -51,15 +49,12 @@ async function test() {
     console.log(`✓ Strategy used: ${result2.metadata.strategyUsed}`);
     console.log(`✓ Extracted ${result2.metadata.totalExtracted} products`);
 
-    // Show unique products
     const uniqueProducts = new Set(result2.products.map(p => p.productId));
     console.log(`\n✓ Unique product IDs: ${uniqueProducts.size}`);
 
-    // Show brands
     const brands = new Set(result2.products.map(p => p.brand).filter(Boolean));
     console.log(`✓ Brands found: ${Array.from(brands).join(', ')}`);
 
-    // Price range
     const prices = result2.products.map(p => p.price.amount);
     console.log(`✓ Price range: ${Math.min(...prices)} - ${Math.max(...prices)} ${result2.products[0].price.currency}`);
 

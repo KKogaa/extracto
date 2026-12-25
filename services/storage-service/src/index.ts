@@ -16,15 +16,12 @@ async function main() {
   const queueListener = new QueueListenerService(storageService, productStorage, realEstateStorage);
 
   try {
-    // Connect to MongoDB
     await storageService.connect();
     await productStorage.connect();
     await realEstateStorage.connect();
 
-    // Start listening to queue
     await queueListener.start();
 
-    // Print queue stats every 30 seconds
     setInterval(async () => {
       try {
         await queueListener.getQueueStats();
@@ -41,7 +38,6 @@ async function main() {
       }
     }, 30000);
 
-    // Periodically delist real estate listings that have stopped appearing.
     const sweepStale = async () => {
       try {
         const cutoff = new Date(Date.now() - CONFIG.staleListingHours * 60 * 60 * 1000);
@@ -64,7 +60,6 @@ async function main() {
     process.exit(1);
   }
 
-  // Graceful shutdown
   process.on('SIGTERM', async () => {
     console.log('SIGTERM received, shutting down...');
     await cleanup(storageService, productStorage, queueListener);

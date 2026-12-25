@@ -79,12 +79,12 @@ export interface ScreenshotAction {
   fullPage?: boolean;
   quality?: number;
   format?: 'png' | 'jpeg';
-  saveTo?: string; // Key to save in results
+  saveTo?: string;
 }
 
 export interface GetContentAction {
   type: 'getContent';
-  saveTo?: string; // Key to save in results
+  saveTo?: string;
 }
 
 export interface GetAttributeAction {
@@ -102,7 +102,7 @@ export interface GetTextAction {
 
 export interface EvaluateAction {
   type: 'evaluate';
-  expression: string; // Simple expressions only for security
+  expression: string;
   saveTo?: string;
 }
 

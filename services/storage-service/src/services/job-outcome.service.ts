@@ -18,10 +18,6 @@ interface UpsertStats {
 
 const COMPLETED: Outcome = { state: 'completed' };
 
-/**
- * JobOutcomeService
- * Decides how each collection ended and records it with its listings.
- */
 export class JobOutcomeService {
   private productExtractor = new ProductExtractorService();
   private realEstateExtractor = new RealEstateExtractorService();
@@ -33,7 +29,6 @@ export class JobOutcomeService {
   ) {}
 
   async recordFetched(result: FetchResult): Promise<void> {
-    // Saved before extraction so that an interrupted run still leaves a record.
     await this.storageService.saveResult(result, 'unknown');
     const outcome = await this.storeListings(result).catch((error): Outcome => {
       console.error(`❌ Failed to extract/save listings for job ${result.jobId}:`, error);
@@ -43,24 +38,18 @@ export class JobOutcomeService {
     await this.storageService.saveResult(result, outcome.state, outcome.reason);
   }
 
-  /** A failed collection has no page to extract from. */
   async recordFailure(jobId: string, url: string, reason: string, statusCode?: number): Promise<void> {
     const result: FetchResult = { jobId, url, html: '', fetchedAt: new Date(), ...(statusCode && { statusCode }) };
     await this.storageService.saveResult(result, 'failed', reason);
   }
 
   private async storeListings(result: FetchResult): Promise<Outcome> {
-    // Determine if this is a real estate site or product site
-    // Check both URL and extract domain from URL for matching
     const isRealEstate =
       this.realEstateExtractor.isRealEstateSite(result.url) || this.isRealEstateDomain(result.url);
 
     return isRealEstate ? this.extractAndSaveRealEstate(result) : this.extractAndSaveProducts(result);
   }
 
-  /**
-   * Check if URL domain is a real estate site by extracting domain
-   */
   private isRealEstateDomain(url: string): boolean {
     try {
       const urlObj = new URL(url);
@@ -68,7 +57,7 @@ export class JobOutcomeService {
       
       const realEstateDomains = [
         'urbania.pe',
-        'urbania',  // Handle cases where only domain name is saved
+        'urbania',
         'adondevivir.com',
         'adondevivir',
         'properati.com.pe',
@@ -83,10 +72,6 @@ export class JobOutcomeService {
     }
   }
 
-  /**
-   * Extract products from completed job and save to products collection.
-   * A job with no saved data is only expected to list products on a supported store.
-   */
   private async extractAndSaveProducts(result: FetchResult): Promise<Outcome> {
     if (!result.extractedData || Object.keys(result.extractedData).length === 0) {
       console.log(`⚠️  Job ${result.jobId} has no extractedData, skipping product extraction`);
@@ -112,11 +97,7 @@ export class JobOutcomeService {
     return this.stored(result, 'products', stats);
   }
 
-  /**
-   * Extract real estate listings from completed job and save to real_estate_listings collection
-   */
   private async extractAndSaveRealEstate(result: FetchResult): Promise<Outcome> {
-    // For real estate, we primarily work with HTML
     const extraction = this.realEstateExtractor.extractListings(
       result.html || result.extractedData,
       result.url,
@@ -149,19 +130,13 @@ export class JobOutcomeService {
       : { state: 'failed', reason: `Step storage failed: ${stats.errors} ${kind} were not saved` };
   }
 
-  /**
-   * Prepare extractedData for product extraction
-   * Handles cases where data is stored as JSON strings
-   */
   private prepareDataForExtraction(extractedData: Record<string, any>): any {
-    // Check common keys where product data might be stored
     const possibleKeys = ['productData', 'nextData', 'data', 'products'];
     
     for (const key of possibleKeys) {
       if (extractedData[key]) {
         const value = extractedData[key];
         
-        // If it's a string, try to parse it as JSON
         if (typeof value === 'string') {
           try {
             console.log(`[DEBUG] Parsing ${key} as JSON (length: ${value.length})`);
@@ -173,14 +148,12 @@ export class JobOutcomeService {
             continue;
           }
         } else if (typeof value === 'object' && value !== null) {
-          // Already an object, use it directly
           console.log(`[DEBUG] Using ${key} as object`);
           return value;
         }
       }
     }
     
-    // If no known keys found, return the extractedData as-is
     console.log(`[DEBUG] No known data keys found, using extractedData as-is`);
     return extractedData;
   }

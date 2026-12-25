@@ -16,12 +16,10 @@ async function main() {
   console.log(`\n📊 Stats: ${stats.totalSchedules} total, ${stats.enabledSchedules} enabled, ${stats.activeJobs} active\n`);
   console.log('✅ Scheduler running. Ctrl+C to stop.\n');
 
-  // Execute now flag
   if (process.argv[2] === '--execute-now' && process.argv[3]) {
     await scheduler.executeNow(process.argv[3]);
   }
   
-  // Run all enabled schedules immediately on startup
   if (process.argv[2] === '--run-on-startup') {
     console.log('🚀 Running all enabled schedules on startup...\n');
     const schedules = Array.from(scheduler['schedules'].values()).filter(s => s.enabled);

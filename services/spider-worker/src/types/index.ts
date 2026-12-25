@@ -3,7 +3,7 @@ import { Action, ActionResult } from './actions';
 export interface FetchJobData {
   url: string;
   jobId: string;
-  actions?: Action[]; // New: action-based workflow
+  actions?: Action[];
   options?: {
     waitFor?: string;
     timeout?: number;
@@ -20,8 +20,8 @@ export interface FetchResult {
   statusCode?: number;
   headers?: Record<string, string>;
   fetchedAt: Date;
-  actionResults?: ActionResult[]; // Results from action execution
-  extractedData?: Record<string, any>; // Data saved by actions
+  actionResults?: ActionResult[];
+  extractedData?: Record<string, any>;
 }
 
 export interface JobRequest {
