@@ -11,6 +11,10 @@ export const CONFIG = {
     uri: process.env.MONGODB_URI || 'mongodb://admin:password@localhost:27017',
     database: process.env.MONGODB_DATABASE || 'extracto',
   },
+  turso: {
+    url: process.env.TURSO_DATABASE_URL || '',
+    authToken: process.env.TURSO_AUTH_TOKEN || '',
+  },
   nodeEnv: process.env.NODE_ENV || 'development',
   queue: {
     name: 'fetch-queue',

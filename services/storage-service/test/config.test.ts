@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+test('under npm test the database is in memory, whatever a .env file says', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'config-test-'));
+  const start = process.cwd();
+  t.after(async () => {
+    process.chdir(start);
+    await rm(folder, { recursive: true });
+  });
+  await writeFile(
+    join(folder, '.env'),
+    'TURSO_DATABASE_URL=libsql://invented-db.invalid\nTURSO_AUTH_TOKEN=invented-token\nDOTENV_WAS_READ=yes\n',
+  );
+  process.chdir(folder);
+
+  const { CONFIG } = await import('../src/config');
+
+  assert.equal(process.env.DOTENV_WAS_READ, 'yes');
+  assert.deepEqual(CONFIG.turso, { url: ':memory:', authToken: '' });
+});
