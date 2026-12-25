@@ -126,7 +126,57 @@ test('never stores the address, texts, photos or contacts', () => {
     contact: { name: 'Persona Inventada' },
   };
 
-  assert.deepEqual(normalize(extra), normalize({}));
+  assert.deepEqual(normalize(extra), {
+    ...normalize({}),
+    rentalUnit: 'whole_home',
+    rentalEvidence: { source: 'category', value: 'departamentos' },
+  });
+});
+
+test('reads a room from the words of the advert and keeps only the matched ones', () => {
+  const room = {
+    category: 'alquiler de departamentos',
+    title: 'Aviso inventado',
+    description: 'Alquilo habitación en casa ficticia, escribir a a@example.test',
+    bedrooms: 3,
+    areaM2: 90,
+  };
+
+  assert.deepEqual(normalize(room), {
+    ...normalize({}),
+    rentalUnit: 'private_room',
+    roommateOption: true,
+    rentalEvidence: evidence,
+  });
+});
+
+test('leaves what the candidate already states about the rental', () => {
+  const words = { category: 'departamentos', title: 'Alquilo habitación' };
+  const category = { source: 'category', value: 'departamento' };
+  const statements: ListingCandidate[] = [
+    { rentalUnit: 'whole_home', roommateOption: false, rentalEvidence: category },
+    { rentalUnit: 'shared_room', roommateOption: true, rentalEvidence: evidence },
+    { rentalUnit: 'unknown' },
+    { roommateOption: true, rentalEvidence: evidence },
+  ];
+
+  for (const stated of statements) {
+    assert.deepEqual(normalize({ ...words, ...stated }), normalize(stated));
+    assert.deepEqual(normalizeListings([candidate(stated), candidate(words)]).listings, [normalize(stated)]);
+  }
+});
+
+test('finds a room in any advert with the same id', () => {
+  const adverts = [
+    { title: 'Alquilo habitación' },
+    { title: 'Aviso inventado', description: 'Alquilo habitación' },
+    { title: 'Aviso inventado', description: 'Texto inventado' },
+  ].map((texts) => candidate({ category: 'departamentos', ...texts }));
+
+  for (const [first, second] of [[0, 2], [2, 0], [1, 2], [2, 1]]) {
+    const [listing] = normalizeListings([adverts[first], adverts[second]]).listings;
+    assert.deepEqual([listing.rentalUnit, listing.rentalEvidence], ['private_room', evidence]);
+  }
 });
 
 test('reads prices without guessing', () => {

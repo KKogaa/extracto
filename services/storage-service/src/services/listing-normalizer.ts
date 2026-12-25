@@ -1,8 +1,10 @@
 import type { ListingCandidate, Money, RealEstateListing } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
+import { detectRental, type AdvertText } from './roommate-detector';
 
 type RejectionReason = 'no stable id' | 'no link of its own' | 'no price, area or bedrooms';
-type ListingFacts = RealEstateListing & { roomAreaM2: number | null };
+type RoomFacts = RealEstateListing & { roomAreaM2: number | null };
+type ListingFacts = RoomFacts & AdvertText & { rentalStated: boolean };
 type SharedArea = NonNullable<RealEstateListing['sharedAreas']>[number];
 type Options<T extends string> = Record<T, true>;
 
@@ -67,7 +69,7 @@ export function normalizeListings(candidates: ListingCandidate[]): {
     factsById.set(facts.listingId, earlier ? fillMissing(facts, earlier) : facts);
   }
 
-  const joined = [...factsById.values()].map(applyRoomRule);
+  const joined = [...factsById.values()].map(fillRental).map(applyRoomRule);
   const listings = joined.filter(hasMainFact);
   const unread = joined.length - listings.length;
   if (unread > 0) rejected.set('no price, area or bedrooms', unread);
@@ -84,6 +86,8 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
 
   const url = readLink(candidate.url);
   if (url === null) return 'no link of its own';
+
+  const rental = readRental(candidate);
 
   return {
     listingId,
@@ -102,7 +106,7 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     petsAllowed: readYesNo(candidate.petsAllowed),
     furnished: readYesNo(candidate.furnished),
     publishedAt: readDate(candidate.publishedAt),
-    ...readRental(candidate),
+    ...rental,
     bathroomType: readOption(BATHROOM_TYPES, candidate.bathroomType),
     maxOccupants: readPositiveCount(candidate.maxOccupants),
     currentHousemates: readCount(candidate.currentHousemates),
@@ -114,6 +118,10 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     sharedAreas: readSharedAreas(candidate.sharedAreas),
     addressKey: null,
     roomAreaM2: readPositive(candidate.roomAreaM2),
+    rentalStated: readOption(RENTAL_UNITS, candidate.rentalUnit) !== null || rental.roommateOption !== null,
+    category: readText(candidate.category),
+    title: readText(candidate.title),
+    description: typeof candidate.description === 'string' ? candidate.description : null,
   };
 }
 
@@ -130,6 +138,8 @@ function fillMissing(later: ListingFacts, earlier: ListingFacts): ListingFacts {
     rentalUnit,
     roommateOption,
     rentalEvidence,
+    rentalStated: earlier.rentalStated || later.rentalStated,
+    description: [earlier.title, earlier.description, later.description].filter(Boolean).join('\n'),
   };
 }
 
@@ -137,7 +147,11 @@ function statesRental({ rentalUnit, roommateOption }: ListingFacts): boolean {
   return rentalUnit !== 'unknown' || roommateOption !== null;
 }
 
-function applyRoomRule({ roomAreaM2, ...listing }: ListingFacts): RealEstateListing {
+function fillRental({ rentalStated, category, title, description, ...facts }: ListingFacts): RoomFacts {
+  return rentalStated ? facts : { ...facts, ...detectRental({ category, title, description }) };
+}
+
+function applyRoomRule({ roomAreaM2, ...listing }: RoomFacts): RealEstateListing {
   return isRoomLike(listing) ? { ...listing, bedrooms: null, bathrooms: null, areaM2: roomAreaM2 } : listing;
 }
 
