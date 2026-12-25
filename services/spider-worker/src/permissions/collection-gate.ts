@@ -3,7 +3,7 @@ import type { RobotsReader } from '../robots/robots-reader';
 import { permissionRefusal, robotsException } from './permission-records';
 
 export class CollectionGate {
-  private readonly nextTurn = new Map<string, number>();
+  private readonly freeAt = new Map<string, Promise<number>>();
 
   constructor(
     private readonly recordsPath: string,
@@ -20,13 +20,21 @@ export class CollectionGate {
     return reasons.find((reason) => reason !== undefined);
   }
 
-  async waitTurn(url: string): Promise<void> {
+  async waitTurn(url: string, wanted: () => boolean): Promise<boolean> {
     const { origin, hostname } = new URL(url);
     const reading = await this.robots.read(origin);
     const delay = 'rules' in reading ? Math.min(reading.rules.crawlDelaySeconds, this.maxCrawlDelaySeconds) : 0;
-    const turn = Math.max(Date.now(), this.nextTurn.get(hostname) ?? 0);
-    this.nextTurn.set(hostname, turn + delay * 1000);
-    await sleep(Math.max(0, turn - Date.now()));
+    const turn = this.takeTurn(this.freeAt.get(hostname) ?? Promise.resolve(0), delay * 1000, wanted);
+    this.freeAt.set(hostname, turn.then(({ freeAt }) => freeAt));
+    return (await turn).taken;
+  }
+
+  private async takeTurn(previous: Promise<number>, delayMs: number, wanted: () => boolean) {
+    const freeAt = await previous;
+    if (wanted()) {
+      await sleep(Math.max(0, freeAt - Date.now()));
+    }
+    return wanted() ? { taken: true, freeAt: Date.now() + delayMs } : { taken: false, freeAt };
   }
 
   private async robotsRefusal(url: URL): Promise<string | undefined> {

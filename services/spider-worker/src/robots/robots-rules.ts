@@ -41,22 +41,28 @@ function parseGroups(text: string): Group[] {
   const groups: Group[] = [];
   let naming = false;
   for (const line of text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
-    const [, field = '', value = ''] = /^\s*([^:#]+?)\s*:\s*([^#]*?)\s*(?:#.*)?$/.exec(line) ?? [];
-    const name = field.toLowerCase();
+    const [, field = '', rest = ''] = /^([^:#]+):([^#]*)/.exec(line) ?? [];
+    const name = field.trim().toLowerCase();
+    const value = rest.trim();
+    if (name === 'user-agent' && !naming) {
+      groups.push({ agents: [], rules: [], delays: [] });
+    }
+    const group = groups[groups.length - 1];
     if (name === 'user-agent') {
-      if (!naming) {
-        groups.push({ agents: [], rules: [], delays: [] });
-      }
-      groups[groups.length - 1].agents.push(value === '*' ? '*' : (/^[a-z_-]+/i.exec(value)?.[0] ?? '').toLowerCase());
+      group.agents.push(value === '*' ? '*' : (/^[a-z_-]+/i.exec(value)?.[0] ?? '').toLowerCase());
       naming = true;
-    } else if (['allow', 'disallow', 'crawl-delay'].includes(name)) {
-      naming = false;
-      const group = groups[groups.length - 1];
-      if (name === 'crawl-delay') {
-        group?.delays.push(Number(value));
-      } else if (value) {
-        group?.rules.push({ allow: name === 'allow', pattern: normalize(value) });
-      }
+      continue;
+    }
+    if (!['allow', 'disallow', 'crawl-delay'].includes(name)) {
+      continue;
+    }
+    naming = false;
+    if (name === 'crawl-delay') {
+      group?.delays.push(Number(value));
+      continue;
+    }
+    if (value) {
+      group?.rules.push({ allow: name === 'allow', pattern: normalize(value) });
     }
   }
   return groups;

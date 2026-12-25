@@ -17,6 +17,7 @@ const record = { source: 'localhost', collect: ['/'], startDate: '2000-01-01', e
 const service = new FetchService(recordsPath, { ...CONFIG.robots, keepMs: 0, retryMs: 0, timeoutMs: 500 });
 let visits: { path: string; at: number }[] = [];
 let robots: { status: number; text: string };
+let onVisit: () => void;
 let server: Server;
 let origin: string;
 
@@ -42,6 +43,7 @@ before(async () => {
       return;
     }
     visits.push({ path: pathname, at: performance.now() });
+    onVisit();
     const location = searchParams.get('to');
     if (location) {
       response.writeHead(302, { location }).end();
@@ -56,6 +58,7 @@ before(async () => {
 
 beforeEach(() => {
   visits = [];
+  onVisit = () => {};
   robots = disallow();
   writeFileSync(recordsPath, JSON.stringify([record]));
 });
@@ -114,6 +117,26 @@ test('keeps the crawl delay between the pages of concurrent jobs, redirects incl
   const gaps = times.slice(1).map((at, index) => at - times[index]);
   assert.equal(times.length, 4);
   assert.ok(gaps.every((gap) => gap >= 950), gaps.join(', '));
+});
+
+test('stops the job when the permission ends while a request waits for its turn', async () => {
+  robots = disallow('Crawl-delay: 1');
+  const withdraw = () => writeFileSync(recordsPath, JSON.stringify([{ ...record, withdrawnDate: '2000-01-02' }]));
+  onVisit = () => void setTimeout(withdraw, 400);
+
+  await assert.rejects(run(redirect(`${origin}/new`)), /Collection stopped: Permission for localhost was withdrawn/);
+  assert.deepEqual(paths(), ['/open']);
+});
+
+test('leaves no turns booked by a page that keeps navigating', async () => {
+  robots = disallow('Crawl-delay: 1');
+  const restless = page(`<script>setInterval(() => { location.href = '${origin}/next?' + Date.now(); }, 50)</script>`);
+  await visit(restless, { type: 'waitForTimeout', timeout: 800 }).catch(() => {});
+
+  const started = performance.now();
+  await run(`${origin}/open`);
+
+  assert.ok(performance.now() - started < 3500, String(performance.now() - started));
 });
 
 test('collects the page a click leads to, not the one it left, when the delay holds the click', async () => {

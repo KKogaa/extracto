@@ -10,6 +10,8 @@ export type Visit = <T>(url: string, open: () => Promise<T>) => Promise<T>;
 
 interface Watch {
   context: BrowserContext;
+  checks: Set<Promise<void>>;
+  latestRequest: Map<string, string>;
   refusal?: string;
   turnTaken?: string;
 }
@@ -27,7 +29,7 @@ export class NavigationGuard {
   static async attach(browser: Browser, gate: CollectionGate): Promise<NavigationGuard> {
     const session = await browser.newBrowserCDPSession();
     const guard = new NavigationGuard(session, gate);
-    session.on('Fetch.requestPaused', (event) => guard.track(event));
+    session.on('Fetch.requestPaused', (event) => guard.track(guard.checks, guard.handle(event)));
     await session.send('Fetch.enable', {
       patterns: [
         { resourceType: 'Document', requestStage: 'Request' },
@@ -40,12 +42,14 @@ export class NavigationGuard {
   async run<T>(context: BrowserContext, page: Page, work: (visit: Visit) => Promise<T>): Promise<T> {
     await context.addInitScript(REMOVE_SPECULATION_RULES);
     const id = await this.contextId(context, page);
-    const watch: Watch = { context };
+    const watch: Watch = { context, checks: new Set(), latestRequest: new Map() };
     this.watches.set(id, watch);
 
     const [outcome] = await Promise.allSettled([work((url, open) => this.visit(watch, url, open))]);
     await Promise.all(this.checks);
+    await Promise.all(watch.checks);
     this.watches.delete(id);
+    watch.latestRequest.clear();
 
     if (watch.refusal) {
       throw new Error(`Collection stopped: ${watch.refusal}`);
@@ -57,7 +61,7 @@ export class NavigationGuard {
   }
 
   private async visit<T>(watch: Watch, url: string, open: () => Promise<T>): Promise<T> {
-    await this.gate.waitTurn(url);
+    await this.gate.waitTurn(url, () => !watch.refusal);
     watch.turnTaken = new URL(url).hostname;
     try {
       return await open();
@@ -85,11 +89,11 @@ export class NavigationGuard {
     }
   }
 
-  private track(event: any): void {
-    const check = this.handle(event)
+  private track(checks: Set<Promise<void>>, work: Promise<void>): void {
+    const check = work
       .catch((error) => console.error('Navigation check failed:', error))
-      .finally(() => this.checks.delete(check));
-    this.checks.add(check);
+      .finally(() => checks.delete(check));
+    checks.add(check);
   }
 
   private async handle(event: any): Promise<void> {
@@ -113,28 +117,49 @@ export class NavigationGuard {
     }
 
     const watch = this.watches.get(target.browserContextId!);
-    const refusal = await this.gate.refusal([request.url]);
-    if (!refusal) {
-      void this.release(requestId, request.url, watch).catch((error) => console.error('Page request not sent:', error));
+    if (!watch) {
+      await this.session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
       return;
     }
-
-    await this.session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
-    if (watch && !watch.refusal) {
-      watch.refusal = refusal;
-      await watch.context.close();
-    }
+    watch.latestRequest.set(frameId, requestId);
+    this.track(watch.checks, this.check(watch, frameId, requestId, request.url));
   }
 
-  private async release(requestId: string, url: string, watch?: Watch): Promise<void> {
-    if (watch?.turnTaken === new URL(url).hostname) {
-      watch.turnTaken = undefined;
-    } else {
-      await this.gate.waitTurn(url);
+  private async check(watch: Watch, frameId: string, requestId: string, url: string): Promise<void> {
+    const refusal = await this.gate.refusal([url]);
+    if (refusal) {
+      await this.refuse(watch, requestId, refusal);
+      return;
     }
-    if (watch && ![...this.watches.values()].includes(watch)) {
+    if (watch.turnTaken === new URL(url).hostname) {
+      watch.turnTaken = undefined;
+      await this.session.send('Fetch.continueRequest', { requestId });
+      return;
+    }
+    void this.sendInTurn(watch, frameId, requestId, url).catch((error) =>
+      console.error('Page request not sent:', error),
+    );
+  }
+
+  private async sendInTurn(watch: Watch, frameId: string, requestId: string, url: string): Promise<void> {
+    const wanted = () => !watch.refusal && watch.latestRequest.get(frameId) === requestId;
+    if (!(await this.gate.waitTurn(url, wanted))) {
+      return;
+    }
+    const refusal = await this.gate.refusal([url]);
+    if (refusal) {
+      await this.refuse(watch, requestId, refusal);
       return;
     }
     await this.session.send('Fetch.continueRequest', { requestId });
+  }
+
+  private async refuse(watch: Watch, requestId: string, refusal: string): Promise<void> {
+    const alreadyStopped = watch.refusal !== undefined;
+    watch.refusal ??= refusal;
+    await this.session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+    if (!alreadyStopped) {
+      await watch.context.close();
+    }
   }
 }

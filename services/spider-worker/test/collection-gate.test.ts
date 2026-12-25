@@ -30,6 +30,7 @@ const robots = (...lines: string[]): RobotsReading => ({
   rules: parseRobots(['User-agent: *', ...lines].join('\n'), 'extracto'),
 });
 const rental = 'https://site.test/rentals/1';
+const wanted = () => true;
 
 test('does not ask for robots.txt without permission', async () => {
   const { gate, asked } = gateFor(robots(), record);
@@ -96,7 +97,7 @@ test('spaces the turns of one host and leaves other hosts alone', async () => {
   const { gate } = gateFor(robots('Crawl-delay: 0.2'));
   const started = performance.now();
   const turn = async (url: string) => {
-    await gate.waitTurn(url);
+    await gate.waitTurn(url, wanted);
     return performance.now() - started;
   };
 
@@ -111,11 +112,27 @@ test('spaces the turns of one host and leaves other hosts alone', async () => {
   assert.ok(second >= 190 && third >= 390, `${second}, ${third}`);
 });
 
+test('gives back a turn whose request is no longer wanted', async () => {
+  const { gate } = gateFor(robots('Crawl-delay: 0.3'));
+  let cancelled = false;
+  const started = performance.now();
+  await gate.waitTurn(rental, wanted);
+
+  const unwanted = Array.from({ length: 5 }, () => gate.waitTurn(rental, () => !cancelled));
+  const next = gate.waitTurn(rental, wanted);
+  cancelled = true;
+
+  assert.deepEqual(await Promise.all(unwanted), Array(5).fill(false));
+  assert.equal(await next, true);
+  const waited = performance.now() - started;
+  assert.ok(waited >= 290 && waited < 550, String(waited));
+});
+
 test('does not wait when the site sets no crawl delay', async () => {
   const { gate } = gateFor(robots());
   const started = performance.now();
 
-  await Promise.all(Array.from({ length: 20 }, () => gate.waitTurn(rental)));
+  await Promise.all(Array.from({ length: 20 }, () => gate.waitTurn(rental, wanted)));
 
   assert.ok(performance.now() - started < 150);
 });

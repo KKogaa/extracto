@@ -35,6 +35,13 @@ test('is not stalled by a rule full of wildcards', () => {
   assert.ok(performance.now() - started < 500);
 });
 
+test('is not stalled by a long line of spaces', () => {
+  const started = performance.now();
+
+  assert.equal(forAll(' '.repeat(100_000), 'Disallow: /closed').allows('/closed'), false);
+  assert.ok(performance.now() - started < 500);
+});
+
 test('merges the groups that name extracto and leaves the * group out', () => {
   const { allows, crawlDelaySeconds } = rules(
     'User-agent: *',
