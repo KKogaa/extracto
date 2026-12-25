@@ -10,7 +10,6 @@ interface Search {
   widerPlaces: string[];
 }
 
-const SITE = 'https://urbania.pe';
 const NUMBER = String.raw`\d(?:(?:[\d.,]|\s(?=\d{3}(?!\d)))*\d)?`;
 const SOLES = String.raw`S\/\.?`;
 const DOLLARS = String.raw`(?<![A-Z])(?:USD|US\$|U\$S|\$)`;
@@ -78,23 +77,25 @@ const PROPERTY_TYPE_WORDS: WordTable<RealEstateListing['propertyType']> = [
   [/\blocal(?:es)?[ -]comercial/i, 'commercial'],
 ];
 
-export class UrbaniaStrategy implements ExtractionStrategy {
-  readonly name = 'Urbania';
-  readonly domain = 'urbania.pe';
+export class PostingCardStrategy implements ExtractionStrategy {
+  constructor(
+    readonly name: string,
+    readonly domain: string,
+  ) {}
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
     const search = readSearch(url);
-    const { entities, unreadable } = readEntities($);
+    const { entities, unreadable } = readEntities($, this.name);
     const cards = $('div[data-to-posting]').toArray();
-    console.log(`Found ${cards.length} Urbania posting cards and ${entities.length} structured listings`);
+    console.log(`Found ${cards.length} ${this.name} posting cards and ${entities.length} structured listings`);
 
     if (cards.length === 0 && entities.length === 0 && unreadable > 0) {
       throw new Error(`${unreadable} structured data blocks are not valid JSON`);
     }
     if (cards.length === 0) return entities.map((entity) => this.readEntity(entity, search));
 
-    const entitiesById = new Map(entities.map((entity) => [idFromLink(linkOf(entity.url)), entity]));
+    const entitiesById = new Map(entities.map((entity) => [idFromLink(this.linkOf(entity.url)), entity]));
     return cards.map((element) => this.readCard($, $(element), search, entitiesById));
   }
 
@@ -109,7 +110,7 @@ export class UrbaniaStrategy implements ExtractionStrategy {
       .find('[data-qa="POSTING_CARD_FEATURES"] span')
       .toArray()
       .map((label) => $(label).text().trim());
-    const url = linkOf(card.attr('data-to-posting'));
+    const url = this.linkOf(card.attr('data-to-posting'));
     const listingId = card.attr('data-id') || idFromLink(url);
     const entity = listingId ? entitiesById.get(listingId) : undefined;
 
@@ -142,7 +143,7 @@ export class UrbaniaStrategy implements ExtractionStrategy {
   }
 
   private readEntity(entity: JsonObject, search: Search): ListingCandidate {
-    const url = linkOf(entity.url);
+    const url = this.linkOf(entity.url);
     const name = typeof entity.name === 'string' ? entity.name : undefined;
     const location = isJsonObject(entity.contentLocation) ? entity.contentLocation.name : undefined;
 
@@ -163,6 +164,11 @@ export class UrbaniaStrategy implements ExtractionStrategy {
       description: entity.description,
     };
   }
+
+  private linkOf(href: unknown): string | undefined {
+    const site = `https://${this.domain}`;
+    return typeof href === 'string' && href !== '' && URL.canParse(href, site) ? new URL(href, site).href : undefined;
+  }
 }
 
 function readSearch(url: string): Search {
@@ -171,10 +177,10 @@ function readSearch(url: string): Search {
   return { category: category.replace(/-/g, ' '), widerPlaces: place.join('-en-').split('--').slice(1) };
 }
 
-function readEntities($: CheerioAPI): { entities: JsonObject[]; unreadable: number } {
+function readEntities($: CheerioAPI, site: string): { entities: JsonObject[]; unreadable: number } {
   const blocks = $('script[type="application/ld+json"]')
     .toArray()
-    .map((script) => parseJson($(script).text()));
+    .map((script) => parseJson($(script).text(), site));
   const entities = blocks
     .filter(isJsonObject)
     .filter((block) => block['@type'] === 'RealEstateListing')
@@ -182,18 +188,14 @@ function readEntities($: CheerioAPI): { entities: JsonObject[]; unreadable: numb
   return { entities, unreadable: blocks.filter((block) => block === undefined).length };
 }
 
-function parseJson(text: string): unknown {
+function parseJson(text: string, site: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
-    console.log('⚠️  Urbania: skipped a structured data block that is not valid JSON');
+    console.log(`⚠️  ${site}: skipped a structured data block that is not valid JSON`);
     return undefined;
   }
-}
-
-function linkOf(href: unknown): string | undefined {
-  return typeof href === 'string' && href !== '' && URL.canParse(href, SITE) ? new URL(href, SITE).href : undefined;
 }
 
 function idFromLink(link: string | undefined): string | undefined {

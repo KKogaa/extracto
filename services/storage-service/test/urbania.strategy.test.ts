@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, mock, test } from 'node:test';
 import { RealEstateExtractorService } from '../src/services/real-estate-extractor.service';
-import { UrbaniaStrategy } from '../src/services/real-estate-strategies/urbania.strategy';
+import { PostingCardStrategy } from '../src/services/real-estate-strategies/posting-card.strategy';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf-8');
 const search = (slug: string) => `https://urbania.pe/buscar/${slug}-en-valle-inventado--ciudad-ficticia--ciudad-ficticia`;
@@ -60,7 +60,7 @@ test('extracts every fact of the posting cards', () => {
 });
 
 test('passes the address and texts on in the candidate only', () => {
-  const [candidate] = new UrbaniaStrategy().extract(fixture('property-search-cards.html'), RENTALS);
+  const [candidate] = new PostingCardStrategy('Urbania', 'urbania.pe').extract(fixture('property-search-cards.html'), RENTALS);
 
   assert.equal(candidate.address, 'Calle Imaginaria 123');
   assert.equal(candidate.category, 'alquiler de departamentos');
@@ -272,7 +272,7 @@ test('fills the facts a card lacks from its structured data', () => {
 
 test('reads the facts of a structured listing without cards', () => {
   const [listing] = extract(fixture('property-search-jsonld.html'), search('venta-de-casas')).listings;
-  const [candidate] = new UrbaniaStrategy().extract(fixture('property-search-jsonld.html'), RENTALS);
+  const [candidate] = new PostingCardStrategy('Urbania', 'urbania.pe').extract(fixture('property-search-jsonld.html'), RENTALS);
 
   assert.deepEqual([listing.bedrooms, listing.bathrooms, listing.areaM2, listing.balcony], [3, 2, 120, true]);
   assert.equal(candidate.address, 'Calle Imaginaria 456');
