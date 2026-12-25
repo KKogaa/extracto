@@ -42,6 +42,14 @@ export interface ScrapeSchedule {
   notifications?: NotificationConfig;
 }
 
+export interface CollectionPage {
+  search: string;
+  startedAt: string;
+  page: number;
+  pages: number;
+  pageParam?: string;
+}
+
 export interface JobSubmissionResult {
   success: boolean;
   jobId?: string;

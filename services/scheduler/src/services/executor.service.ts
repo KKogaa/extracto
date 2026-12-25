@@ -2,6 +2,7 @@ import type {
   ScrapeSchedule,
   ScrapeConfig,
   Action,
+  CollectionPage,
   JobSubmissionResult,
 } from '../types/schedule.types';
 import { ApiClientService } from './api-client.service';
@@ -16,6 +17,7 @@ export class ExecutorService {
   async executeSchedule(schedule: ScrapeSchedule): Promise<void> {
     console.log(`\n🚀 Executing: ${schedule.name}`);
     const startTime = Date.now();
+    const startedAt = new Date(startTime).toISOString();
     let pagesSubmitted = 0;
     let pagesFailed = 0;
     
@@ -23,11 +25,11 @@ export class ExecutorService {
       const { scrapeConfig } = schedule;
       
       if (scrapeConfig.pagination?.enabled) {
-        const result = await this.executePaginatedScrape(scrapeConfig);
+        const result = await this.executePaginatedScrape(scrapeConfig, startedAt);
         pagesSubmitted = result.submitted;
         pagesFailed = result.failed;
       } else {
-        const result = await this.executeSingleScrape(scrapeConfig);
+        const result = await this.executeSingleScrape(scrapeConfig, startedAt);
         pagesSubmitted = result ? 1 : 0;
         pagesFailed = result ? 0 : 1;
       }
@@ -43,9 +45,10 @@ export class ExecutorService {
   }
 
   private async executePaginatedScrape(
-    config: ScrapeConfig
+    config: ScrapeConfig,
+    startedAt: string
   ): Promise<{ submitted: number; failed: number }> {
-    const { baseUrl, pagination, actions, rateLimit, options } = config;
+    const { baseUrl, pagination, rateLimit } = config;
     const { startPage, endPage, pageParam = 'page' } = pagination!;
     const batchSize = rateLimit.batchSize || 1;
     const pages = Array.from({ length: endPage - startPage + 1 }, (_, i) => startPage + i);
@@ -58,7 +61,7 @@ export class ExecutorService {
       console.log(`   Batch ${Math.floor(i / batchSize) + 1}: pages ${batch[0]}-${batch[batch.length - 1]}`);
       
       const results = await Promise.all(
-        batch.map(p => this.submitPage(baseUrl, p, pageParam, actions, options))
+        batch.map(p => this.submitPage(config, { search: baseUrl, startedAt, page: p, pages: pages.length, pageParam }))
       );
       
       for (const r of results) {
@@ -79,8 +82,9 @@ export class ExecutorService {
     return { submitted, failed };
   }
 
-  private async executeSingleScrape(config: ScrapeConfig): Promise<boolean> {
-    const result = await this.apiClient.submitScrapeJob(config.baseUrl, config.actions, config.options);
+  private async executeSingleScrape({ baseUrl, actions, options }: ScrapeConfig, startedAt: string): Promise<boolean> {
+    const collection = { search: baseUrl, startedAt, page: 1, pages: 1 };
+    const result = await this.apiClient.submitScrapeJob(baseUrl, actions, options, collection);
     
     if (result.success && result.jobId) {
       console.log(`   ✅ Job submitted: ${result.jobId}`);
@@ -92,19 +96,17 @@ export class ExecutorService {
   }
 
   private async submitPage(
-    baseUrl: string,
-    page: number,
-    pageParam: string,
-    actions: Action[],
-    options?: Record<string, any>
+    { actions, options }: ScrapeConfig,
+    collection: CollectionPage
   ): Promise<JobSubmissionResult> {
-    const url = `${baseUrl}?${pageParam}=${page}`;
+    const { search, page, pageParam } = collection;
+    const url = `${search}?${pageParam}=${page}`;
     const processedActions = actions.map(a => {
       const processed = { ...a };
       if (processed.url) processed.url = processed.url.replace(/{{url}}/g, url);
       return processed;
     });
-    const result = await this.apiClient.submitScrapeJob(url, processedActions, options);
+    const result = await this.apiClient.submitScrapeJob(url, processedActions, options, collection);
     return { ...result, page };
   }
 

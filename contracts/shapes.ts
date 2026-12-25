@@ -1,6 +1,6 @@
 import ts from 'typescript';
 
-export const SHARED_TYPES = ['Action', 'FetchJobData', 'FetchResult'] as const;
+export const SHARED_TYPES = ['Action', 'CollectionPage', 'FetchJobData', 'FetchResult'] as const;
 export type SharedType = (typeof SHARED_TYPES)[number];
 
 export type Shape = Map<string, string>;
