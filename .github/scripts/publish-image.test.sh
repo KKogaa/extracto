@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/repo/services/scheduler/k8s"
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
-echo "$*" >>"$DOCKER_CALLS"
+echo "${*//$'\n'/ }" >>"$DOCKER_CALLS"
 case "$1" in
   buildx)
     [[ $REGISTRY == published ]] && exit 0
@@ -40,7 +40,7 @@ expect_calls() {
 
 expect_equal 'the tag ignores commits that only change k8s/' \
   "$("$scripts/image-ref.sh" scheduler)" "ghcr.io/kkogaa/extracto/scheduler:$code"
-expect_calls 'a missing tag is built, smoke tested and pushed' 0 'buildx build run push' missing pass
+expect_calls 'a missing tag or package is built, smoke tested and pushed' 0 'buildx build run push' missing pass
 expect_equal 'the image is linked to the repo' \
   "$(grep -c '^build .*--label org.opencontainers.image.source=https://github.com/KKogaa/extracto ' "$DOCKER_CALLS")" 1
 expect_calls 'a published tag is left alone' 0 'buildx' published pass
