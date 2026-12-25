@@ -62,4 +62,9 @@ expect_failure 'StatefulSet/mongodb: must not open a port on the node' \
   sed -i 's/^    spec:/    spec:\n      hostNetwork: true/' deploy/pi/mongodb.yaml
 expect_failure 'StatefulSet/mongodb: not found' sed -i '/mongodb.yaml/d' deploy/pi/kustomization.yaml
 expect_failure 'deploy/bootstrap: Secret is not allowed' add_resource bootstrap v1 Secret
+add_exposed_service() {
+  add_resource bootstrap v1 Service
+  printf 'spec:\n  type: NodePort\n' >>deploy/bootstrap/extra.yaml
+}
+expect_failure 'deploy/bootstrap Service/extra: must be reachable only inside the cluster' add_exposed_service
 expect_failure 'missing.yaml' sed -i '/^resources:/a - missing.yaml' deploy/bootstrap/kustomization.yaml

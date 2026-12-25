@@ -10,6 +10,7 @@ if grep -qx 'kind: Secret' <<<"$bootstrap"; then
 fi
 
 python3 -c '
+import itertools
 import re
 import sys
 import yaml
@@ -43,16 +44,17 @@ def strings(node):
         yield from strings(child)
 
 
+def all_containers(pod):
+    return (pod.get("initContainers") or []) + pod["containers"]
+
+
 def password_problems(resource):
     if any(URI_WITH_PASSWORD.search(text) for text in strings(resource)):
         yield "a MongoDB address must not hold a password"
     if resource["kind"] == "ConfigMap" and any("PASSWORD" in key.upper() for key in resource.get("data") or {}):
         yield "must not hold a password"
-    for pod in pod_specs(resource):
-        for container in (pod.get("initContainers") or []) + pod["containers"]:
-            for env in container.get("env") or []:
-                if "PASSWORD" in env["name"].upper() and "value" in env:
-                    yield env["name"] + " must come from a secret"
+    env = [entry for pod in pod_specs(resource) for c in all_containers(pod) for entry in c.get("env") or []]
+    yield from (e["name"] + " must come from a secret" for e in env if "PASSWORD" in e["name"].upper() and "value" in e)
 
 
 def exposure_problems(resource):
@@ -67,18 +69,17 @@ def exposure_problems(resource):
 
 
 def mongodb_problems(pod):
-    for container in pod["containers"]:
+    for container, name in itertools.product(pod["containers"], MONGODB_CREDENTIALS):
         env = {entry["name"]: entry for entry in container.get("env") or []}
-        for name in MONGODB_CREDENTIALS:
-            ref = ((env.get(name) or {}).get("valueFrom") or {}).get("secretKeyRef") or {}
-            if ref.get("name") != "mongodb-secret" or ref.get("optional"):
-                yield f"{name} must come from mongodb-secret and be required"
+        ref = ((env.get(name) or {}).get("valueFrom") or {}).get("secretKeyRef") or {}
+        if ref.get("name") != "mongodb-secret" or ref.get("optional"):
+            yield f"{name} must come from mongodb-secret and be required"
 
 
 def pod_problems(pod):
     if (pod.get("nodeSelector") or {}).get("kubernetes.io/hostname") != "raspberrypi":
         yield "is not pinned to the node raspberrypi"
-    for container in (pod.get("initContainers") or []) + pod["containers"]:
+    for container in all_containers(pod):
         image = container.get("image", "")
         if not has_fixed_tag(image):
             yield f"image \"{image}\" needs a tag other than latest"
