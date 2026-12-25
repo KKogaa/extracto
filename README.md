@@ -115,7 +115,9 @@ storage-service README.
 ### Permission records
 
 The Fetch API and the Spider Worker each need `PERMISSION_RECORDS_PATH`, the path of a
-JSON file they read at every check, so a change applies without a restart.
+JSON file they read at every check, so a change applies without a restart. The Storage
+Service reads the same file only for the [export](#export-for-encaja); it starts and
+stores without it.
 [`permissions.example.json`](./permissions.example.json) is an invented example. Keep the
 real file, and any agreement or contact detail, out of the repo.
 
@@ -135,6 +137,30 @@ real file, and any agreement or contact detail, out of the repo.
   permitted page makes are not.
 - **No record ships for Falabella or Urbania, so their jobs are rejected** until you add
   one.
+
+### Export for encaja
+
+The Storage Service writes one CSV row per home, for encaja's partner import. From
+`services/storage-service`, with `TURSO_DATABASE_URL` and `PERMISSION_RECORDS_PATH` set:
+
+```bash
+npm run export -- /path/to/homes.csv
+```
+
+The container has `node dist/export-cli.js <file.csv>`. It only reads the database.
+
+- A row is an active whole home for monthly rent. `codigo` is its `home_id` and `enlace` the
+  link of the source that saw it first. Rooms, homes of unknown rental unit, sales and homes
+  with no fact encaja can read are left out and counted.
+- A home is included only when **every** active link of it was found by a search that a
+  permission record allows today. One withdrawn or expired source removes the homes it lists,
+  also the ones another source lists. Unreadable records exclude everything.
+- No file is written, and the reason is shown, when the latest collection of an included
+  search is not complete, or when there is nothing to export. An older file at that path is
+  left as it was, so check the exit code before importing it.
+- **Importing again in encaja does not remove anything.** A home the file leaves out (gone,
+  delisted or no longer permitted) stays there with its last facts. Withdraw or expire the
+  source in encaja to hide its homes.
 
 ## Quick Start
 

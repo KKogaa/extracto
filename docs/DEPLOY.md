@@ -238,7 +238,8 @@ sudo kubectl -n extracto create configmap extracto-permissions \
   sudo kubectl apply -f -
 ```
 
-fetch-api and spider-worker read it within a few minutes, without a restart. Releases don't
+fetch-api and spider-worker read it within a few minutes, without a restart. storage-service
+reads it only when the [export](../README.md#export-for-encaja) runs. Releases don't
 touch it. To withdraw a source, set `withdrawnDate` on all its records and run the command again.
 
 ## Renewing the tokens

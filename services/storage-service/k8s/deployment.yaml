@@ -39,6 +39,12 @@ spec:
               key: TURSO_AUTH_TOKEN
         - name: NODE_ENV
           value: "production"
+        - name: PERMISSION_RECORDS_PATH
+          value: "/etc/extracto/permissions.json"
+        volumeMounts:
+        - name: permissions
+          mountPath: /etc/extracto
+          readOnly: true
         resources:
           requests:
             memory: "128Mi"
@@ -46,3 +52,8 @@ spec:
           limits:
             memory: "512Mi"
             cpu: "500m"
+      volumes:
+      - name: permissions
+        configMap:
+          name: extracto-permissions
+          optional: true
