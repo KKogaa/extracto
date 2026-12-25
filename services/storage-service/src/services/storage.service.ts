@@ -11,45 +11,28 @@ export class StorageService {
     this.client = new MongoClient(CONFIG.mongodb.uri);
   }
 
-  /**
-   * Extract domain from URL
-   * Examples:
-   * - https://www.falabella.com.pe/... -> falabella
-   * - https://amazon.com/... -> amazon
-   * - https://shop.example.co.uk/... -> example
-   */
   private extractDomain(url: string): string {
     try {
       const urlObj = new URL(url);
       const hostname = urlObj.hostname;
 
-      // Remove www. prefix
       const withoutWww = hostname.replace(/^www\./, '');
 
-      // Split by dots
       const parts = withoutWww.split('.');
 
-      // Common second-level domains (SLDs) in multi-level TLDs
       const commonSLDs = new Set(['com', 'co', 'org', 'net', 'gov', 'edu', 'ac']);
 
       if (parts.length >= 3) {
-        // Check if second-to-last part is a common SLD (e.g., .com.pe, .co.uk)
         const secondToLast = parts[parts.length - 2];
         if (commonSLDs.has(secondToLast)) {
-          // Multi-level TLD: take third from last
-          // falabella.com.pe -> parts = [falabella, com, pe] -> falabella
           return parts[parts.length - 3];
         } else {
-          // Regular domain: take second from last
-          // subdomain.example.com -> parts = [subdomain, example, com] -> example
           return parts[parts.length - 2];
         }
       } else if (parts.length === 2) {
-        // Simple domain: amazon.com -> parts = [amazon, com] -> amazon
         return parts[0];
       }
 
-      // Single part, return as is
       return parts[0];
     } catch (error) {
       console.error('Failed to extract domain from URL:', url, error);
@@ -63,7 +46,6 @@ export class StorageService {
       this.db = this.client.db(CONFIG.mongodb.database);
       this.collection = this.db.collection<StoredResult>('scrape_jobs');
 
-      // Create indexes for better query performance
       await this.createIndexes();
 
       console.log(`Connected to MongoDB: ${CONFIG.mongodb.database}`);
@@ -110,7 +92,6 @@ export class StorageService {
         ...(failureReason && { failureReason }),
       };
 
-      // Upsert to handle duplicate jobs
       await this.collection.updateOne(
         { jobId: result.jobId },
         { $set: storedResult },
@@ -150,7 +131,6 @@ export class StorageService {
     const failedJobs = await this.collection.countDocuments({ state: 'failed' });
     const needsReviewJobs = await this.collection.countDocuments({ state: 'needs_review' });
 
-    // Get stats grouped by domain
     const domainStats = await this.collection
       .aggregate([
         {

@@ -35,7 +35,6 @@ fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
     return reply.code(400).send({ error: 'Invalid URL format' });
   }
 
-  // Validate actions if provided
   if (actions && actions.length > 0) {
     const validation = ActionValidator.validate(actions);
     if (!validation.valid) {

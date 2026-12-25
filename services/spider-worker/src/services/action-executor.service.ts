@@ -3,7 +3,6 @@ import type { Action, ActionResult } from '../types/actions';
 import { CollectionError, watchSiteStatus } from './collection-error';
 
 export class ActionExecutor {
-  /** Every action is a required step: the first one that fails ends the collection. */
   async executeActions(
     page: Page,
     context: BrowserContext,
@@ -121,9 +120,7 @@ export class ActionExecutor {
           break;
 
         case 'evaluate':
-          // Limited evaluate for safety - only allow simple property access
           data = await page.evaluate((expr) => {
-            // Whitelist safe operations
             if (!/^[a-zA-Z0-9._\[\]"'\s]+$/.test(expr)) {
               throw new Error('Invalid expression - only property access allowed');
             }

@@ -94,7 +94,6 @@ export class ActionValidator {
           if (!action.expression) {
             errors.push(`Action at index ${index}: evaluate requires expression`);
           }
-          // Security check: only allow safe expressions
           if (action.expression && !/^[a-zA-Z0-9._\[\]"'\s]+$/.test(action.expression)) {
             errors.push(
               `Action at index ${index}: evaluate expression contains invalid characters (only property access allowed)`
@@ -130,7 +129,6 @@ export class ActionValidator {
         case 'screenshot':
         case 'getContent':
         case 'scroll':
-          // These actions have optional parameters, no strict validation needed
           break;
 
         default:

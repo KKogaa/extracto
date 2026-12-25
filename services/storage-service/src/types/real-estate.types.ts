@@ -1,12 +1,6 @@
-/**
- * Real Estate Listing Types
- */
-
 export interface RealEstateListing {
-  // Unique identifier
   listingId: string;
 
-  // Source information
   source: {
     url: string;
     domain: string;
@@ -14,32 +8,28 @@ export interface RealEstateListing {
     jobId?: string;
   };
 
-  // Basic information
   title: string;
   description?: string;
 
-  // Type of listing
   listingType: 'sale' | 'rent' | 'vacation_rental' | 'shared' | 'other';
   propertyType: 'apartment' | 'house' | 'condo' | 'land' | 'commercial' | 'office' | 'other';
 
-  // Price
   price: {
     amount: number;
     currency: string;
-    period?: 'monthly' | 'daily' | 'one_time'; // For rent vs sale
-    pricePerSqm?: number; // Price per square meter (in `currency`)
-    usdAmount?: number; // Price in USD when the listing shows both currencies
-    maintenance?: number; // Mantenimiento / expensas (recurring fee)
+    period?: 'monthly' | 'daily' | 'one_time';
+    pricePerSqm?: number;
+    usdAmount?: number;
+    maintenance?: number;
     maintenanceCurrency?: string;
   };
 
-  // Location
   location: {
     country?: string;
-    region?: string; // Department/State
+    region?: string;
     city?: string;
-    district?: string; // District (e.g. San Isidro)
-    neighborhood?: string; // Sub-zone within the district (e.g. Golf, Corpac)
+    district?: string;
+    neighborhood?: string;
     address?: string;
     coordinates?: {
       lat: number;
@@ -47,31 +37,27 @@ export interface RealEstateListing {
     };
   };
 
-  // Property details
   details: {
     bedrooms?: number;
     bathrooms?: number;
     halfBathrooms?: number;
     parkingSpaces?: number;
-    totalArea?: number; // in sqm
-    builtArea?: number; // in sqm
-    lotArea?: number; // in sqm
+    totalArea?: number;
+    builtArea?: number;
+    lotArea?: number;
     floor?: number;
     totalFloors?: number;
     yearBuilt?: number;
     condition?: 'new' | 'excellent' | 'good' | 'needs_renovation' | 'under_construction';
   };
 
-  // Features and amenities
   features?: string[];
   amenities?: string[];
 
-  // Media
   images?: string[];
   videos?: string[];
   virtualTour?: string;
 
-  // Contact
   contact?: {
     name?: string;
     phone?: string;
@@ -80,7 +66,6 @@ export interface RealEstateListing {
     agentId?: string;
   };
 
-  // Additional metadata
   metadata?: {
     publishedAt?: Date;
     updatedAt?: Date;

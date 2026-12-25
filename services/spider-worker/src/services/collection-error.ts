@@ -7,7 +7,6 @@ export class CollectionError extends Error {
   }
 }
 
-/** Returns a check that throws once the page's latest navigation was answered with an error status. */
 export function watchSiteStatus(page: Page): () => void {
   let status = 0;
   page.on('response', (response) => {

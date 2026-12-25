@@ -40,7 +40,6 @@ export class QueueListenerService {
   async start(): Promise<void> {
     console.log(`Queue listener started for: ${CONFIG.queue.name}`);
 
-    // Listen for completed jobs
     this.queueEvents.on('completed', async ({ jobId, returnvalue }) => {
       try {
         console.log(`Job ${jobId} completed, saving to MongoDB...`);
@@ -48,7 +47,6 @@ export class QueueListenerService {
         await this.outcomes.recordFetched(returnvalue as unknown as FetchResult);
         console.log(`Successfully stored job ${jobId}`);
 
-        // Clean up the job from Redis after successful processing
         const job = await this.queue.getJob(jobId);
         if (job) {
           await job.remove();
@@ -59,19 +57,16 @@ export class QueueListenerService {
       }
     });
 
-    // Listen for failed jobs and save them with error information
     this.queueEvents.on('failed', async ({ jobId, failedReason }) => {
       try {
         console.log(`Job ${jobId} failed: ${failedReason}`);
 
-        // Get the job data to extract URL
         const job = await this.queue.getJob(jobId);
         if (job && job.data) {
           const progress = job.progress as { statusCode?: number };
           await this.outcomes.recordFailure(job.data.jobId, job.data.url, failedReason, progress.statusCode);
           console.log(`Saved failed job ${jobId} to MongoDB`);
 
-          // Clean up the job from Redis after recording the failure
           await job.remove();
           console.log(`Failed job ${jobId} removed from queue`);
         } else {

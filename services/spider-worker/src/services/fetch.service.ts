@@ -83,12 +83,10 @@ export class FetchService {
 
     const { actions } = jobData;
 
-    // If actions are provided, use action-based workflow
     if (actions && actions.length > 0) {
       return this.executeActionsWorkflow(jobData);
     }
 
-    // Otherwise, use simple fetch mode (backward compatibility)
     return this.simpleFetch(jobData);
   }
 
@@ -151,14 +149,12 @@ export class FetchService {
     const { jobId, actions = [] } = jobData;
 
     return this.inPermittedPage(jobData, async (page, context) => {
-      // Execute all actions
       const { results, extractedData } = await this.actionExecutor.executeActions(
         page,
         context,
         actions
       );
 
-      // Get final page state
       const html = await page.content();
       const currentUrl = page.url();
 

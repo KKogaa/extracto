@@ -1,10 +1,6 @@
 import type { ExtractionStrategy, Product, ProductPrice } from '../../types/product.types';
 import { BaseExtractionStrategy } from './base.strategy';
 
-/**
- * FalabellaStrategy
- * Handles Falabella Next.js product data extraction
- */
 export class FalabellaStrategy extends BaseExtractionStrategy implements ExtractionStrategy {
   readonly name = 'Falabella';
 

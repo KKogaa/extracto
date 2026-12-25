@@ -94,7 +94,6 @@ export class NavigationGuard {
     }
 
     const refusal = event.responseErrorReason ? undefined : permissionRefusal(this.recordsPath, [request.url]);
-    // Only pages and popups are targets here; a frame inside a page is not found and is left alone.
     const target = refusal ? await this.targetOf(requestId, frameId) : undefined;
 
     if (target?.type !== 'page') {

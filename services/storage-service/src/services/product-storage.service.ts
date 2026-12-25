@@ -2,10 +2,6 @@ import { MongoClient, Db, Collection } from 'mongodb';
 import { CONFIG } from '../config';
 import type { Product, StoredProduct, ProductPrice } from '../types/product.types';
 
-/**
- * ProductStorageService
- * Handles MongoDB operations for products with upsert logic and price history
- */
 export class ProductStorageService {
   private client: MongoClient;
   private db: Db | null = null;
@@ -34,10 +30,8 @@ export class ProductStorageService {
     if (!this.collection) return;
 
     try {
-      // Unique key for upsert (domain:productId)
       await this.collection.createIndex({ uniqueKey: 1 }, { unique: true });
       
-      // Query indexes
       await this.collection.createIndex({ productId: 1 });
       await this.collection.createIndex({ 'source.domain': 1 });
       await this.collection.createIndex({ brand: 1 });
@@ -48,7 +42,6 @@ export class ProductStorageService {
       await this.collection.createIndex({ lastUpdatedAt: -1 });
       await this.collection.createIndex({ firstSeenAt: -1 });
       
-      // Text search
       await this.collection.createIndex({ name: 'text', brand: 'text' });
       
       console.log('MongoDB product indexes created');
@@ -57,9 +50,6 @@ export class ProductStorageService {
     }
   }
 
-  /**
-   * Upsert a single product
-   */
   async upsertProduct(product: Product): Promise<void> {
     if (!this.collection) {
       throw new Error('MongoDB not connected. Call connect() first.');
@@ -72,7 +62,6 @@ export class ProductStorageService {
       const now = new Date();
 
       if (existing) {
-        // Update existing product
         const updates: Partial<StoredProduct> = {
           ...product,
           uniqueKey,
@@ -83,7 +72,6 @@ export class ProductStorageService {
           firstSeenAt: existing.firstSeenAt,
         };
 
-        // Add to price history if price changed
         if (this.priceChanged(existing.price, product.price)) {
           updates.priceHistory = [
             ...existing.priceHistory,
@@ -93,7 +81,6 @@ export class ProductStorageService {
             },
           ];
 
-          // Keep only last 100 price history entries
           if (updates.priceHistory.length > 100) {
             updates.priceHistory = updates.priceHistory.slice(-100);
           }
@@ -103,7 +90,6 @@ export class ProductStorageService {
 
         console.log(`Updated product: ${uniqueKey}`);
       } else {
-        // Insert new product
         const storedProduct: StoredProduct = {
           ...product,
           uniqueKey,
@@ -129,9 +115,6 @@ export class ProductStorageService {
     }
   }
 
-  /**
-   * Upsert multiple products in bulk
-   */
   async upsertProducts(products: Product[]): Promise<{
     inserted: number;
     updated: number;
@@ -164,9 +147,6 @@ export class ProductStorageService {
     return { inserted, updated, errors };
   }
 
-  /**
-   * Get product by unique key
-   */
   async getProduct(domain: string, productId: string): Promise<StoredProduct | null> {
     if (!this.collection) {
       throw new Error('MongoDB not connected. Call connect() first.');
@@ -176,9 +156,6 @@ export class ProductStorageService {
     return this.collection.findOne({ uniqueKey });
   }
 
-  /**
-   * Search products
-   */
   async searchProducts(query: {
     domain?: string;
     brand?: string;
@@ -224,9 +201,6 @@ export class ProductStorageService {
       .toArray();
   }
 
-  /**
-   * Get statistics
-   */
   async getStats(): Promise<{
     totalProducts: number;
     byDomain: Record<string, number>;
@@ -291,16 +265,10 @@ export class ProductStorageService {
     }
   }
 
-  /**
-   * Generate unique key for product
-   */
   private generateUniqueKey(domain: string, productId: string): string {
     return `${domain}:${productId}`;
   }
 
-  /**
-   * Check if price has changed
-   */
   private priceChanged(oldPrice: ProductPrice, newPrice: ProductPrice): boolean {
     return (
       oldPrice.amount !== newPrice.amount ||
