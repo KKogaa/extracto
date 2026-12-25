@@ -23,7 +23,8 @@ Storage Service (this)
 - **Property extraction** — one parser per portal, under
   `src/services/real-estate-strategies/`
 - **Price history** — a new row only when a price really changes
-- **Stale-listing sweep** — links not seen within a configurable window are delisted
+- **Safe delisting** — a link is delisted only after it is missing from three complete
+  collections of a search it was found in
 - Graceful shutdown
 
 ## Routing: products vs real estate
@@ -69,6 +70,45 @@ only when this proves it. In doubt, both are kept.
   itself.
 
 A home is delisted only when all its links are gone.
+
+## When a link is delisted
+
+A collection is one run of a schedule: every page of one search, tagged with the search
+and the time the run started. A link is marked inactive when it is missing from the three
+latest **complete** collections of a search it was found in. It becomes active again, with
+its history, as soon as it is stored again.
+
+A collection is judged once, when all its pages have arrived. It is complete only when:
+
+- no page failed, was unreadable, was redirected away from the search, or held a listing
+  without an id or link, or a structured data block that is not valid JSON;
+- it starts at page 1 or 0 and reaches a page with no link to a next one;
+- every page up to that one shows some new listing, and no later page does.
+
+Anything else is `incomplete`, with the reason. A run whose pages don't all arrive stays
+`open`. Neither one delists anything, counts as a miss or resets the count. A page submitted
+without a collection still saves its listings, but never counts.
+
+```sql
+SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORDER BY started_at DESC;
+```
+
+| `reason` | Usual cause |
+|---|---|
+| `page N: …` | The page failed; the text says why |
+| `starts at page N` | `startPage` is above 1 |
+| `page N links to a next page` | The search has more pages than `endPage`, or a one-page run has a filter link with a number |
+| `page N: 1 listings with no stable id` | A listing without an id, or a structured data block that is not valid JSON |
+| `page 1 shows no next page` | The site's next links are not recognised, or the search now fits on one page |
+| `page N shows no new listings` | A block page, or the site ignores `pageParam` |
+| `page N shows new listings after the last page, M` | Page M was cut short, or its next link was missed |
+
+For a run of one page, any link of the same search with a higher whole number in its query
+counts as a next page. A page number in the link's **path** is not recognised: before turning
+pagination off, check by hand that the search really has one page.
+
+The next-page check is **unproven** on real sites. If every run of a search is incomplete,
+its links are never delisted.
 
 ## Sources that are off
 
@@ -117,8 +157,6 @@ Copy `.env.example` to `.env` and set:
 | `TURSO_DATABASE_URL` | none, required | `libsql://…` for Turso, or `file:local.db` for a local database |
 | `TURSO_AUTH_TOKEN` | empty | Required for a remote database |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | The queue |
-| `STALE_LISTING_HOURS` | `26` | Delist links unseen this long |
-| `STALE_SWEEP_INTERVAL_MINUTES` | `60` | How often to sweep |
 
 ## Migrations
 
@@ -183,6 +221,9 @@ exactly one row, so collecting it again updates that row.
 | `product_prices` | price change of a product | amount and currency, the newest 100 |
 | `homes` | home | operation, type, price, maintenance, area, rooms, district, address fingerprint, features, rental and room facts, active or delisted, first and last seen |
 | `home_sources` | `(domain, listing_id)` | the home it belongs to, link, price, active or delisted, first and last seen |
+| `home_source_searches` | link and search | that the search has shown the link |
+| `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why |
+| `collection_pages` | page of a run not judged yet | listing ids, problem, whether there is a next page; deleted once judged |
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
 | `schema_migrations` | migration | version, name, when it was applied |
 
@@ -205,8 +246,8 @@ See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) 
 
 ## Monitoring
 
-Besides `job_outcome`, the log shows queue counts every 30s, and product and home counts
-with each sweep.
+Besides `job_outcome`, the log shows queue counts every 30s, product and home counts every
+hour, and one line for each collection that was judged.
 
 ## Project Structure
 

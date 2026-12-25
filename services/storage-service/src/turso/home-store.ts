@@ -33,10 +33,6 @@ export class TursoHomeStore {
     return this.inOrder(() => this.write(listings, observedAt.toISOString()));
   }
 
-  markStaleListingsInactive(cutoff: Date): Promise<number> {
-    return this.inOrder(() => this.delist(cutoff.toISOString(), new Date().toISOString()));
-  }
-
   async getStats(): Promise<{ activeHomes: number; delistedHomes: number }> {
     const { rows } = await this.client.execute(
       'SELECT COUNT(*) FILTER (WHERE active = 1) AS active, COUNT(*) FILTER (WHERE active = 0) AS delisted FROM homes',
@@ -57,24 +53,6 @@ export class TursoHomeStore {
 
     if (statements.length > 0) await this.client.batch(statements, 'write');
     return writes.newLinks.length + writes.changedLinks.length;
-  }
-
-  private async delist(cutoff: string, delistedAt: string): Promise<number> {
-    const [links] = await this.client.batch(
-      [
-        {
-          sql: 'UPDATE home_sources SET active = 0, delisted_at = ? WHERE active = 1 AND last_seen_at < ?',
-          args: [delistedAt, cutoff],
-        },
-        {
-          sql: `UPDATE homes SET active = 0, delisted_at = ? WHERE active = 1
-            AND home_id NOT IN (SELECT home_id FROM home_sources WHERE active = 1)`,
-          args: [delistedAt],
-        },
-      ],
-      'write',
-    );
-    return links.rowsAffected;
   }
 
   private async readHomes(listings: RealEstateListing[]): Promise<Home[]> {

@@ -3,6 +3,7 @@ import { Queue } from 'bullmq';
 import { CONFIG } from './config';
 import type { JobRequest, FetchJobData } from './types';
 import { ActionValidator } from './services/action-validator.service';
+import { collectionErrors } from './services/collection-validator';
 import { permissionRefusal, requestedUrls } from './permissions/permission-records';
 
 const MAX_QUEUE_EVENTS = 10;
@@ -26,7 +27,7 @@ fastify.get('/health', async () => {
 });
 
 fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
-  const { url, actions, options } = request.body;
+  const { url, actions, options, collection } = request.body;
 
   if (!url) {
     return reply.code(400).send({ error: 'URL is required' });
@@ -48,6 +49,11 @@ fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
     }
   }
 
+  const invalidCollection = collection === undefined ? [] : collectionErrors(collection, url);
+  if (invalidCollection.length > 0) {
+    return reply.code(400).send({ error: 'Invalid collection', details: invalidCollection });
+  }
+
   const refusal = permissionRefusal(CONFIG.permissionRecordsPath, requestedUrls(url, actions));
   if (refusal) {
     return reply.code(403).send({ error: refusal });
@@ -58,6 +64,7 @@ fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
     jobId: `job-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
     actions,
     options,
+    collection,
   });
 
   return {

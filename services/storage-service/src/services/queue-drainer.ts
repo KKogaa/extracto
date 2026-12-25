@@ -1,5 +1,5 @@
 import type { Queue } from 'bullmq';
-import type { FetchResult } from '../types';
+import type { FetchResult, StoredJob } from '../types';
 import type { JobOutcomeService } from './job-outcome.service';
 
 const DRAIN_INTERVAL_MS = 60_000;
@@ -11,7 +11,7 @@ export class QueueDrainer {
   private stopped = false;
 
   constructor(
-    private readonly queue: Pick<Queue<Pick<FetchResult, 'jobId' | 'url'>, FetchResult>, 'getRanges' | 'getJob'>,
+    private readonly queue: Pick<Queue<StoredJob, FetchResult>, 'getRanges' | 'getJob'>,
     private readonly outcomes: Pick<JobOutcomeService, 'recordFetched' | 'recordFailure'>
   ) {}
 
@@ -56,9 +56,9 @@ export class QueueDrainer {
       if (!job) return;
 
       if (job.returnvalue) {
-        await this.outcomes.recordFetched(job.returnvalue);
+        await this.outcomes.recordFetched(job.returnvalue, job.data.collection);
       } else {
-        this.outcomes.recordFailure(job.data.jobId, job.data.url, 'The completed job holds no result');
+        await this.outcomes.recordFailure(job.data, 'The completed job holds no result');
       }
       await job.remove();
       console.log(`Job ${id} removed from queue`);

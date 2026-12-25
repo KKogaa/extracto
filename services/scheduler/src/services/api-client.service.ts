@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { CONFIG } from '../config';
-import type { Action, JobSubmissionResult } from '../types/schedule.types';
+import type { Action, CollectionPage, JobSubmissionResult } from '../types/schedule.types';
 
 export class ApiClientService {
   private client: AxiosInstance;
@@ -13,9 +13,14 @@ export class ApiClientService {
     });
   }
 
-  async submitScrapeJob(url: string, actions: Action[], options?: Record<string, any>): Promise<JobSubmissionResult> {
+  async submitScrapeJob(
+    url: string,
+    actions: Action[],
+    options: Record<string, any> | undefined,
+    collection: CollectionPage
+  ): Promise<JobSubmissionResult> {
     try {
-      const response = await this.client.post(CONFIG.fetchApi.scrapeEndpoint, { url, actions, options });
+      const response = await this.client.post(CONFIG.fetchApi.scrapeEndpoint, { url, actions, options, collection });
       return response.data.jobId ? { success: true, jobId: response.data.jobId } : { success: false, error: 'No jobId' };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };

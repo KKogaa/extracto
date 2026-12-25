@@ -93,7 +93,9 @@ export class PostingCardStrategy implements ExtractionStrategy {
     if (cards.length === 0 && entities.length === 0 && unreadable > 0) {
       throw new Error(`${unreadable} structured data blocks are not valid JSON`);
     }
-    if (cards.length === 0) return entities.map((entity) => this.readEntity(entity, search));
+    if (cards.length === 0) {
+      return [...entities.map((entity) => this.readEntity(entity, search)), ...Array(unreadable).fill({})];
+    }
 
     const entitiesById = new Map(entities.map((entity) => [idFromLink(this.linkOf(entity.url)), entity]));
     return cards.map((element) => this.readCard($, $(element), search, entitiesById));

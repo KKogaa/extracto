@@ -37,6 +37,8 @@ export interface RealEstateListing {
   addressKey: string | null;
 }
 
+export type ListingKey = [domain: string, listingId: string];
+
 export type ListingCandidate = { [K in keyof RealEstateListing]?: unknown } & {
   address?: unknown;
   category?: unknown;
@@ -48,6 +50,7 @@ export type ListingCandidate = { [K in keyof RealEstateListing]?: unknown } & {
 export interface RealEstateExtractionResult {
   listings: RealEstateListing[];
   rejections: Rejection[];
+  unread: ListingKey[];
   metadata: {
     totalExtracted: number;
     source: string;

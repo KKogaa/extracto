@@ -38,12 +38,12 @@ export class QueueListenerService {
         const job = await this.queue.getJob(jobId);
         if (job && job.data) {
           const progress = job.progress as { statusCode?: number };
-          this.outcomes.recordFailure(job.data.jobId, job.data.url, failedReason, progress.statusCode);
+          await this.outcomes.recordFailure(job.data, failedReason, progress.statusCode);
         } else {
           console.error(`Failed job ${jobId} is no longer in the queue, its outcome is unknown`);
         }
       } catch (error) {
-        console.error(`Failed to log failed job ${jobId}:`, error);
+        console.error(`Failed to record failed job ${jobId}:`, error);
       }
     });
 

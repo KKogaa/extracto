@@ -1,5 +1,13 @@
 import { Action, ActionResult } from './actions';
 
+export interface CollectionPage {
+  search: string;
+  startedAt: string;
+  page: number;
+  pages: number;
+  pageParam?: string;
+}
+
 export interface FetchJobData {
   url: string;
   jobId: string;
@@ -10,6 +18,7 @@ export interface FetchJobData {
     screenshot?: boolean;
     headers?: Record<string, string>;
   };
+  collection?: CollectionPage;
 }
 
 export interface FetchResult {
@@ -28,6 +37,7 @@ export interface JobRequest {
   url: string;
   actions?: Action[];
   options?: FetchJobData['options'];
+  collection?: CollectionPage;
 }
 
 export * from './actions';
