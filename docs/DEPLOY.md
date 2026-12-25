@@ -9,7 +9,7 @@ This repo is public: keep passwords, tokens and addresses out of it, its issues 
 ## How a release reaches the Pi
 
 1. A merge to `master` runs the tests. If one fails, nothing is published or released.
-   A merge that changes nothing that runs makes no release.
+   A merge that changes no manifest and no file in a service's folder makes no release.
 2. `publish` pushes the missing images to `ghcr.io/kkogaa/extracto/<service>`.
 3. `release` commits the rendered manifests to branch `deploy`, in `release/manifests.yaml`.
    Only workflows write to that branch, one commit per release.
@@ -80,6 +80,8 @@ sudo flux install --version=v2.9.6 \
 ```
 
 ### 3. Get the repo
+
+If `git` is missing, install it first with `sudo apt-get install -y git`.
 
 ```bash
 cd ~ && git clone https://github.com/KKogaa/extracto
@@ -194,9 +196,10 @@ sudo kubectl -n extracto get pods
 sudo kubectl -n extracto logs deployment/extracto-storage-service
 ```
 
-In a bad release, the old fetch-api and spider-worker pods keep running. storage-service has no
-such cover, because its old pod stops before the new one starts. Until it is fixed or rolled
-back, finished jobs wait in Redis and the worker pauses at 20.
+In a bad release, the old fetch-api and spider-worker pods keep running. storage-service and Redis
+have no such cover, because their old pod stops before the new one starts. Without
+storage-service, finished jobs wait in Redis and the worker pauses at 20. Without Redis, nothing
+can be queued.
 
 ## Rolling back
 
@@ -219,6 +222,9 @@ gh workflow run rollback.yml -R KKogaa/extracto -f release=COMMIT
   bad release.
 - It lasts until the next merge to `master`, so also revert or fix the bad commit there.
 - It doesn't undo changes to data.
+- If the bad release broke Redis, the rollback alone doesn't repair it, because Kubernetes keeps
+  the broken pod. Once the rollback has reached the Pi, run
+  `sudo kubectl -n extracto delete pod redis-0`. The stored jobs stay on the volume.
 
 ## Adding permission records
 
@@ -243,8 +249,11 @@ touch it. To withdraw a source, set `withdrawnDate` on all its records and run t
 | `github-status` | the date you chose | Releases still deploy, but no result is reported | Step 6 |
 
 ```bash
-sudo kubectl -n extracto rollout restart deployment/extracto-storage-service
+sudo kubectl -n extracto rollout restart deployment/extracto-storage-service \
+  --field-manager=flux-client-side-apply
 ```
+
+Without the last option, Flux undoes the restart's mark and the pod restarts a second time.
 
 ## Adding a Turso migration
 
