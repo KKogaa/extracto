@@ -91,6 +91,27 @@ test('in a shared home the lead updates what it states and the others only fill 
   assert.equal(again.petsAllowed, false);
 });
 
+test('a card from a list page keeps what the listing page said and updates the price', () => {
+  const [home] = homesAfter(
+    plan([], 1, listing({ rentalUnit: 'shared_room', roommateOption: true, petsAllowed: true, ...asking(700) })),
+  );
+  const card = listing({ cardOnly: true, rentalUnit: 'private_room', roommateOption: true, ...asking(800) });
+
+  const { changedHomes, newPrices } = plan([home], 2, { ...card, petsAllowed: null });
+
+  const [{ rentalUnit, petsAllowed, price }] = changedHomes;
+  assert.deepEqual([rentalUnit, petsAllowed, price?.amount], ['shared_room', true, 800]);
+  assert.deepEqual(newPrices.map(({ amount }) => amount), [800]);
+});
+
+test('a card without a price keeps the one already saved', () => {
+  const [home] = homesAfter(plan([], 1, listing(asking(700))));
+
+  const { changedHomes, changedLinks, newPrices } = plan([home], 2, listing({ cardOnly: true, price: null }));
+
+  assert.deepEqual([changedHomes[0].price?.amount, changedLinks[0].price?.amount, newPrices], [700, 700, []]);
+});
+
 test('an unstated operation or property type never replaces a stated one', () => {
   const [home] = homesAfter(plan(sharedHome(), 3, listing({ operation: 'other', propertyType: 'other' })));
 

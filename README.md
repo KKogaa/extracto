@@ -83,8 +83,9 @@ A site is supported when extracto has a parser for it.
 **Property portals**
 - `urbania.pe` and `adondevivir.com`: read from their posting cards.
 - `properati.com.pe` and `nexoinmobiliario.pe`: read only from schema.org structured data.
-- `roommatesperu.com` and `roomver.com`: read only from a listing's page, so
-  [their schedules store nothing yet](./services/storage-service/README.md#sources-that-store-nothing-yet).
+- `roommatesperu.com`: read from the cards of its list pages, and from a listing's page.
+- `roomver.com`: read only from a listing's page, so
+  [its schedule stores nothing yet](./services/storage-service/README.md#sources-that-store-nothing-yet).
 
 Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules), on by
 default. Urbania, Adondevivir, Properati, Roomver and Nexo Inmobiliario are searched district by

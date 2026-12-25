@@ -123,6 +123,7 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     smokingAllowed: readYesNo(candidate.smokingAllowed),
     sharedAreas: readSharedAreas(candidate.sharedAreas),
     addressKey: null,
+    ...(candidate.cardOnly === true && { cardOnly: true }),
     address: readText(candidate.address),
     roomAreaM2: readPositive(candidate.roomAreaM2),
     rentalStated: readOption(RENTAL_UNITS, candidate.rentalUnit) !== null || rental.roommateOption !== null,
@@ -167,8 +168,8 @@ function applyRoomRule({ roomAreaM2, ...listing }: RoomFacts): RealEstateListing
   return isRoomLike(listing) ? { ...listing, bedrooms: null, bathrooms: null, areaM2: roomAreaM2 } : listing;
 }
 
-function hasMainFact({ price, areaM2, bedrooms }: RealEstateListing): boolean {
-  return price !== null || areaM2 !== null || bedrooms !== null;
+function hasMainFact({ cardOnly, price, areaM2, bedrooms }: RealEstateListing): boolean {
+  return cardOnly === true || price !== null || areaM2 !== null || bedrooms !== null;
 }
 
 export function isRoomLike({

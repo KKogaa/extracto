@@ -34,8 +34,9 @@ The queue listener inspects the scraped `url`:
 - If the domain matches a known real-estate site → real-estate extractor
 - Otherwise → product extractor
 
-`urbania.pe` and `adondevivir.com` are read from their posting cards, and
-`roommatesperu.com` and `roomver.com` from the labels on a listing's page.
+`urbania.pe` and `adondevivir.com` are read from their posting cards, `roomver.com` from the
+labels on a listing's page, and `roommatesperu.com` from the cards of its list pages (`/` and
+`/buscar`) and from the labels on a listing's page.
 `properati.com.pe` and `nexoinmobiliario.pe` are read only from schema.org
 structured data: a page without it ends as `needs_review`.
 
@@ -124,17 +125,26 @@ after the advert is gone; `last_seen_at` says when each was last seen.
 The next-page check is **unproven** on real sites. If every run of a search is incomplete,
 its links are never delisted.
 
+## RoommatesPeru list pages
+
+The plan opens one page, `/buscar`, so a permission record needs only that path. No record ships.
+Its WhatsApp button needs a login and has a bot check: never log in or pass it.
+
+- A card states the link, the monthly price, the district, the bathroom (own or shared) and, in
+  its title, what is rented. A title whose words are not recognised leaves that `unknown`. A card
+  has no area, address or date.
+- A card without a price is still saved.
+- Saving a card never erases what the listing's own page saved: it updates the price and what
+  the card states, and keeps what is already known about what is rented.
+- When the page counts more or fewer listings than were read ("11 anuncios"), the listings
+  read are saved, and the job's `reason` and the collection say so.
+
 ## Sources that store nothing yet
 
-The parsers of `roommatesperu.com` and `roomver.com` read a listing's own page, but their
-schedules open only list pages. No plan opens the listings, so nothing is stored and no run is
-complete. Until that changes, a permission record for them only causes requests with no result:
-
-- **roommatesperu.com:** no permission record ships. Its WhatsApp button needs a login and has a
-  bot check: never log in or pass it.
-- **roomver.com:** no permission record ships, and its terms forbid copying its content without
-  permission. A record may be added only after its owner agrees in writing and that is
-  recorded.
+The parser of `roomver.com` reads a listing's own page, but its schedule opens only list pages.
+No plan opens the listings, so nothing is stored and no run is complete. No permission record
+ships, and its terms forbid copying its content without permission. A record may be added only
+after its owner agrees in writing and that is recorded.
 
 Live collection is **unproven**: the property parsers are tested only with invented pages,
 and nothing here has run against a real site or the real database.

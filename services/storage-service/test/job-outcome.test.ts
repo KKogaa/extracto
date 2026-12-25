@@ -273,3 +273,17 @@ test('a page is not recorded without a collection, for a product search or when 
   await assert.rejects(refused.fetched(SEARCH, CARDS, undefined, COLLECTION));
   assert.deepEqual(refused.pages, []);
 });
+
+test('a RoommatesPeru list page is one page, and a short read of it is logged and recorded', async (t) => {
+  const { fetched, listings, pages, logged } = setUp(t);
+  const search = 'https://roommatesperu.com/buscar';
+  const collection = { search, startedAt: '2026-01-02T03:00:00.000Z', page: 1, pages: 1 };
+  const html = readFileSync(join(__dirname, 'fixtures', 'roommates-peru-search.html'), 'utf-8');
+  const shortfall = 'the page counts 7 listings and 5 were read';
+
+  await fetched(search, html.replace('5 anuncios', '7 anuncios'), undefined, collection);
+
+  assert.deepEqual(listings, [{ ids: ['ab12', 'cd34', 'ef56', 'gh78', 'ij90'], observedAt: FETCHED_AT }]);
+  assert.deepEqual(logged(), [outcomeOf(search, { reason: shortfall, saved: 5 })]);
+  assert.deepEqual(pages.map(({ reading }) => [reading.problem, reading.hasNextPage]), [[shortfall, false]]);
+});

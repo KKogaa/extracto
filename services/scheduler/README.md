@@ -21,7 +21,7 @@ Times are America/Lima.
 | `adondevivir-lima-24h` | Apartment rentals, by district | 5:00 | 43 × 10 | 3 h 57 min | on |
 | `properati-lima-24h` | Rentals of every type, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
 | `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | on |
-| `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the home page | 9:00, 21:00 | 1 × 1 | 1 min | on |
+| `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the `/buscar` page, which lists them all | 9:00, 21:00 | 1 × 1 | 1 min | on |
 | `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 21:15 | 30 × 1 | 17 min | on |
 | `falabella-celulares-12h` | Falabella (products) | 0:00, 12:00 | 1 × 10 | 6 min | off |
 
@@ -36,8 +36,8 @@ hours, so the four large ones run once a day. Each run ends before the next one 
 
 43 is every district of Lima province. Roomver and Nexo Inmobiliario have only the districts
 whose page was found. The addresses come from a web search and extracto never opened them, so
-every plan is **unproven**. Roomver and RoommatesPeru
-[store nothing yet](../storage-service/README.md#sources-that-store-nothing-yet).
+every plan is **unproven**. Roomver
+[stores nothing yet](../storage-service/README.md#sources-that-store-nothing-yet).
 
 A schedule with `"enabled": false` is not registered; `--execute-now <id>` still runs it.
 The scheduler does not check whether a site allows collection.
@@ -53,7 +53,7 @@ to every page of these plans until you add one for its site.
 | `adondevivir-lima-24h` | `www.adondevivir.com` | `/departamentos-en-alquiler-en-<district>.html`, and `/departamentos-en-alquiler-en-<district>-pagina-<N>.html` for pages 2 to 10 |
 | `properati-lima-24h` | `www.properati.com.pe` | `/s/<district>/alquiler` |
 | `roomver-lima-24h` | `www.roomver.com` | `/distrito/<district>` |
-| `roommatesperu-lima-12h` | `roommatesperu.com` | `/` (the whole site: its home page has no narrower prefix) |
+| `roommatesperu-lima-12h` | `roommatesperu.com` | `/buscar` |
 | `nexoinmobiliario-lima-12h` | `nexoinmobiliario.pe` | `/departamentos/<district>` |
 
 This prints the `collect` list of a plan by district, except Adondevivir's:

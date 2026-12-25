@@ -45,6 +45,8 @@ export class RealEstateExtractorService {
       }
 
       const { listings, rejections, unread } = normalizeListings(strategy.extract(html, url));
+      const partial = strategy.whyPartial?.(html, url);
+      if (partial) errors.push(partial);
 
       return {
         listings,
