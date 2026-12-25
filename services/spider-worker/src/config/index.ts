@@ -17,6 +17,15 @@ export const CONFIG = {
     maxEvents: 10,
     concurrency: parseInt(process.env.QUEUE_CONCURRENCY || '5', 10),
   },
+  robots: {
+    agent: 'extracto',
+    timeoutMs: 10_000,
+    maxBytes: 512 * 1024,
+    maxRedirects: 5,
+    keepMs: 60 * 60_000,
+    retryMs: 60_000,
+    maxCrawlDelaySeconds: 60,
+  },
   browser: {
     contactUrl: 'https://github.com/KKogaa/extracto',
     viewport: { width: 1920, height: 1080 },
