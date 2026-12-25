@@ -4,10 +4,18 @@ set -euo pipefail
 service=$1
 image=$2
 
+remove_container() {
+  local status=$?
+  if ((status != 0)); then
+    docker logs "$container" >&2
+  fi
+  docker rm -f "$container" >/dev/null
+}
+
 case "$service" in
   fetch-api)
     container=$(docker run -d -p 127.0.0.1::3000 "$image")
-    trap 'docker rm -f "$container" >/dev/null' EXIT
+    trap remove_container EXIT
     address=$(docker port "$container" 3000/tcp)
     curl -fsS --retry 15 --retry-delay 1 --retry-all-errors "http://$address/health"
     ;;
