@@ -210,14 +210,26 @@ test('a page that cannot be trusted is recorded with its problem', async (t) => 
   await fetched(SEARCH, CARDS + unidentified, undefined, COLLECTION);
   await fetched('https://sign-in.example.test/', CARDS, undefined, COLLECTION);
   await fetched('https://www.adondevivir.com/', CARDS, undefined, COLLECTION);
+  await fetched('https://urbania.pe/buscar/invented-general-results', CARDS, undefined, COLLECTION);
   await outcomes.recordFailure({ jobId: 'job', url: SEARCH, collection: COLLECTION }, 'HTTP status 403', 403);
 
   assert.deepEqual(pages.map(({ reading }) => reading.problem), [
     '1 listings with no stable id',
     'the page left the site of the search',
     'the page left the site of the search',
+    'the page left the search',
     'HTTP status 403',
   ]);
+});
+
+test('a run of one page has a next page when a link of the search has any higher number', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const linked = `${CARDS}<a href="?pagina=2">2</a>`;
+
+  await fetched(`${SEARCH}?page=1`, linked, undefined, { ...COLLECTION, pages: 1, pageParam: 'page' });
+  await fetched(`${SEARCH}?page=1`, linked, undefined, { ...COLLECTION, pages: 2, pageParam: 'page' });
+
+  assert.deepEqual(pages.map(({ reading }) => reading.hasNextPage), [true, false]);
 });
 
 test('a page is not recorded without a collection, for a product search or when its listings were not stored', async (t) => {

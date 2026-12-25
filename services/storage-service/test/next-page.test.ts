@@ -32,5 +32,15 @@ test('any other link is not a next page', () => {
 
   for (const href of others) assert.equal(hasNextPage(linkTo(href), PAGE_2, 2, 'page'), false, href);
   assert.equal(hasNextPage('<a>3</a>', PAGE_2, 2, 'page'), false);
-  assert.equal(hasNextPage(linkTo('?page=3'), PAGE_2, 2), false);
+});
+
+test('without a page parameter, any higher whole number in a link of the same search is a next page', () => {
+  const first = 'https://listings.example.test/search';
+
+  for (const href of ['?page=2', '?order=new&offset=20', '/search?p=2']) {
+    assert.equal(hasNextPage(linkTo(href), first, 1), true, href);
+  }
+  for (const href of ['/search', '?page=1', '?order=new', '?area=1.5', '/other-search?page=2']) {
+    assert.equal(hasNextPage(linkTo(href), first, 1), false, href);
+  }
 });

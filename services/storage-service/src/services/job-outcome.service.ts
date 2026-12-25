@@ -4,6 +4,7 @@ import type { TursoProductStore } from '../turso/product-store';
 import type { CollectionPage, FetchResult, StoredJob } from '../types';
 import type { ListingKey } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
+import type { RejectionReason } from './listing-normalizer';
 import { hasNextPage } from './next-page';
 import { logJobOutcome, type JobOutcome } from './outcome-log';
 import { ProductExtractorService } from './product-extractor.service';
@@ -12,7 +13,7 @@ import { RealEstateExtractorService } from './real-estate-extractor.service';
 
 type PageListings = Omit<PageReading, 'hasNextPage'>;
 
-const UNIDENTIFIED_LISTING = new Set(['no stable id', 'no link of its own']);
+const UNIDENTIFIED_LISTING: ReadonlySet<string> = new Set<RejectionReason>(['no stable id', 'no link of its own']);
 
 interface CleanRecords {
   kind: 'records';
@@ -75,12 +76,13 @@ export class JobOutcomeService {
   }
 
   private readPage({ html, url }: FetchResult, reading: Reading, collection: CollectionPage): PageReading {
-    const { search, page, pageParam } = collection;
+    const { search, page, pages, pageParam } = collection;
     const isSameSite = this.realEstateExtractor.realEstateSiteOf(url) === this.realEstateExtractor.realEstateSiteOf(search);
     if (!reading.page || !isSameSite) return unusablePage('the page left the site of the search');
+    if (pathOf(url) !== pathOf(search)) return unusablePage('the page left the search');
 
     const isUsable = reading.page.problem === null;
-    return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pageParam) };
+    return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pages > 1 ? pageParam : undefined) };
   }
 
   private readRecords(result: FetchResult): Reading {
@@ -159,6 +161,10 @@ function needsReview(emptyCause: string, rejections: Rejection[] = []): NoRecord
   const rejected = rejections.map(({ reason, count }) => `${count} with ${reason}`).join(', ');
   const cause = rejected ? `every listing was rejected (${rejected})` : emptyCause;
   return { kind: 'none', state: 'needs_review', reason: `No listings extracted: ${cause}`, rejections };
+}
+
+function pathOf(url: string): string {
+  return new URL(url).pathname.replace(/\/$/, '');
 }
 
 function unusablePage(problem: string): PageReading {

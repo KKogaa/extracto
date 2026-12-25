@@ -102,6 +102,13 @@ for (const { name, domain } of SITES) {
     assert.equal(listing.maintenance, 'included');
   });
 
+  test(`${name}: reports a block that is not valid JSON next to readable listings`, () => {
+    const { listings, rejections } = extract(`${PAGE}<script type="application/ld+json">{ not json</script>`);
+
+    assert.equal(listings.length, 1);
+    assert.deepEqual(rejections, [{ reason: 'no stable id', count: 2 }]);
+  });
+
   test(`${name}: sends a page without structured listings to review as unread`, async () => {
     const unread = ['<p>Departamento en alquiler</p>', jsonLd({ '@type': 'Organization' }), '<script type="application/ld+json">{ not json</script>'];
     const log = mock.method(console, 'log', () => {});

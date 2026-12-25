@@ -3,7 +3,7 @@ import type { Rejection } from '../types/rejection.types';
 import { addressKey } from './address-key';
 import { detectRental, type AdvertText } from './roommate-detector';
 
-type RejectionReason = 'no stable id' | 'no link of its own' | 'no price, area or bedrooms';
+export type RejectionReason = 'no stable id' | 'no link of its own' | 'no price, area or bedrooms';
 type RoomFacts = RealEstateListing & { roomAreaM2: number | null };
 type AddressFacts = RoomFacts & { address: string | null };
 type ListingFacts = AddressFacts & AdvertText & { rentalStated: boolean };

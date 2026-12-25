@@ -224,6 +224,14 @@ test('reports a page whose only source is not valid JSON', () => {
   assert.match(metadata.errors?.join() ?? '', /1 structured data blocks are not valid JSON/);
 });
 
+test('reports a block that is not valid JSON when the other blocks are the only source', () => {
+  const entity = { '@type': 'Apartment', url: '/inmueble/invented-900000009', numberOfBedrooms: 1 };
+  const { listings, rejections } = extract(`${structured(entity)}<script type="application/ld+json">{ broken</script>`);
+
+  assert.equal(listings.length, 1);
+  assert.deepEqual(rejections, [{ reason: 'no stable id', count: 1 }]);
+});
+
 test('skips a structured data block that is not valid JSON', () => {
   const html = `<script type="application/ld+json">{ broken</script>${card({})}`;
 

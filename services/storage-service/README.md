@@ -80,7 +80,8 @@ its history, as soon as it is stored again.
 
 A collection is judged once, when all its pages have arrived. It is complete only when:
 
-- no page failed, was unreadable, left the site or held a listing without an id or link;
+- no page failed, was unreadable, was redirected away from the search, or held a listing
+  without an id or link, or a structured data block that is not valid JSON;
 - it starts at page 1 or 0 and reaches a page with no link to a next one;
 - every page up to that one shows some new listing, and no later page does.
 
@@ -96,10 +97,15 @@ SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORD
 |---|---|
 | `page N: …` | The page failed; the text says why |
 | `starts at page N` | `startPage` is above 1 |
-| `page N links to a next page` | The search has more pages than `endPage` |
+| `page N links to a next page` | The search has more pages than `endPage`, or a one-page run has a filter link with a number |
+| `page N: 1 listings with no stable id` | A listing without an id, or a structured data block that is not valid JSON |
 | `page 1 shows no next page` | The site's next links are not recognised, or the search now fits on one page |
 | `page N shows no new listings` | A block page, or the site ignores `pageParam` |
 | `page N shows new listings after the last page, M` | Page M was cut short, or its next link was missed |
+
+For a run of one page, any link of the same search with a higher whole number in its query
+counts as a next page. A page number in the link's **path** is not recognised: before turning
+pagination off, check by hand that the search really has one page.
 
 The next-page check is **unproven** on real sites. If every run of a search is incomplete,
 its links are never delisted.
