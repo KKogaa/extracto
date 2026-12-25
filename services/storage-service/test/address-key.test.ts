@@ -16,9 +16,10 @@ test('gives one fingerprint to the same address written in different ways', () =
     ['Ca. Los Inventos 12345 Casa 4', 'calle los inventos 12345, casa 4'],
   ];
 
-  for (const [first, ...others] of sameAddresses) {
-    assert.match(keyOf(first) ?? '', /^[0-9a-f]{64}$/, first);
-    for (const other of others) assert.equal(keyOf(other), keyOf(first), other);
+  for (const addresses of sameAddresses) {
+    const keys = [...new Set(addresses.map(keyOf))];
+    assert.equal(keys.length, 1, addresses[0]);
+    assert.match(keys[0] ?? '', /^[0-9a-f]{64}$/, addresses[0]);
   }
 });
 
@@ -93,6 +94,12 @@ test('does not read the number of something else as the street number', () => {
     'Av. Imaginaria Mz. B Lote 12, Dpto. 502',
     'Av. Imaginaria km 12, Casa 4',
     'Av. Imaginaria frente al 123, Dpto. 502',
+    'Av. Imaginaria sector 3, Dpto. 502',
+    'Av. Imaginaria, Grupo 5, Casa 4',
+    'Av. Imaginaria, Condominio Ficticio 2, Dpto. 502',
+    'Av. Imaginaria, Puerta 3, Dpto. 502',
+    'Av. Imaginaria sublote 12, Dpto. 5',
+    'Av. Imaginaria con Calle 3, Dpto. 502',
   ]);
 });
 

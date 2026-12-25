@@ -22,10 +22,12 @@ const UNIT_TYPES: Record<string, string> = {
   casa: 'casa',
 };
 const NOT_IN_STREET_NAME = [
+  ...Object.keys(STREET_TYPES),
   ...Object.keys(UNIT_TYPES),
-  'torre|bloque|block|edificio|edif|etapa|piso|depto',
-  'manzana|mza?|lote|lt|cuadra|cdra|kilometro|km',
-  'altura|frente|cerca|esquina|esq',
+  'torres?|bloques?|block|edificios?|edif|etapa|pisos?|nivel|depto|oficina|of|local|tienda|stand|puerta|pabellon|modulo',
+  'manzana|mza?|(?:sub)?lotes?|lt|parcela|cuadras?|cdra|kilometros?|kms?|paradero|ovalo',
+  'sector|grupo|zona|barrio|urbanizacion|urb|condominio|residencial|conjunto',
+  'altura|alt|frente|cerca|entre|espalda|costado|cruce|esquina|esq|numero|num|nro|no|n',
 ].join('|');
 
 const NAME_WORD = `(?!(?:${NOT_IN_STREET_NAME}) )[a-z]+`;
