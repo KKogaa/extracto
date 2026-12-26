@@ -358,7 +358,7 @@ exactly one row, so collecting it again updates that row.
 |---|---|---|
 | `products` | `(domain, product_id)` | name, brand, link, current price, other details as JSON, first and last seen |
 | `product_prices` | price change of a product | amount and currency, the newest 100 |
-| `homes` | home | operation, type, price, maintenance, area, rooms, district, address fingerprint, features, rental and room facts, active or delisted, first and last seen |
+| `homes` | home | operation, type, price, maintenance, area, rooms, district, address (when published on search pages and free of contacts), address fingerprint, features, rental and room facts, active or delisted, first and last seen |
 | `home_sources` | `(domain, listing_id)` | the home it belongs to, link, price, active or delisted, first and last seen |
 | `home_source_searches` | link and search | that the search has shown the link |
 | `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why |
@@ -371,7 +371,8 @@ The lead link is the active one seen first. Price changes on another link are no
 only its current price.
 
 **Not stored in Turso:** raw pages, job outcomes, failures and rejected records; listing titles,
-descriptions, photos, contacts and readable addresses.
+descriptions, photos and contacts. Readable addresses are kept in `homes.address` only (not in
+`encaja_homes_v1`, logs or alerts) and dropped when they contain a link, email or phone number.
 
 ## Raw pages
 

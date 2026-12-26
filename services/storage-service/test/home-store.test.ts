@@ -44,6 +44,7 @@ const bare = (facts: Partial<RealEstateListing> = {}): RealEstateListing => ({
   visitorsAllowed: null,
   smokingAllowed: null,
   sharedAreas: null,
+  address: null,
   addressKey: null,
   ...facts,
 });
@@ -482,4 +483,36 @@ test('correctListings skips newer sightings, removes hallucinated prices, and ad
   assert.deepEqual(await priceRows(client), [
     { home_id: 'home-2', observed_at: seen(2), amount: 1500, currency: 'PEN', usd_amount: null },
   ]);
+});
+
+test('stores the readable address for whole homes and rooms, keeps it on silence, and fills it on reprocess without changing address_key', async (t) => {
+  const { client, store } = await emptyStore(t);
+
+  await store.saveListings(
+    [
+      flat({ address: 'Av. Ejemplo 123, piso 4', addressKey: 'orig-key' }),
+      room({ listingId: '700000001', domain: 'rooms.example.test', address: 'Jr. Cuarto 55' }),
+    ],
+    at(1),
+  );
+  await store.saveListings([flat({ address: null, addressKey: 'orig-key' })], at(2));
+
+  const initial = await homeRows(client);
+  assert.deepEqual(
+    initial.map(({ address, address_key }) => [address, address_key]),
+    [
+      ['Av. Ejemplo 123, piso 4', 'orig-key'],
+      ['Jr. Cuarto 55', null],
+    ],
+  );
+
+  await store.saveListings([flat({ listingId: '900000002', address: null, addressKey: 'other-key' })], at(3));
+  await store.correctListings(
+    [flat({ listingId: '900000002', address: 'Ca. Relleno 9', addressKey: 'new-key' })],
+    at(3),
+  );
+
+  const after = await homeRows(client);
+  const reprocessed = after.find(({ home_id }) => home_id === 'home-3');
+  assert.deepEqual([reprocessed?.address, reprocessed?.address_key], ['Ca. Relleno 9', 'other-key']);
 });

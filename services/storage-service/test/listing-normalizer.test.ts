@@ -48,6 +48,7 @@ test('leaves every fact that is not stated missing', () => {
         visitorsAllowed: null,
         smokingAllowed: null,
         sharedAreas: null,
+        address: null,
         addressKey: null,
       },
     ],
@@ -124,9 +125,9 @@ test('turns unreadable facts into missing ones', () => {
   assert.deepEqual(normalize(unreadable), normalize({}));
 });
 
-test('never stores the address, texts, photos or contacts', () => {
+test('keeps the readable address and drops texts, photos and contacts', () => {
   const extra = {
-    address: 'Calle Imaginaria 123',
+    address: '  Calle   Imaginaria 123, piso 4  ',
     category: 'departamentos',
     title: 'Aviso inventado',
     description: 'Texto inventado',
@@ -136,18 +137,47 @@ test('never stores the address, texts, photos or contacts', () => {
 
   assert.deepEqual(normalize(extra), {
     ...normalize({}),
+    address: 'Calle Imaginaria 123, piso 4',
     rentalUnit: 'whole_home',
     rentalEvidence: { source: 'category', value: 'departamentos' },
   });
 });
 
-test('gives a whole home the fingerprint of its address and drops the address', () => {
+test('keeps the address for rooms and unknown kinds without creating an address key', () => {
+  const room = normalize({ address: 'Av. Ejemplo 123', rentalUnit: 'private_room', rentalEvidence: { source: 'category', value: 'habitacion' } });
+  const unknown = normalize({ address: 'Av. Ejemplo 456' });
+
+  assert.deepEqual([room.address, room.addressKey], ['Av. Ejemplo 123', null]);
+  assert.deepEqual([unknown.address, unknown.addressKey], ['Av. Ejemplo 456', null]);
+});
+
+test('leaves the address null when absent, blank, non-text, over 300 chars or containing contact details', () => {
+  for (const address of [
+    undefined,
+    '',
+    '   ',
+    12345,
+    'A'.repeat(301),
+    'Av. Ejemplo 123 https://example.test',
+    'Av. Ejemplo 123 foo@example.test',
+    'Av. Ejemplo 123, tel 987 654 321',
+    'Calle Uno 987-654',
+    'Av. Ejemplo 987654321',
+  ]) {
+    assert.equal(normalize({ address }).address, null, String(address));
+  }
+
+  assert.equal(normalize({ address: 'A'.repeat(300) }).address, 'A'.repeat(300));
+  assert.equal(normalize({ address: 'Av. Ejemplo 1234, Dpto 502' }).address, 'Av. Ejemplo 1234, Dpto 502');
+});
+
+test('gives a whole home the fingerprint of its address and keeps the cleaned address', () => {
   const home = { address: 'Av. Imaginaria 123, Dpto. 502', district: 'Valle Inventado', category: 'departamentos' };
   const listing = normalize({ ...home, title: 'Aviso inventado' });
 
   assert.equal(listing.addressKey, addressKey(home.address, home.district));
   assert.match(listing.addressKey ?? '', /^[0-9a-f]{64}$/);
-  assert.doesNotMatch(JSON.stringify(listing), /imaginaria|dpto/i);
+  assert.equal(listing.address, home.address);
 });
 
 test('reads the fingerprint after joining the same id', () => {

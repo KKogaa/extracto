@@ -36,6 +36,7 @@ export interface RealEstateListing {
   visitorsAllowed: boolean | null;
   smokingAllowed: boolean | null;
   sharedAreas: ('kitchen' | 'living_room' | 'dining_room' | 'laundry' | 'terrace' | 'patio')[] | null;
+  address: string | null;
   addressKey: string | null;
   cardOnly?: true;
 }
@@ -43,7 +44,6 @@ export interface RealEstateListing {
 export type ListingKey = [domain: string, listingId: string];
 
 export type ListingCandidate = { [K in keyof RealEstateListing]?: unknown } & {
-  address?: unknown;
   category?: unknown;
   title?: unknown;
   description?: unknown;
