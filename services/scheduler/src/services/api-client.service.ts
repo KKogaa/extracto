@@ -25,8 +25,8 @@ export class ApiClientService {
       if (!result.retryable) return result;
       await new Promise((resolve) => setTimeout(resolve, CONFIG.fetchApi.submitRetryDelayMs));
     }
-    const last = await this.submitOnce(page);
-    return last.retryable
+    const { retryable, ...last } = await this.submitOnce(page);
+    return retryable
       ? { success: false, error: `page lost after ${CONFIG.fetchApi.submitAttempts} submissions: ${last.error}` }
       : last;
   }

@@ -48,7 +48,7 @@ test('a refused submission is final', async (t) => {
     await t.test(String(status), async (each) => {
       const { result, sent } = await submit(each, [status]);
 
-      assert.deepEqual(result, { success: false, error: `Request failed with status code ${status}`, retryable: false });
+      assert.deepEqual(result, { success: false, error: `Request failed with status code ${status}` });
       assert.equal(sent.length, 1);
     });
   }

@@ -4,6 +4,7 @@ import { UnrecoverableError } from 'bullmq';
 import { errors, type BrowserContext, type Page } from 'playwright';
 import { ActionExecutor } from '../src/services/action-executor.service';
 import { asJobError, PageTimeoutError } from '../src/services/collection-error';
+import { FetchService } from '../src/services/fetch.service';
 import type { Action } from '../src/types/actions';
 
 const timeOut = async () => {
@@ -66,4 +67,14 @@ test('any other failure, such as a missing permission record, is final', async (
   assert.ok(dropped instanceof UnrecoverableError);
   assert.ok(refused instanceof UnrecoverableError);
   assert.equal(refused.message, 'No permission record for listings.test');
+});
+
+test('a load that times out on a job without actions is tried again', async () => {
+  const service = new FetchService('');
+  Object.assign(service, {
+    browser: {},
+    inPermittedPage: (_job: unknown, work: (page: unknown) => unknown) => work({ on: () => {}, goto: timeOut }),
+  });
+
+  await assert.rejects(service.fetchPage({ jobId: 'job-test', url: 'https://listings.test/search' }), PageTimeoutError);
 });
