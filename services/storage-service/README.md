@@ -99,6 +99,7 @@ A collection is judged once, when all its pages have arrived. It is complete onl
 
 - no page failed, was unreadable, was redirected away from the search, or held a listing
   without an id or link, or a structured data block that is not valid JSON;
+- no page after the first ended at page 1;
 - it starts at page 1 or 0, reaches a page with no link to a next one, and also read the page
   after that one, which shows nothing new;
 - every page up to that one shows some new listing, and no later page does.
@@ -114,6 +115,7 @@ SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORD
 | `reason` | Usual cause |
 |---|---|
 | `page N: …` | The page failed; the text says why |
+| `page N: page N ended at page 1` | The site does not serve page N at the address asked for, or sends a page past the end to page 1 |
 | `starts at page N` | `startPage` is above 1 |
 | `page N links to a next page` | The search has more pages than `endPage`, or a one-page run has a filter link with a number |
 | `page N: 1 listings with no stable id` | A listing without an id, or a structured data block that is not valid JSON |
@@ -128,6 +130,11 @@ holds [the path of a page](../scheduler/README.md#-pagination). A run of one pag
 complete either way, so without pagination nothing the search found is delisted.
 
 A page that times out is tried again by the queue, and only its last failure is recorded.
+
+A page after the first that ends at the search's own address, or at its page 1, was not read.
+Its listings are saved, but its record says `needs_review`, and so does the same page when it is
+reprocessed. On a site that sends pages past the end to page 1, a search that fits on one page
+is incomplete.
 
 A page after the first that answers `404` counts as empty, not as failed, so `endPage` can be
 above the last page of the search.
@@ -238,7 +245,8 @@ Failures are not stored in Turso. There are three places.
 
 **The log.** Each job ends in one `job_outcome` JSON line with its `state` (`completed`,
 `failed` or `needs_review`), `reason`, `statusCode`, `saved` and `rejections`.
-`needs_review` is a page that should have listings and yielded none. The log lasts as long as
+`needs_review` is a page that should have listings and yielded none, or a later page that ended at
+page 1. The log lasts as long as
 the pod's logs.
 
 ```bash

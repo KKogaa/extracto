@@ -6,7 +6,7 @@ import type { CollectionPage, FetchResult, StoredJob } from '../types';
 import type { ListingKey } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import type { RejectionReason } from './listing-normalizer';
-import { hasNextPage, isPageOfSearch } from './next-page';
+import { hasNextPage, isFirstPageAddress, isPageOfSearch } from './next-page';
 import { logJobOutcome, type JobOutcome } from './outcome-log';
 import { ProductExtractorService } from './product-extractor.service';
 import { normalizeProducts } from './product-normalizer';
@@ -21,6 +21,7 @@ const UNIDENTIFIED_LISTING: ReadonlySet<string> = new Set<RejectionReason>(['no 
 
 interface CleanRecords {
   kind: 'records';
+  state: 'completed' | 'needs_review';
   reason: string | null;
   parserVersion: number | null;
   rejections: Rejection[];
@@ -49,7 +50,7 @@ export class JobOutcomeService {
   ) {}
 
   async recordFetched(result: FetchResult, collection?: CollectionPage): Promise<PageOutcome> {
-    const reading = this.readRecords(result, 'save');
+    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'save'), collection);
     const outcome = await this.storeRecords(result, reading);
     if (collection) {
       await this.recordPage(collection, this.readPage(result, reading, collection), new Date(result.fetchedAt));
@@ -57,8 +58,9 @@ export class JobOutcomeService {
     return outcome;
   }
 
-  async recordReprocessed(result: FetchResult): Promise<PageOutcome> {
-    return this.storeRecords(result, this.readRecords(result, 'correct'));
+  async recordReprocessed(result: FetchResult, collection?: CollectionPage): Promise<PageOutcome> {
+    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'correct'), collection);
+    return this.storeRecords(result, reading);
   }
 
   async recordFailure({ jobId, url, collection }: StoredJob, reason: string, statusCode?: number): Promise<void> {
@@ -80,8 +82,8 @@ export class JobOutcomeService {
 
     try {
       const saved = await reading.save(new Date(result.fetchedAt));
-      logJobOutcome({ ...job, state: 'completed', reason, saved });
-      return { state: 'completed', reason, parserVersion };
+      logJobOutcome({ ...job, state: reading.state, reason, saved });
+      return { state: reading.state, reason, parserVersion };
     } catch (error) {
       logJobOutcome({ ...job, state: 'failed', reason: `Step storage failed: ${messageOf(error)}`, saved: 0 });
       throw error;
@@ -95,12 +97,30 @@ export class JobOutcomeService {
 
   private readPage({ html, url }: FetchResult, reading: Reading, collection: CollectionPage): PageReading {
     const { search, page, pages, pageParam } = collection;
-    const isSameSite = this.realEstateExtractor.realEstateSiteOf(url) === this.realEstateExtractor.realEstateSiteOf(search);
-    if (!reading.page || !isSameSite) return pageWithoutListings('the page left the site of the search');
+    if (!reading.page || !this.isSameSite(url, search)) return pageWithoutListings('the page left the site of the search');
     if (!isPageOfSearch(url, search, pageParam)) return pageWithoutListings('the page left the search');
 
     const isUsable = reading.page.problem === null;
     return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pages > 1 ? pageParam : undefined) };
+  }
+
+  private checkAskedPage(url: string, reading: Reading, collection?: CollectionPage): Reading {
+    if (!collection || !reading.page || reading.state === 'failed') return reading;
+
+    const { search, page, pageParam } = collection;
+    const endedAtFirstPage =
+      page > FIRST_PAGE &&
+      this.isSameSite(url, search) &&
+      isPageOfSearch(url, search, pageParam) &&
+      isFirstPageAddress(url, pageParam);
+    if (!endedAtFirstPage) return reading;
+
+    const reason = `page ${page} ended at page ${FIRST_PAGE}`;
+    return { ...reading, state: 'needs_review', reason, page: { ...reading.page, problem: reason } };
+  }
+
+  private isSameSite(url: string, search: string): boolean {
+    return this.realEstateExtractor.realEstateSiteOf(url) === this.realEstateExtractor.realEstateSiteOf(search);
   }
 
   private readRecords(result: FetchResult, mode: WriteMode): Reading {
@@ -131,6 +151,7 @@ export class JobOutcomeService {
       ? needsReview(errors?.join('; ') ?? 'no products in the saved data', parserVersion, rejections)
       : {
           kind: 'records',
+          state: 'completed',
           reason: null,
           parserVersion,
           rejections,
@@ -155,6 +176,7 @@ export class JobOutcomeService {
       ? { ...needsReview(errors ?? 'no listings on the page', metadata.parserVersion, rejections), page }
       : {
           kind: 'records',
+          state: 'completed',
           reason: errors ?? null,
           parserVersion: metadata.parserVersion,
           rejections,
