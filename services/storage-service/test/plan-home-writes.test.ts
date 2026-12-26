@@ -29,6 +29,8 @@ const listing = (facts: Partial<RealEstateListing> = {}): RealEstateListing => (
   currentHousemates: null,
   tenantPreference: null,
   billsIncluded: null,
+  billsCovered: null,
+  billsCoveredBy: null,
   minimumStayMonths: null,
   visitorsAllowed: null,
   smokingAllowed: null,
@@ -113,6 +115,22 @@ test('a card title of another kind adds no bedrooms and splits no shared home', 
   const { newHomes } = plan([shared], 3, listing({ cardOnly: true, rentalUnit: 'private_room', roommateOption: true }));
 
   assert.deepEqual([rentalUnit, bedrooms, newHomes], ['private_room', null, []]);
+});
+
+test('a source that says nothing about utilities keeps what another said, and never mixes two statements', () => {
+  const bills = ({ billsIncluded, billsCovered, billsCoveredBy }: Home) => [billsIncluded, billsCovered, billsCoveredBy];
+  const covered: Partial<RealEstateListing> = {
+    billsIncluded: 'some',
+    billsCovered: ['water'],
+    billsCoveredBy: 'maintenance',
+  };
+  const [filled] = homesAfter(plan(sharedHome(), 3, elsewhere(covered)));
+  const [kept] = homesAfter(plan([filled], 4, listing()));
+  const [separate] = homesAfter(plan([kept], 5, listing({ billsIncluded: 'none' })));
+
+  assert.deepEqual(bills(filled), ['some', ['water'], 'maintenance']);
+  assert.deepEqual(bills(kept), ['some', ['water'], 'maintenance']);
+  assert.deepEqual(bills(separate), ['none', null, null]);
 });
 
 test('a card without a price keeps the one already saved', () => {

@@ -53,6 +53,8 @@ test('reads every fact the page labels', () => {
       currentHousemates: 2,
       tenantPreference: 'solo mujeres',
       billsIncluded: 'all',
+      billsCovered: null,
+      billsCoveredBy: null,
       minimumStayMonths: 6,
       visitorsAllowed: true,
       smokingAllowed: false,
@@ -118,6 +120,25 @@ test('reads every card of a list page, leaving unstated facts unknown', () => {
   );
 });
 
+test('reads the utilities that a card includes, and nothing when it shows none', () => {
+  const bills = (...chips: string[]) => {
+    const spans = chips.map((chip) => `<span>${chip}</span>`).join('');
+    const card = `<a class="card" href="/habitacion/valle-inventado-ab12"><div class="bd"><div>${spans}</div></div></a>`;
+    const { billsIncluded, billsCovered, billsCoveredBy, bathroomType } = read(card, SEARCH);
+    return [billsIncluded, billsCovered, billsCoveredBy, bathroomType];
+  };
+
+  assert.deepEqual(bills('Baño compartido', 'Incluye agua y luz', 'Incluye wifi'), [
+    'all',
+    ['electricity', 'internet', 'water'],
+    'rent',
+    'shared',
+  ]);
+  assert.deepEqual(bills('Incluye agua y luz'), ['all', ['electricity', 'water'], 'rent', null]);
+  assert.deepEqual(bills('Incluye wifi'), ['some', ['internet'], 'rent', null]);
+  assert.deepEqual(bills('Baño compartido'), [null, null, null, 'shared']);
+});
+
 test('reads a listing once when two cards link to it, on the home page too', () => {
   const card = '<a class="card" href="/habitacion/valle-inventado-ab12"><div class="bd"></div></a>';
 
@@ -171,5 +192,5 @@ test('keeps the advertiser out of the listing, the rejections and the log', () =
 });
 
 test('the parser has a version', () => {
-  assert.equal(new RoommatesPeruStrategy().version, 1);
+  assert.equal(new RoommatesPeruStrategy().version, 2);
 });

@@ -30,6 +30,8 @@ export interface RealEstateListing {
   currentHousemates: number | null;
   tenantPreference: string | null;
   billsIncluded: 'all' | 'some' | 'none' | null;
+  billsCovered: ('water' | 'electricity' | 'gas' | 'internet')[] | null;
+  billsCoveredBy: 'rent' | 'maintenance' | null;
   minimumStayMonths: number | null;
   visitorsAllowed: boolean | null;
   smokingAllowed: boolean | null;

@@ -15,6 +15,7 @@ type Columns = Record<string, InValue>;
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const HOME_ID_LENGTH = 24;
+const BILLS_SEPARATOR = ',';
 
 const PAGE_HOMES = `WITH page_homes AS (
     SELECT home_id FROM home_sources
@@ -141,6 +142,8 @@ function homeColumns(home: Home): Columns {
     current_housemates: home.currentHousemates,
     tenant_preference: home.tenantPreference,
     bills_included: home.billsIncluded,
+    bills_covered: home.billsCovered?.join(BILLS_SEPARATOR) ?? null,
+    bills_covered_by: home.billsCoveredBy,
     minimum_stay_months: home.minimumStayMonths,
     visitors_allowed: home.visitorsAllowed,
     smoking_allowed: home.smokingAllowed,
@@ -206,6 +209,8 @@ function readFacts(row: Row): OfferFacts {
     currentHousemates: readNumber(row.current_housemates),
     tenantPreference: readText(row.tenant_preference),
     billsIncluded: readWord(row.bills_included),
+    billsCovered: readBillsCovered(row.bills_covered),
+    billsCoveredBy: readWord(row.bills_covered_by),
     minimumStayMonths: readNumber(row.minimum_stay_months),
     visitorsAllowed: readYesNo(row.visitors_allowed),
     smokingAllowed: readYesNo(row.smoking_allowed),
@@ -247,6 +252,10 @@ function readMaintenance(row: Row): OfferFacts['maintenance'] {
   if (row.maintenance_included === 1) return 'included';
   const amount = readNumber(row.maintenance_amount);
   return amount === null ? null : { amount, currency: readWord(row.maintenance_currency) };
+}
+
+function readBillsCovered(value: Value): OfferFacts['billsCovered'] {
+  return value === null ? null : (String(value).split(BILLS_SEPARATOR) as OfferFacts['billsCovered']);
 }
 
 function readWord<Word extends string>(value: Value): Word | null {

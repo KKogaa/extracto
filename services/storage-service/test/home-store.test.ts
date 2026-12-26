@@ -38,6 +38,8 @@ const bare = (facts: Partial<RealEstateListing> = {}): RealEstateListing => ({
   currentHousemates: null,
   tenantPreference: null,
   billsIncluded: null,
+  billsCovered: null,
+  billsCoveredBy: null,
   minimumStayMonths: null,
   visitorsAllowed: null,
   smokingAllowed: null,
@@ -159,6 +161,8 @@ test('a room keeps every fact and is told apart by rental_unit', async (t) => {
     currentHousemates: 0,
     tenantPreference: 'estudiantes',
     billsIncluded: 'some',
+    billsCovered: ['electricity', 'water'],
+    billsCoveredBy: 'rent',
     minimumStayMonths: 6,
     visitorsAllowed: false,
     smokingAllowed: true,
@@ -177,6 +181,7 @@ test('a room keeps every fact and is told apart by rental_unit', async (t) => {
     [row.bathroom_type, row.max_occupants, row.current_housemates, row.tenant_preference, row.bills_included],
     ['shared', 1, 0, 'estudiantes', 'some'],
   );
+  assert.deepEqual([row.bills_covered, row.bills_covered_by], ['electricity,water', 'rent']);
   assert.deepEqual(
     [row.minimum_stay_months, row.visitors_allowed, row.smoking_allowed, row.shared_areas],
     [6, 0, 1, '["kitchen","laundry"]'],
@@ -199,7 +204,9 @@ test('stored facts of a shared home are the same after another site is collected
     maxOccupants: 4,
     currentHousemates: 0,
     tenantPreference: 'familias',
-    billsIncluded: 'none',
+    billsIncluded: 'some',
+    billsCovered: ['internet', 'water'],
+    billsCoveredBy: 'maintenance',
     minimumStayMonths: 12,
     visitorsAllowed: true,
     smokingAllowed: false,

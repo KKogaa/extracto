@@ -135,6 +135,7 @@ function fillMissing(preferred: OfferFacts, other: OfferFacts): OfferFacts {
     Object.entries(preferred).filter(([, value]) => value !== null),
   );
   const { rentalUnit, roommateOption, rentalEvidence } = statesRental(preferred) ? preferred : other;
+  const { billsIncluded, billsCovered, billsCoveredBy } = preferred.billsIncluded ? preferred : other;
   return {
     ...other,
     ...stated,
@@ -143,6 +144,9 @@ function fillMissing(preferred: OfferFacts, other: OfferFacts): OfferFacts {
     rentalUnit,
     roommateOption,
     rentalEvidence,
+    billsIncluded,
+    billsCovered,
+    billsCoveredBy,
   };
 }
 

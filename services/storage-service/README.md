@@ -147,11 +147,33 @@ Its WhatsApp button needs a login and has a bot check: never log in or pass it.
 - A card states the link, the monthly price, the district, the bathroom (own or shared) and, in
   its title, what is rented. A title whose words are not recognised leaves that `unknown`. A card
   has no area, address or date.
+- "Incluye agua y luz" and "Incluye wifi" are saved as utilities that the rent covers. A card without
+  them states nothing about utilities.
 - A card without a price is still saved.
 - Saving a card never erases what the listing's own page saved: it updates the price and what
   the card states, and keeps what is already known about what is rented.
 - When the page counts more or fewer listings than were read ("11 anuncios"), the listings
   read are saved, and the job's `reason` and the collection say so.
+
+## How maintenance and utilities are read
+
+| Site | Maintenance | Utilities |
+|---|---|---|
+| Urbania, Adondevivir | The card's own field; without it, the description ("Mantenimiento: S/ 999", "incluye mantenimiento") | The description |
+| RoommatesPeru | The listing's own page | The card; the listing's own page says only all, some or none |
+| Properati | Not on its cards | Not on its cards |
+
+The description is read one statement at a time and is never saved or logged. What decides is who
+includes what ("el mantenimiento incluye agua") or what is paid apart ("luz independiente"), not a word
+such as "luz" or "gas" anywhere in the text.
+
+- `all`: the advert says every utility is covered, or names water and electricity as covered and none
+  as separate. `some`: any other covered utility. `none`: stated separate and none covered.
+- Unclear or contradictory adverts give null: a wrong "included" is worse than an empty one. "El
+  departamento incluye internet" is a feature, "luz de áreas comunes" is not the home's bill, and
+  "incluye agua, luz aparte" doesn't say whether the water is apart too.
+- The three utilities facts always come from the same advert. A source that says nothing about them
+  keeps what another source of the same home said.
 
 ## Roomver needs written permission
 
@@ -351,8 +373,8 @@ A home is in the view only when all of this is true at the moment it is read:
 The 7 days count for the home, not for each link: `url` and the rent can come from the first site while
 only another site still shows the home.
 
-A null in the utilities columns never means that they are paid separately. Nothing writes
-`bills_covered` and `bills_covered_by` yet.
+A null in the utilities columns never means that they are paid separately. [How they are
+read](#how-maintenance-and-utilities-are-read) says which sites state them.
 
 `url` is null when the link is longer than 2,048 characters, holds an `@`, has a query field that
 starts with `phone`, `tel`, `cel` or `whatsapp`, or leads to WhatsApp, Telegram or `goo.gl`.

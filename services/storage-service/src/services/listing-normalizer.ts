@@ -8,6 +8,7 @@ type RoomFacts = RealEstateListing & { roomAreaM2: number | null };
 type AddressFacts = RoomFacts & { address: string | null };
 type ListingFacts = AddressFacts & AdvertText & { rentalStated: boolean };
 type SharedArea = NonNullable<RealEstateListing['sharedAreas']>[number];
+type Bill = NonNullable<RealEstateListing['billsCovered']>[number];
 type Options<T extends string> = Record<T, true>;
 
 const CURRENCIES: Options<NonNullable<Money['currency']>> = { PEN: true, USD: true };
@@ -38,6 +39,8 @@ const EVIDENCE_SOURCES: Options<NonNullable<RealEstateListing['rentalEvidence']>
 };
 const BATHROOM_TYPES: Options<NonNullable<RealEstateListing['bathroomType']>> = { private: true, shared: true };
 const BILLS: Options<NonNullable<RealEstateListing['billsIncluded']>> = { all: true, some: true, none: true };
+const COVERED_BILLS: Options<Bill> = { water: true, electricity: true, gas: true, internet: true };
+const BILL_PAYERS: Options<NonNullable<RealEstateListing['billsCoveredBy']>> = { rent: true, maintenance: true };
 const SHARED_AREAS: Options<SharedArea> = {
   kitchen: true,
   living_room: true,
@@ -117,11 +120,11 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     maxOccupants: readPositiveCount(candidate.maxOccupants),
     currentHousemates: readCount(candidate.currentHousemates),
     tenantPreference: readTextWithoutContact(candidate.tenantPreference),
-    billsIncluded: readOption(BILLS, candidate.billsIncluded),
+    ...readBills(candidate),
     minimumStayMonths: readPositiveCount(candidate.minimumStayMonths),
     visitorsAllowed: readYesNo(candidate.visitorsAllowed),
     smokingAllowed: readYesNo(candidate.smokingAllowed),
-    sharedAreas: readSharedAreas(candidate.sharedAreas),
+    sharedAreas: readOptions(SHARED_AREAS, candidate.sharedAreas),
     addressKey: null,
     ...(candidate.cardOnly === true && { cardOnly: true }),
     address: readText(candidate.address),
@@ -138,6 +141,7 @@ function fillMissing(later: ListingFacts, earlier: ListingFacts): ListingFacts {
     Object.entries(later).filter(([, value]) => value !== null),
   );
   const { rentalUnit, roommateOption, rentalEvidence } = statesRental(later) ? later : earlier;
+  const { billsIncluded, billsCovered, billsCoveredBy } = later.billsIncluded ? later : earlier;
   return {
     ...earlier,
     ...stated,
@@ -146,6 +150,9 @@ function fillMissing(later: ListingFacts, earlier: ListingFacts): ListingFacts {
     rentalUnit,
     roommateOption,
     rentalEvidence,
+    billsIncluded,
+    billsCovered,
+    billsCoveredBy,
     rentalStated: earlier.rentalStated || later.rentalStated,
     title: [earlier.title, later.title].filter(Boolean).join('\n') || null,
     description: [earlier.description, later.description].filter(Boolean).join('\n'),
@@ -219,10 +226,24 @@ function readParking(value: unknown): boolean | null {
   return spaces === null ? readYesNo(value) : spaces > 0;
 }
 
-function readSharedAreas(value: unknown): RealEstateListing['sharedAreas'] {
+function readBills(
+  candidate: ListingCandidate,
+): Pick<RealEstateListing, 'billsIncluded' | 'billsCovered' | 'billsCoveredBy'> {
+  const billsIncluded = readOption(BILLS, candidate.billsIncluded);
+  if (billsIncluded === null || billsIncluded === 'none') {
+    return { billsIncluded, billsCovered: null, billsCoveredBy: null };
+  }
+  return {
+    billsIncluded,
+    billsCovered: readOptions(COVERED_BILLS, candidate.billsCovered)?.sort() ?? null,
+    billsCoveredBy: readOption(BILL_PAYERS, candidate.billsCoveredBy),
+  };
+}
+
+function readOptions<T extends string>(options: Options<T>, value: unknown): T[] | null {
   if (!Array.isArray(value)) return null;
-  const areas = value.map((area) => readOption(SHARED_AREAS, area)).filter((area) => area !== null);
-  return areas.length > 0 ? [...new Set(areas)] : null;
+  const known = value.map((option) => readOption(options, option)).filter((option) => option !== null);
+  return known.length > 0 ? [...new Set(known)] : null;
 }
 
 function readId(value: unknown): string | null {
