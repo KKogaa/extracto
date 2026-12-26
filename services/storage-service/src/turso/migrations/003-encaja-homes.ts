@@ -9,6 +9,8 @@ export const encajaHomes: Migration = {
   UNIQUE (search, starts_on, ends_on),
   CHECK (starts_on IS date(starts_on) AND ends_on IS date(ends_on))
 ) STRICT`,
+    `ALTER TABLE homes ADD COLUMN bills_covered TEXT`,
+    `ALTER TABLE homes ADD COLUMN bills_covered_by TEXT CHECK (bills_covered_by IN ('rent', 'maintenance'))`,
     `CREATE INDEX home_source_searches_listing ON home_source_searches (domain, listing_id, search)`,
     `CREATE VIEW encaja_homes_v1 AS
 WITH contact_links (pattern) AS (
@@ -34,6 +36,7 @@ WITH contact_links (pattern) AS (
     h.maintenance_included,
     CASE WHEN round(h.maintenance_amount, 2) > 0 THEN round(h.maintenance_amount, 2) END AS maintenance_amount,
     CASE WHEN round(h.maintenance_amount, 2) > 0 THEN h.maintenance_currency END AS maintenance_currency,
+    h.bills_included, h.bills_covered, h.bills_covered_by,
     CASE WHEN round(h.area_m2, 2) > 0 THEN round(h.area_m2, 2) END AS area_m2,
     h.bedrooms,
     CASE WHEN length(h.district) <= 60 AND h.district NOT GLOB '*[0-9@]*'
@@ -45,7 +48,7 @@ WITH contact_links (pattern) AS (
     AND NOT EXISTS (SELECT 1 FROM links n WHERE n.home_id = h.home_id AND NOT n.permitted)
 )
 SELECT code, url, rent_amount, rent_currency, maintenance_included, maintenance_amount, maintenance_currency,
-  area_m2, bedrooms, district, balcony, parking, pets_allowed, furnished, last_seen_at
+  bills_included, bills_covered, bills_covered_by, area_m2, bedrooms, district, balcony, parking, pets_allowed, furnished, last_seen_at
 FROM facts
 WHERE coalesce(rent_amount, nullif(maintenance_included, 0), maintenance_amount, area_m2, bedrooms,
   district, balcony, parking, pets_allowed, furnished) IS NOT NULL`,

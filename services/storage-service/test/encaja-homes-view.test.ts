@@ -108,6 +108,9 @@ test('a permitted whole home for monthly rent has one row with the documented co
       maintenance_included: 0,
       maintenance_amount: 300,
       maintenance_currency: 'USD',
+      bills_included: null,
+      bills_covered: null,
+      bills_covered_by: null,
       area_m2: 70.46,
       bedrooms: 0,
       district: 'Jesús María',
@@ -142,11 +145,32 @@ test('a home with no fact encaja can read is left out', async (t) => {
   await addHome(client, 'no-facts', noPrice);
   await addHome(client, 'unreadable', { ...noPrice, price_amount: 0.001, area_m2: 0.001, district: 'Lima 999' });
   await addHome(client, 'unreadable-maintenance', { ...noPrice, maintenance_included: 0, maintenance_amount: 0.001 });
+  await addHome(client, 'only-bills', { ...noPrice, bills_included: 'all', bills_covered_by: 'rent' });
   await addHome(client, 'maintenance-included', { ...noPrice, maintenance_included: 1 });
   await addHome(client, 'not-furnished', { ...noPrice, furnished: 0 });
   await addHome(client, 'studio', { ...noPrice, bedrooms: 0 });
 
   assert.deepEqual(await codes(client), ['maintenance-included', 'not-furnished', 'studio']);
+});
+
+test('the view says which utilities are covered and by what, and null when the advert does not say', async (t) => {
+  const client = await permittedDatabase(t);
+  const bills: Record<string, Facts> = {
+    'a-all': { bills_included: 'all', bills_covered: 'electricity,gas,internet,water', bills_covered_by: 'rent' },
+    'b-some': { bills_included: 'some', bills_covered: 'water', bills_covered_by: 'maintenance' },
+    'c-separate': { bills_included: 'none', bills_covered: null, bills_covered_by: null },
+    'd-not-stated': { bills_included: null, bills_covered: null, bills_covered_by: null },
+  };
+  for (const [homeId, facts] of Object.entries(bills)) await addHome(client, homeId, facts);
+
+  const shown = (await readView(client)).map(({ bills_included, bills_covered, bills_covered_by }) => ({
+    bills_included,
+    bills_covered,
+    bills_covered_by,
+  }));
+
+  assert.deepEqual(shown, Object.values(bills));
+  await assert.rejects(addHome(client, 'wrong', { bills_covered_by: 'deposit' }), /CHECK constraint failed/);
 });
 
 test('every active link needs a permission that covers today', async (t) => {

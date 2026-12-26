@@ -329,6 +329,9 @@ new view, and the old one stays until encaja has moved.
 | `rent_amount`, `rent_currency` | Monthly rent |
 | `maintenance_included` | 1 when the rent includes it |
 | `maintenance_amount`, `maintenance_currency` | Monthly maintenance |
+| `bills_included` | Utilities (water, electricity, gas, internet): `all` or `some` are covered, `none` when they are paid separately, null when the advert doesn't say |
+| `bills_covered` | The covered ones in alphabetical order, separated by commas without spaces, such as `electricity,water`; null when not stated |
+| `bills_covered_by` | The payment that covers them: `rent` or `maintenance`; null when not stated |
 | `area_m2`, `bedrooms`, `district` | District as the site writes it |
 | `balcony`, `parking`, `pets_allowed`, `furnished` | 1, 0 or null (not stated) |
 | `last_seen_at` | UTC time, ISO 8601 |
@@ -343,9 +346,13 @@ A home is in the view only when all of this is true at the moment it is read:
   alone would keep homes that are gone. A home still for rent also leaves when no run sees it for 7
   days. To use another number, add a migration that creates the view again.
 - It states at least one fact: rent, maintenance, area, bedrooms, district or a feature.
+  Utilities alone don't count.
 
 The 7 days count for the home, not for each link: `url` and the rent can come from the first site while
 only another site still shows the home.
+
+A null in the utilities columns never means that they are paid separately. Nothing writes
+`bills_covered` and `bills_covered_by` yet.
 
 `url` is null when the link is longer than 2,048 characters, holds an `@`, has a query field that
 starts with `phone`, `tel`, `cel` or `whatsapp`, or leads to WhatsApp, Telegram or `goo.gl`.
