@@ -31,4 +31,8 @@ export const CONFIG = {
   queue: {
     name: 'fetch-queue',
   },
+  passes: {
+    intervalMs: 60_000,
+    maxFailures: 3,
+  },
 } as const;

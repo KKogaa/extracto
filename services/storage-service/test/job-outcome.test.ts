@@ -161,6 +161,18 @@ test('a failed extraction is logged as one and does not reach the caller', async
   assert.deepEqual(products, []);
 });
 
+test('the caller gets the state, the reason and the parser version of a page', async (t) => {
+  const { fetched } = setUp(t);
+
+  assert.deepEqual(await fetched(SEARCH, CARDS), { state: 'completed', reason: null, parserVersion: 1 });
+  assert.deepEqual(await fetched(CATEGORY, '', { data: [kettle] }), { state: 'completed', reason: null, parserVersion: 1 });
+  assert.deepEqual(await fetched('https://shop.example.test/list', '', { data: [] }), {
+    state: 'needs_review',
+    reason: 'No listings extracted: no products in the saved data',
+    parserVersion: null,
+  });
+});
+
 test('a failed store reaches the caller and is not logged as a failed extraction', async (t) => {
   const storeError = new Error('invented database outage');
   const { fetched, errors, logged } = setUp(t, storeError);

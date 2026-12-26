@@ -18,10 +18,9 @@ export class ProductExtractorService {
 
   extractProducts(data: any, url: string, jobId?: string): ProductExtractionResult {
     const errors: string[] = [];
-    
+    const strategy = this.findStrategy(data, url);
+
     try {
-      const strategy = this.findStrategy(data, url);
-      
       const products = strategy.extract(data, url, jobId);
 
       return {
@@ -31,6 +30,7 @@ export class ProductExtractorService {
           source: url,
           extractedAt: new Date(),
           strategyUsed: strategy.name,
+          parserVersion: strategy.version,
           ...(errors.length > 0 && { errors }),
         },
       };
@@ -45,6 +45,7 @@ export class ProductExtractorService {
           totalExtracted: 0,
           source: url,
           extractedAt: new Date(),
+          parserVersion: strategy.version,
           errors,
         },
       };

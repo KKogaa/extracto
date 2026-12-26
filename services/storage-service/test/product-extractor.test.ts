@@ -19,6 +19,7 @@ test('extracts invented Falabella-shaped results and skips items without an id',
   const { products, metadata } = new ProductExtractorService().extractProducts(data, 'https://www.falabella.com.pe/invented');
 
   assert.equal(metadata.strategyUsed, 'Falabella');
+  assert.equal(metadata.parserVersion, 1);
   assert.deepEqual(
     products.map(({ productId, price }) => [productId, price.amount, price.currency]),
     [['P-1', 1299, 'PEN']],

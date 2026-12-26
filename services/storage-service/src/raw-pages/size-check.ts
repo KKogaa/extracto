@@ -7,7 +7,7 @@ export async function startSizeCheck(store: LimitedStore, intervalMs: number): P
   setInterval(() => checkSize(store), intervalMs);
 }
 
-async function checkSize(store: LimitedStore): Promise<void> {
+export async function checkSize(store: LimitedStore): Promise<void> {
   try {
     const deleted = await store.deleteOverLimit();
     if (deleted > 0) console.log(`Raw pages over the size limit: deleted the ${deleted} oldest processed`);
