@@ -34,12 +34,16 @@ function setUp(t: TestContext) {
   const path = join(folder, 'permissions.json');
   const writeRecords = (...records: object[]) => writeFileSync(path, JSON.stringify(records));
 
-  const table = { searches: [SEARCH], dates: [] as PermittedDates[] };
+  const table = { searches: [SEARCH], dates: [] as PermittedDates[], photoDates: [] as PermittedDates[] };
   const read = t.mock.fn(async () => ({ ...table }));
-  const replace = t.mock.fn(async (dates: PermittedDates[]) => {
+  const replace = t.mock.fn(async (dates: PermittedDates[], photoDates: PermittedDates[]) => {
     table.dates = dates;
+    table.photoDates = photoDates;
   });
-  const check = new PermissionCheck({ read, replace }, path);
+  const purge = t.mock.fn(async () => 0);
+  const clock = { today: '2026-06-10' };
+  const now = () => new Date(`${clock.today}T12:00:00.000Z`);
+  const check = new PermissionCheck({ read, replace }, { purge }, path, now);
   const start = async () => {
     check.start();
     await settle();
@@ -48,7 +52,7 @@ function setUp(t: TestContext) {
     t.mock.timers.tick(MINUTE);
     await settle();
   };
-  return { lines, folder, path, writeRecords, table, read, replace, check, start, nextMinute };
+  return { lines, folder, path, writeRecords, table, read, replace, purge, clock, check, start, nextMinute };
 }
 
 test('the dates are written at the start, and not again while nothing changes', async (t) => {
@@ -157,4 +161,74 @@ test('a stopped check does not read or write again', async (t) => {
   await nextMinute();
 
   assert.equal(read.mock.callCount(), 1);
+});
+
+const WITH_PHOTOS = { ...RECORD, photos: true };
+
+test('photo dates are written only for a record that allows photos', async (t) => {
+  const { writeRecords, table, start, nextMinute, lines } = setUp(t);
+  writeRecords(RECORD);
+  await start();
+  assert.deepEqual(table.photoDates, []);
+
+  writeRecords(WITH_PHOTOS);
+  await nextMinute();
+
+  assert.deepEqual([table.dates, table.photoDates], [[range(SEARCH)], [range(SEARCH)]]);
+  assert.deepEqual(lines, [
+    'Permission dates in Turso replaced: 0 before, 1 now',
+    'Photo dates in Turso replaced: 0 before, 1 now',
+  ]);
+});
+
+test('the photos are purged at the start and once after a withdrawal, and the search dates stay', async (t) => {
+  const { writeRecords, table, purge, start, nextMinute, lines } = setUp(t);
+  writeRecords(WITH_PHOTOS);
+  await start();
+  await nextMinute();
+  assert.equal(purge.mock.callCount(), 1);
+
+  purge.mock.mockImplementationOnce(async () => 7);
+  writeRecords(RECORD);
+  await nextMinute();
+  await nextMinute();
+
+  assert.equal(purge.mock.callCount(), 2);
+  assert.deepEqual([table.dates, table.photoDates], [[range(SEARCH)], []]);
+  assert.equal(lines.at(-1), 'Photo addresses deleted because their permission ended: 7');
+});
+
+test('the photos are purged when the last allowed day has passed', async (t) => {
+  const { writeRecords, purge, clock, start, nextMinute } = setUp(t);
+  writeRecords(WITH_PHOTOS);
+  clock.today = RECORD.endDate;
+  await start();
+
+  clock.today = '2027-01-01';
+  await nextMinute();
+  await nextMinute();
+
+  assert.equal(purge.mock.callCount(), 2);
+});
+
+test('a purge that fails is tried again at the next check', async (t) => {
+  const { writeRecords, purge, start, nextMinute } = setUp(t);
+  writeRecords(RECORD);
+  purge.mock.mockImplementationOnce(() => Promise.reject(new Error('invented purge failure')), 0);
+
+  await start();
+  await nextMinute();
+  await nextMinute();
+
+  assert.equal(purge.mock.callCount(), 2);
+});
+
+test('a missing file hides the photos but deletes none', async (t) => {
+  const { table, purge, start } = setUp(t);
+  table.photoDates = [range(SEARCH)];
+
+  await start();
+
+  assert.deepEqual(table.photoDates, []);
+  assert.equal(purge.mock.callCount(), 0);
 });

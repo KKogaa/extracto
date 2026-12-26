@@ -57,14 +57,18 @@ async function main() {
     const rawPages = createRawPageStore(CONFIG.mongodb);
     running.rawPages = rawPages;
     await assertMigrated(client, MIGRATIONS);
-    running.permissionCheck = new PermissionCheck(new TursoPermissionStore(client), CONFIG.permissionRecordsPath);
+    const photoStore = new TursoPhotoStore(client);
+    running.permissionCheck = new PermissionCheck(
+      new TursoPermissionStore(client),
+      photoStore,
+      CONFIG.permissionRecordsPath,
+    );
     running.permissionCheck.start();
 
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
     const collectionStore = new TursoCollectionStore(client, CONFIG.collections);
     const pageRequester = new PageRequester(rawPages, CONFIG.fetchApi);
-    const photoStore = new TursoPhotoStore(client);
     const listingPhotos = new ListingPhotosService(
       photoStore,
       collectionStore,
