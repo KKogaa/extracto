@@ -211,11 +211,21 @@ A run is flagged when:
 Empty and repeated pages after a district's last one don't count as failed. An empty first page, or
 one that a next link promised, does.
 
-A flagged run is sent once to the alert channel. The only channel today is the log: one
+A flagged run is sent once to the alert channel. It is always written to the log: one
 `run_alert` line with the site, the run's start, the counts and a short reason from a fixed list.
-Another channel implements `AlertChannel` in `src/services/alert-channel.ts`; its errors are
-logged by name only, and it must end a request that hangs. An alert that can't be sent is tried
-again every minute.
+
+With both `RUN_ALERT_TELEGRAM_BOT_TOKEN` and `RUN_ALERT_TELEGRAM_CHAT_ID` set, the same fields are
+also sent to that Telegram chat by a private bot. With either unset, the log is the only channel.
+[docs/DEPLOY.md](../../docs/DEPLOY.md#run-alerts-on-telegram) says how to create the bot and the
+Secret.
+
+An alert that can't be sent is tried again every minute, and writes its `run_alert` line each time.
+The error is logged by name: `TelegramUnreachable` (no answer within 9 seconds, or no connection)
+or `TelegramHttp` and the status Telegram answered with (401: wrong token; 400: usually a wrong
+chat id). A message that Telegram accepted but did not answer for in time can arrive twice.
+
+Another channel implements `AlertChannel` in `src/services/alert-channel.ts`; its errors are logged
+by name only, and it must end a request that hangs.
 
 ```bash
 sudo kubectl logs -n extracto deployment/extracto-storage-service | grep run_alert

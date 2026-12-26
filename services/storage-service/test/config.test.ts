@@ -15,7 +15,8 @@ test('under npm test the database is in memory, and the raw page settings come f
     join(folder, '.env'),
     'TURSO_DATABASE_URL=libsql://invented-db.invalid\nTURSO_AUTH_TOKEN=invented-token\nDOTENV_WAS_READ=yes\n' +
       'MONGODB_URL=mongodb://invented-db.invalid\nMONGODB_USER=invented-user\nMONGODB_PASSWORD=invented-password\n' +
-      'RAW_PAGES_RETENTION_DAYS=14 days\nRAW_PAGES_MAX_GB=\n',
+      'RAW_PAGES_RETENTION_DAYS=14 days\nRAW_PAGES_MAX_GB=\n' +
+      'RUN_ALERT_TELEGRAM_BOT_TOKEN=invented-token\nRUN_ALERT_TELEGRAM_CHAT_ID=42\n',
   );
   process.chdir(folder);
 
@@ -36,6 +37,11 @@ test('under npm test the database is in memory, and the raw page settings come f
     abandonedCheckIntervalMs: 60 * 60 * 1000,
     minFailedInARow: 2,
     confirmedNextLinkHosts: ['urbania.pe'],
+  });
+  assert.deepEqual(CONFIG.telegramAlert, {
+    botToken: process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN,
+    chatId: process.env.RUN_ALERT_TELEGRAM_CHAT_ID,
+    timeoutMs: 9_000,
   });
   assert.deepEqual(CONFIG.runCheck, {
     failedShare: 0.5,
