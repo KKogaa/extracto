@@ -359,10 +359,182 @@ test('a cut description only loses its last sentence', () => {
 });
 
 test('a long text with repeated words is read at once', () => {
-  const words = ['Lima Cercado de Lima, ', 'Lurigancho Chosica Lurigancho ', 'con sala, comedor, ', 'no incluye agua luz, ', 'amoblado ', '<'];
+  const words = ['Lima Cercado de Lima, ', 'Lurigancho Chosica Lurigancho ', 'con sala, comedor, ', 'no incluye agua luz, ', 'amoblado ', '<', 'espacio para cocina, sala, '];
   const started = performance.now();
 
-  for (const word of words) furnished([], undefined, `${word.repeat(400)}xyz amoblado`);
+  for (const word of words) readStatedEquipment({ labels: [], description: `${word.repeat(400)}xyz amoblado con refrigeradora` });
 
   assert.ok(performance.now() - started < 1000);
+});
+
+type Triple = [code: string, text: string];
+
+const APPENDIX_B_ITEMS: Triple[] = [
+  ['y__', 'Departamento amoblado'],
+  ['y__', 'Departamento totalmente amoblado en zona tranquila.'],
+  ['y__', 'Lindo depa amueblado'],
+  ['y__', 'Casa amoblada de 3 dormitorios'],
+  ['y__', 'Departamento de 2 dormitorios, amoblado, con cochera'],
+  ['y__', 'Departamento de 1 dormitorio amoblado en Lince'],
+  ['n__', 'Se alquila departamento sin muebles'],
+  ['n__', 'Depa sin amoblar'],
+  ['n__', 'Departamento no amoblado'],
+  ['n__', 'El departamento no está amoblado'],
+  ['n__', 'No incluye muebles'],
+  ['___', 'Departamento semi amoblado'],
+  ['___', 'Departamento semiamoblado'],
+  ['___', 'Se alquila con o sin muebles'],
+  ['___', 'Amoblado opcional'],
+  ['___', 'Cocina equipada'],
+  ['___', 'Cocina amoblada'],
+  ['___', 'Muebles de cocina altos y bajos'],
+  ['___', 'Sin muebles de cocina'],
+  ['___', 'Edificio con lobby amoblado'],
+  ['___', 'Lobby amoblado'],
+  ['___', 'Departamento con cocina amoblada'],
+  ['y__', 'Departamento amoblado con cocina amoblada'],
+  ['___', 'Dormitorios amoblados'],
+  ['___', 'Amoblado. Se entrega sin muebles'],
+  ['___', 'Alquilo dos departamentos, uno amoblado'],
+  ['___', 'Tenemos departamentos amoblados'],
+  ['___', 'Dpto 101 amoblado. Dpto 201 de estreno'],
+  ['y__', 'Departamento amoblado en edificio de 12 departamentos'],
+  ['y__', 'Departamento amoblado, 2 departamentos por piso'],
+  ['___', 'Departamento amoblado o sin amoblar'],
+  ['___', '¿Lo quieres amoblado? Escríbenos'],
+  ['___', 'Hermosa vista al parque. Departamento amob...'],
+  ['___', 'Vista al parque. Departamento amoblado con…'],
+  ['y__', 'Departamento amoblado. Cerca al par...'],
+  ['_yy', 'Incluye refrigeradora y lavadora'],
+  ['_y_', 'Depa con refri'],
+  ['_yy', 'Equipado con cocina, refrigeradora y lavaseca'],
+  ['_n_', 'Sin refrigeradora'],
+  ['_nn', 'No incluye refrigeradora ni lavadora'],
+  ['_nn', 'Sin línea blanca'],
+  ['_nn', 'No incluye línea blanca'],
+  ['___', 'Con línea blanca'],
+  ['___', 'Cocina equipada con electrodomésticos'],
+  ['___', 'Incluye frigobar'],
+  ['___', 'Incluye lavavajillas'],
+  ['___', 'Incluye secadora'],
+  ['___', 'Con espacio para lavadora'],
+  ['___', 'Tiene conexión para lavadora'],
+  ['___', 'Cuenta con punto de lavadora'],
+  ['___', 'Incluye lavandería'],
+  ['___', 'Con área de lavado'],
+  ['___', 'Con centro de lavado'],
+  ['___', 'Con espacio para refrigeradora y lavadora'],
+  ['___', 'Con conexiones para lavadora y secadora'],
+  ['___', 'El edificio cuenta con lavadora y secadora'],
+  ['___', 'Con lavadora de uso común'],
+  ['___', 'Incluye lavadora compartida en la azotea'],
+  ['___', 'Áreas comunes: gimnasio, lavadora'],
+  ['___', 'Refrigeradora opcional'],
+  ['___', 'Incluye refrigeradora. Se entrega sin refrigeradora'],
+  ['___', 'Incluye lavadora y refrig...'],
+  ['yy_', 'Amoblado, con refrigeradora y conexión para lavadora'],
+  ['ny_', 'Sin amoblar, con refrigeradora'],
+  ['n__', 'Sin amoblar, solo cocina y refrigeradora'],
+  ['_nn', 'No incluye cocina, refrigeradora ni lavadora'],
+  ['_nn', 'No incluye refrigeradora y lavadora'],
+  ['_n_', 'Refrigeradora no incluida'],
+  ['__y', 'No incluye mantenimiento. Incluye lavadora'],
+  ['__y', 'No incluye mantenimiento, incluye lavadora'],
+  ['yyy', 'Amoblado:\n- Refrigeradora\n- Lavadora\n- Sofá'],
+  ['___', 'No incluye:\n- Refrigeradora\n- Lavadora'],
+  ['_yy', 'Refrigeradora, cocina y lavadora incluidas'],
+  ['__y', 'Lavandería con lavadora'],
+  ['___', 'Lavadora de platos incluida'],
+  ['___', 'Se vende refrigeradora'],
+  ['yyy', 'Departamento amoblado (incluye refri, lavadora)'],
+  ['___', 'Se alquila con muebles'],
+  ['nn_', 'No incluye muebles ni refrigeradora'],
+  ['___', 'Traer su refrigeradora'],
+  ['___', 'Incluye lavadora por un costo adicional'],
+  ['_y_', 'Departamento en edificio nuevo, incluye refrigeradora'],
+  ['___', 'Sala comedor, cocina amoblada, 2 baños'],
+  ['___', 'Mini refrigeradora incluida'],
+  ['y__', 'Departamento amoblado y equipado, listo para mudarse'],
+  ['y__', 'Alquilo departamento en Miraflores 2 dormitorios 2 baños amoblado S/ 2500'],
+  ['y__', 'Alquiler de departamento amoblado'],
+  ['y__', 'Full amoblado y equipado'],
+  ['y__', '100% amoblado'],
+  ['nn_', 'Departamento sin amoblar ni refrigeradora'],
+  ['nyy', 'Sin muebles, incluye refri y lavadora'],
+  ['y__', 'Sin garantía, amoblado'],
+  ['y__', 'No se admiten mascotas. Amoblado.'],
+  ['yy_', 'No incluye servicios. Amoblado con refrigeradora'],
+  ['___', 'Cocina con muebles altos y bajos, espacio para refrigeradora'],
+  ['_y_', 'Cocina amplia con refrigeradora y horno'],
+  ['___', 'Zona para lavadora/secadora'],
+  ['__y', 'Lavadora-secadora incluida'],
+  ['___', 'Instalación para lavadora'],
+  ['___', 'Área para lavadora y secadora'],
+  ['_yy', 'Con terma, lavadora y refrigeradora.'],
+  ['_y_', 'Entrega con cocina empotrada, campana, refrigeradora'],
+  ['_n_', 'No cuenta con refrigeradora'],
+  ['_yn', 'No tiene lavadora pero incluye refrigeradora'],
+  ['_nn', 'No incluye línea blanca pero sí muebles'],
+  ['yyy', 'Departamento amoblado, cocina con refrigeradora, lavandería con lavadora'],
+  ['___', 'Dormitorio principal amoblado'],
+  ['___', 'Terraza amoblada'],
+  ['___', 'Departamento parcialmente amoblado'],
+  ['___', 'Se puede entregar amoblado'],
+  ['___', 'Tiene lavadora y refrigeradora, mascotas a consultar'],
+  ['___', 'El condominio ofrece lavadoras compartidas'],
+  ['___', 'Precio amoblado S/ 3000, sin amoblar S/ 2500'],
+  ['y_n', 'Departamento amoblado, no incluye lavadora'],
+  ['_y_', 'Refrigeradora: sí'],
+  ['___', 'Refrigeradora: no'],
+  ['___', 'Lavadora no'],
+  ['ny_', 'No amoblado, con refrigeradora'],
+  ['_nn', 'Sin refrigeradora, sin lavadora'],
+  ['_yn', 'Con refrigeradora, sin lavadora'],
+  ['yn_', 'Departamento amoblado sin refrigeradora'],
+  ['___', 'Departamento amoblado menos la refrigeradora'],
+  ['___', 'Todo incluido excepto lavadora'],
+  ['___', 'Falta refrigeradora'],
+  ['___', 'Estacionamiento cerca de tienda de lavadoras'],
+  ['y__', 'Amoblado sí'],
+  ['___', 'Amoblado: no'],
+  ['_yn', 'Con refrigeradora<br>Sin lavadora'],
+  ['___', 'Con 3 dormitorios, menos ruido'],
+];
+
+const decode = (char: string) => (char === 'y' ? true : char === 'n' ? false : undefined);
+const readCode = (labels: string[], title?: string, description?: string) => {
+  const stated = readStatedEquipment({ labels, title, description });
+  return [stated.furnished, stated.fridge, stated.washingMachine]
+    .map((value) => (value === true ? 'y' : value === false ? 'n' : '_'))
+    .join('');
+};
+
+test('reads furnished, fridge and washing machine across all invented texts', () => {
+  for (const [expected, text] of APPENDIX_B_ITEMS) {
+    assert.deepEqual(
+      [
+        readCode([], undefined, text),
+        readStatedEquipment({ labels: [], description: text }).fridge,
+        readStatedEquipment({ labels: [], description: text }).washingMachine,
+      ],
+      [expected, decode(expected[1]), decode(expected[2])],
+      text,
+    );
+  }
+});
+
+test('reads fridge and washing machine from labels and handles contradictions and several homes', () => {
+  assert.equal(readCode(['Amoblado'], 'Departamento en Lince'), 'y__');
+  assert.equal(readCode(['Refrigeradora', 'Lavadora', 'Lavandería']), '_yy');
+  assert.equal(readCode(['sin Lavadora', 'Amoblado']), 'y_n');
+  assert.equal(readCode(['Amoblado'], undefined, 'Sin muebles'), '___');
+  assert.equal(readCode(['Refrigeradora'], undefined, 'Sin refrigeradora'), '___');
+  assert.equal(readCode(['Sin línea blanca'], undefined, 'Incluye refrigeradora'), '__n');
+  assert.equal(readCode(['Refrigeradora', 'Lavadora'], 'Departamento en Lince', 'También tenemos otro departamento'), '___');
+  assert.equal(readCode([], 'Departamento amoblado', 'Dos ambientes, sin amoblar'), '___');
+  assert.equal(readCode([], undefined, 'No incluye: refrigeradora'), '_n_');
+  assert.equal(readCode([], undefined, 'Refrigeradora:\n- No'), '___');
+  assert.equal(readCode([], undefined, 'Refrigeradora: no tiene'), '___');
+  assert.equal(readCode([], undefined, 'Incluye lavadora. Refrigeradora: sí'), '_yy');
+  assert.equal(readCode([], undefined, 'No incluye:\n- Servicios\n- Lavadora'), '___');
 });
