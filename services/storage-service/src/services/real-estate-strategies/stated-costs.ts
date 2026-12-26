@@ -18,6 +18,7 @@ interface Statement {
   before: string[];
   after: string[];
   next?: Marker;
+  nextNamesNothing?: boolean;
   previous?: Statement;
   sentenceBefore: string[];
 }
@@ -58,9 +59,11 @@ const MARKERS = new Set<string>([
 ] satisfies Marker[]);
 
 const PAYMENT =
-  /^(?:pag(?!os?$)|cobr|factur|asum|cuenta$|cargo$|inquilin|arrendatari|cliente|usted|responsab|extras?$|tope$|compart|divid)/;
+  /^(?:pag(?!os?$)|cobr|factur|asum|cuenta$|cargo$|inquilin|arrendatari|tope|maxim|limit|cliente|usted|responsab|extras?$|compart|divid)/;
 const FEATURE =
-  /^(?:limpieza|vigilan|segurid|porter|guardian|conserj|recepcion|administracion|personal|basura|camaras?$|ascensor|areas?$|zonas?$|jardin|piscina|gimnasio|gym$|cocher|estacionamiento|deposito|amoblad|muebles?$|dormitorio|habitacion|banos?$|cocina|sala$|comedor|lavanderia|terraza|balcon|vista|m2$|plana$|ajeno$)/;
+  /^(?:limpieza|vigilan|segurid|porter|guardian|conserj|recepcion|administracion|personal|basura|camaras?$|ascensor|jardin|piscina|gimnasio|gym$|cocher|estacionamiento|deposito|amoblad|muebles?$|dormitorio|habitacion|banos?$|cocina|sala$|comedor|lavanderia|terraza|balcon|vista|m2$|plana$|ajeno$)/;
+const BILL_NOUN = /^(?:pagos?|costo|cuota|consumo|recibos?)$/;
+const PRONOUN = /^(?:ambos|est[oae]s?|eso|esos)$/;
 const NEGATIONS = new Set(['no', 'ni', 'sin', 'ningun', 'tampoco']);
 const SEPARATORS = new Set([',', ':', '(', ')', '+', '/', 'y', 'e', 'o', 'ni']);
 const CONTINUES = new Set([',', 'y', 'e', '+']);
@@ -128,13 +131,14 @@ const TOKENS: Rewrite[] = [
   [/\baparte\b|\bpor separado\b|\bopcional(?:es)?\b|\bindependientes?\b|\badicional(?:es)?\b/g, ' APARTE '],
   [/\bsegun (?:el |su |tu )?(?:consumo|servicios|medidor|recibo|lectura)\b/g, ' APARTE '],
   [new RegExp(`\\b(?:corren? )?(?:por|a) (?:cuenta|cargo) de(?:l| l[ao]s?)? ${TENANT}\\b`, 'g'), ' APARTE '],
-  [/\b(?:corren? )?(?:por|de|a) (?:tu|su) cuenta\b/g, ' APARTE '],
+  [/\b(?:corren? )?(?:por|de|a) tu cuenta\b/g, ' APARTE '],
   [new RegExp(`\\b(?:pagan?|asumen?) (?:el |la )?${TENANT}\\b`, 'g'), ' APARTE '],
   [/[,:()+/]/g, ' $& '],
 ];
 
 export function readStatedCosts(text: string): StatedCosts {
-  const claims = sentencesOf(text).flatMap(readStatements).map(readClaim);
+  const sentences = sentencesOf(text);
+  const claims = [...sentences.flatMap(readStatements).map(readClaim), ...sentences.map(readCorrection)];
   const covered = new Set(claims.flatMap((claim) => claim.covered));
   const separate = new Set(claims.flatMap((claim) => claim.separate));
 
@@ -183,17 +187,35 @@ function readStatements(tokens: string[], index: number, sentences: string[][]):
   const sentenceBefore = sentences[index - 1] ?? [];
   const statements: Statement[] = [];
   for (const [order, at] of marks.entries()) {
-    const next = tokens[marks[order + 1]] as Marker | undefined;
+    const listed = tokens.slice(at + 1, marks[order + 1]);
+    const inBrackets = untilBracketCloses(listed);
+    const next = inBrackets.length < listed.length ? undefined : (tokens[marks[order + 1]] as Marker | undefined);
     statements.push({
       marker: tokens[at] as Marker,
       before: tokens.slice(order === 0 ? 0 : marks[order - 1] + 1, at),
-      after: withoutNextSubject(tokens.slice(at + 1, marks[order + 1]), next),
+      after: withoutNextSubject(inBrackets, next),
       next,
+      nextNamesNothing: costsIn(tokens.slice(marks[order + 1] + 1, marks[order + 2])).length === 0,
       previous: statements.at(-1),
       sentenceBefore: sentenceBefore.some((token) => MARKERS.has(token)) ? [] : sentenceBefore,
     });
   }
   return statements;
+}
+
+function untilBracketCloses(tokens: string[]): string[] {
+  const closed = tokens.findIndex((token, at) => token === ')' && !tokens.slice(0, at).includes('('));
+  return closed === -1 ? tokens : tokens.slice(0, closed);
+}
+
+function readCorrection(tokens: string[], index: number, sentences: string[][]): Claim {
+  const marked = tokens.some((token) => MARKERS.has(token) && token !== 'APARTE');
+  const follows = (sentences[index - 1] ?? []).some((token) => token.startsWith('INCLU'));
+  const paid = tokens.some((token) => PAYMENT.test(token) || token === MONEY);
+  const [first] = tokens.filter((token) => !isLink(token) && !PRONOUN.test(token));
+  const onlyTerms = follows && (first === 'APARTE' || first === LIMIT || PAYMENT.test(first ?? ''));
+  const pricedBill = paid && !tokens.includes('APARTE') && tokens.some(isBill);
+  return { covered: [], separate: [], unclear: !marked && (pricedBill || onlyTerms) };
 }
 
 function withoutNextSubject(tokens: string[], next?: Marker): string[] {
@@ -219,25 +241,43 @@ function readClaim(statement: Statement): Claim {
       const costs = costsIn(listAtEnd(before));
       return { covered: [], separate: costs.length > 0 ? costs : costsIn(listAtStart(after)) };
     }
-    case 'APARTE':
-      return { covered: [], separate: costsIn(listAtEnd(before)).filter(isBill) };
+    case 'APARTE': {
+      const costs = costsIn(listAtEnd(before));
+      const onlyMaintenance = previous?.marker === 'INCLUYE' && costs.at(-1) === MAINTENANCE;
+      return { covered: [], separate: onlyMaintenance ? [] : costs.filter(isBill) };
+    }
   }
 }
 
 function readIncluding(statement: Statement): Claim {
   const { after, next } = statement;
   const stated = costsIn(after);
-  const pricedApart = stated.length > 1 && followedByAmount(after, MAINTENANCE);
-  const costs = pricedApart ? stated.filter((cost) => cost !== MAINTENANCE) : stated;
+  const costs = includesMaintenance(statement) ? stated : stated.filter((cost) => cost !== MAINTENANCE);
   const payer = payerOf(statement) ?? (saysWhatIsPaid(statement, costs) ? 'rent' : undefined);
   const nextTakes = next === 'APARTE' || next === 'NO_INCLUIDO';
   const takenByNext = nextTakes ? costsIn(listAtEnd(after)).filter(isBill) : [];
   const covered = costs.filter((cost) => !takenByNext.includes(cost)).map((cost) => coveredBy(payer, cost));
-  const unclear = takenByNext.length > 1 || (nextTakes && after.at(-1) === ',') || !isPlainList(after);
+  const denied = (next === 'NO_INCLUYE' || next === 'EXCEPTO') && statement.nextNamesNothing;
+  const optional = statement.previous?.marker === 'APARTE' && statement.before.every(isLink);
+  const conditional = optional || statement.before.includes(LIMIT);
+  const unclear = denied || conditional || takenByNext.length > 1 || (nextTakes && after.at(-1) === ',') || !isPlainList(after);
   return { covered, separate: [], payer, unclear };
 }
 
+function includesMaintenance({ after, next, nextNamesNothing }: Statement): boolean {
+  const items = itemsOf(after);
+  const alone = items.some((item) => item.includes(MAINTENANCE) && item.every((token) => COSTS.has(token)));
+  const named = after.filter((token) => !isLink(token));
+  const at = named.indexOf(MAINTENANCE);
+  const priced = items.length > 1 && (named[at + 1] === MONEY || named[at - 1] === MONEY);
+  const paidApart = PAYMENT.test(named[at + 1] ?? '');
+  const denied = next === 'APARTE' || next === 'NO_INCLUIDO' || ((next === 'NO_INCLUYE' || next === 'EXCEPTO') && nextNamesNothing);
+  return alone && !priced && !paidApart && !(denied && named.at(-1) === MAINTENANCE);
+}
+
 function isPlainList(tokens: string[]): boolean {
+  const lastBill = tokens.map(isBill).lastIndexOf(true);
+  if (lastBill !== -1 && tokens.slice(lastBill).some((token) => BILL_NOUN.test(token))) return false;
   if (tokens.some((token) => token === LIMIT || PAYMENT.test(token))) return false;
   const items = itemsOf(tokens);
   const bills = tokens.filter(isBill);
@@ -258,7 +298,10 @@ function coveredBy(payer: Payer | undefined, cost: string): string {
   return payer === 'maintenance' && BILLS.has(cost) ? cost : SERVICES;
 }
 
-function readIncluded({ marker, before, after, previous, sentenceBefore }: Statement): Claim {
+function readIncluded({ marker, before, after, previous, sentenceBefore, next: nextMarker }: Statement): Claim {
+  const answeredNo = after.find((token) => !isLink(token)) === 'no';
+  if (answeredNo || (nextMarker === 'APARTE' && after.every(isLink))) return { covered: [], separate: [], unclear: true };
+
   const negated = previous?.marker === 'EXCEPTO' || before.some((token) => NEGATIONS.has(token));
   if (negated) return { covered: [], separate: [], unclear: [...before, ...after].some(isBill) };
 
