@@ -284,8 +284,11 @@ sudo kubectl -n extracto create configmap extracto-permissions \
 ```
 
 fetch-api and spider-worker read it within a few minutes, without a restart. storage-service
-reads it only when the [export](../README.md#export-for-encaja) runs. Releases don't
-touch it. To withdraw a source, set `withdrawnDate` on all its records and run the command again.
+reads it every minute, and keeps the
+[permitted dates of each search](../services/storage-service/README.md#permitted-dates) in Turso, where
+encaja's view uses them. Releases don't touch it. To withdraw a source, set `withdrawnDate` on all its
+records and run the command again. While the Pi is off, or can't reach Turso, a withdrawal doesn't
+reach encaja: withdraw the source there too.
 
 ## Turning the scheduler on
 
