@@ -121,7 +121,11 @@ test('three complete collections mark a missing listing inactive', async (t) => 
   const runs = [[2, CARDS], [3, oneCard], [4, oneCard], [5, oneCard]] as const;
   const collected = runs.flatMap(([number, html]) =>
     [firstPage, html, html].map((pageHtml, index) => ({
-      result: page(`run-${number}-${index}`, { html: pageHtml, fetchedAt: new Date(day(number).getTime() + index) }),
+      result: page(`run-${number}-${index}`, {
+        url: index === 0 ? SEARCH : `${SEARCH}?page=${index + 1}`,
+        html: pageHtml,
+        fetchedAt: new Date(day(number).getTime() + index),
+      }),
       collection: { search: SEARCH, startedAt: day(number).toISOString(), page: index + 1, pages: 3, pageParam: 'page' },
     })),
   );
@@ -337,6 +341,19 @@ test('reprocessing an older page after a waiting newer page skips the seen listi
   assert.deepEqual(collections, []);
   assert.deepEqual(collectionPages, []);
   assert.deepEqual(outcomeOf('old'), COMPLETED);
+});
+
+test('a reprocessed page that ended at page 1 keeps needing review for the same reason', async (t) => {
+  const { store, pages, processor, outcomeOf } = await setUpTurso(t);
+  await store.save(page('a'), { ...COLLECTION, page: 2 });
+  await processor.run();
+  const marked = outcomeOf('a');
+
+  await pages.updateOne({ _id: 'a' }, { $set: { state: 'reprocess' } });
+  await processor.run();
+
+  assert.deepEqual([marked.state, marked.reason], ['needs_review', 'page 2 ended at page 1']);
+  assert.deepEqual(outcomeOf('a'), marked);
 });
 
 test('an unreadable reprocessed page ends as failed without touching collections', async (t) => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, TestContext } from 'node:test';
+import { whyIncomplete } from '../src/services/collection-completeness';
 import { JobOutcomeService } from '../src/services/job-outcome.service';
 import type { PageReading } from '../src/turso/collection-store';
 import type { CollectionPage, FetchResult } from '../src/types';
@@ -271,6 +272,81 @@ test('a page past the end that redirects to the last one repeats its listings an
 
   const lastPage = { problem: null, listings: CARD_KEYS, unread: [], hasNextPage: false };
   assert.deepEqual(pages.map(({ reading }) => reading), [lastPage, lastPage]);
+});
+
+test('a later page that ends at page 1 needs review, keeps its listings and leaves the run incomplete', async (t) => {
+  const inPath = 'https://www.adondevivir.com/invented.html';
+  const byPath = { search: inPath, pageParam: '/invented-pagina-{{page}}.html' };
+  const cases = [
+    { ...byPath, url: inPath },
+    { ...byPath, url: 'https://www.adondevivir.com/invented-pagina-1.html' },
+    { search: SEARCH, pageParam: 'page', url: SEARCH },
+    { search: SEARCH, pageParam: 'page', url: `${SEARCH}?page=1` },
+  ];
+  const { fetched, pages, listings, logged } = setUp(t);
+
+  for (const { url, search, pageParam } of cases) {
+    const collection = { ...COLLECTION, search, pageParam, page: 3, pages: 10 };
+    const outcome = await fetched(url, CARDS, undefined, collection);
+
+    assert.equal(outcome.state, 'needs_review', url);
+    assert.equal(outcome.reason, 'page 3 ended at page 1', url);
+  }
+
+  assert.equal(listings.length, cases.length);
+  assert.deepEqual(
+    logged().map(({ state, reason, saved }) => [state, reason, saved]),
+    cases.map(() => ['needs_review', 'page 3 ended at page 1', 2]),
+  );
+  assert.deepEqual(
+    pages.map(({ reading }) => [reading.problem, reading.hasNextPage]),
+    cases.map(() => ['page 3 ended at page 1', false]),
+  );
+  assert.equal(whyIncomplete([{ ...pages[0].reading, page: 3 }]), 'page 3: page 3 ended at page 1');
+});
+
+test('a later page that ends at page 1 without listings says so, not that it is empty', async (t) => {
+  const { fetched, pages } = setUp(t);
+
+  const outcome = await fetched(SEARCH, '<p>nothing here</p>', undefined, { ...COLLECTION, page: 2 });
+
+  assert.equal(outcome.reason, 'page 2 ended at page 1');
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), ['page 2 ended at page 1']);
+});
+
+test('the first page of a run may end at the search address', async (t) => {
+  const { fetched, pages } = setUp(t);
+
+  for (const page of [0, 1]) {
+    const outcome = await fetched(SEARCH, CARDS, undefined, { ...COLLECTION, page });
+    assert.equal(outcome.state, 'completed');
+  }
+
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), [null, null]);
+});
+
+test('a later page outside the search keeps that as its problem', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const collection = { ...COLLECTION, page: 2 };
+
+  await fetched('https://www.adondevivir.com/', CARDS, undefined, collection);
+  await fetched('https://urbania.pe/buscar/invented-general-results', CARDS, undefined, collection);
+
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), [
+    'the page left the site of the search',
+    'the page left the search',
+  ]);
+});
+
+test('a reprocessed page that ended at page 1 still needs review', async (t) => {
+  const { outcomes, correctedListings } = setUp(t);
+  const result = { jobId: 'job', url: SEARCH, html: CARDS, statusCode: 200, fetchedAt: new Date(FETCHED_AT) };
+
+  const outcome = await outcomes.recordReprocessed(result, { ...COLLECTION, page: 2 });
+
+  assert.equal(outcome.state, 'needs_review');
+  assert.equal(outcome.reason, 'page 2 ended at page 1');
+  assert.equal(correctedListings.length, 1);
 });
 
 test('a page after the first that does not exist is empty, not a problem', async (t) => {
