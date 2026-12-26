@@ -18,7 +18,7 @@ test('reads the cards and not the structured data', () => {
   const [house, apartment] = listings;
 
   assert.equal(metadata.strategyUsed, 'Properati');
-  assert.equal(metadata.parserVersion, 5);
+  assert.equal(metadata.parserVersion, 6);
   assert.equal(listings.length, 2);
   assert.deepEqual(
     [house.listingId, house.domain, house.url],
@@ -170,8 +170,30 @@ test('a page without cards has no listings and no error', () => {
   assert.deepEqual([listings, rejections, metadata.errors], [[], [], undefined]);
 });
 
+test('reads fridge and washing machine for rentals from title and labels, leaves sales empty, and logs no text', () => {
+  const log = mock.method(console, 'log', () => {});
+  const saleSearch = SEARCH.replace('/alquiler/', '/venta/');
+  const cardHtml = (title: string, label: string) =>
+    PAGE.replace('Casa en Alquiler', title).replace('Cochera', label);
+
+  const rentalResult = new RealEstateExtractorService().extractListings(
+    cardHtml('Casa en Alquiler con refrigeradora. Titulillo', 'sin Lavadora'),
+    SEARCH,
+  );
+  const [rental] = rentalResult.listings;
+  const [sale] = new RealEstateExtractorService().extractListings(
+    cardHtml('Casa en Venta con refrigeradora', 'Lavadora'),
+    saleSearch,
+  ).listings;
+
+  assert.deepEqual([rental.fridge, rental.washingMachine], [true, false]);
+  assert.deepEqual([sale.fridge, sale.washingMachine], [null, null]);
+  const output = JSON.stringify([rentalResult, log.mock.calls.map((call) => call.arguments)]);
+  assert.doesNotMatch(output, /Titulillo|refrigeradora|lavadora/i);
+});
+
 test('the parser has a version', () => {
-  assert.equal(new ProperatiStrategy().version, 5);
+  assert.equal(new ProperatiStrategy().version, 6);
 });
 
 test('takes the photos of the image place of the card, in order, and no other picture', () => {

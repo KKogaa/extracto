@@ -55,7 +55,7 @@ const DISTRICTS_IN_LIMA = new Map<string, ReadonlySet<string>>([
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
   readonly domain = 'properati.com.pe';
-  readonly version = 5;
+  readonly version = 6;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -87,6 +87,7 @@ export class ProperatiStrategy implements ExtractionStrategy {
     const labels = textsOf('[data-test="principal-amenity-value"]');
     const { balcony, parking } = readFeatureLabels(labels);
     const operation = findWord(OPERATION_WORDS, [title, new URL(pageUrl).pathname]);
+    const stated = operation === 'rent' ? readStatedEquipment({ labels, title }) : undefined;
 
     return {
       ...source,
@@ -98,7 +99,9 @@ export class ProperatiStrategy implements ExtractionStrategy {
       areaM2: readLabel([factOf('area-value')], TOTAL_AREA),
       parking,
       balcony,
-      furnished: operation === 'rent' ? readStatedEquipment({ labels, title }).furnished : undefined,
+      furnished: operation === 'rent' ? stated?.furnished : undefined,
+      fridge: stated?.fridge,
+      washingMachine: stated?.washingMachine,
       district: districtOf(factOf('snippet__location')),
       category: kind,
       title,

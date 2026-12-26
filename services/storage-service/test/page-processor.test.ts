@@ -21,7 +21,7 @@ const CARDS = readFileSync(join(__dirname, 'fixtures', 'property-search-cards.ht
 const MINUTE = 60_000;
 const day = (number: number) => new Date(Date.UTC(2026, 0, number));
 const COLLECTION: CollectionPage = { search: SEARCH, startedAt: day(1).toISOString(), page: 1, pages: 2, pageParam: 'page' };
-const COMPLETED = { state: 'completed', reason: null, parserVersion: 4 } as const;
+const COMPLETED = { state: 'completed', reason: null, parserVersion: 5 } as const;
 
 const page = (jobId: string, facts: Partial<FetchResult> = {}): FetchResult => ({
   jobId,
@@ -204,10 +204,10 @@ test('a page without listings, a page that breaks its parser and an unreadable p
   assert.deepEqual(outcomeOf('empty'), {
     state: 'needs_review',
     reason: 'No listings extracted: no listings on the page',
-    parserVersion: 4,
+    parserVersion: 5,
   });
   assert.match(outcomeOf('broken').reason ?? '', /Extraction error/);
-  assert.equal(outcomeOf('broken').parserVersion, 4);
+  assert.equal(outcomeOf('broken').parserVersion, 5);
   const unreadable = { state: 'failed', reason: "The stored page can't be read: Error" };
   assert.deepEqual(outcomeOf('unreadable'), { ...unreadable, parserVersion: null });
   assert.equal(outcomeOf('good').state, 'completed');

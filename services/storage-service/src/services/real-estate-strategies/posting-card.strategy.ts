@@ -95,7 +95,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 4;
+  readonly version = 5;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -143,6 +143,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
       title: entity?.name,
       description: description.text(),
     };
+    const stated = operation === 'rent' ? readStatedEquipment(equipment) : undefined;
 
     return {
       listingId,
@@ -160,8 +161,9 @@ export class PostingCardStrategy implements ExtractionStrategy {
       parking: readLabel(labels, PARKING) ?? features.parking ?? structured.parking,
       balcony: features.balcony ?? structured.balcony,
       petsAllowed: features.petsAllowed ?? structured.petsAllowed,
-      furnished:
-        operation === 'rent' ? readStatedEquipment(equipment).furnished : (features.furnished ?? structured.furnished),
+      furnished: operation === 'rent' ? stated?.furnished : (features.furnished ?? structured.furnished),
+      fridge: stated?.fridge,
+      washingMachine: stated?.washingMachine,
       district: ownDistrict(textOf('[data-qa="POSTING_CARD_LOCATION"]'), search.widerPlaces),
       publishedAt: isoDate(entity?.datePosted) ?? structured.publishedAt,
       address: textOf('[class*="location-address"]') || structured.address,
@@ -183,6 +185,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     const structured = readSchemaOrgListing(entity);
     const operation = findWord(OPERATION_WORDS, [search.category, url]);
     const equipment = { labels: amenityLabels(entity.amenityFeature), title: name, description: entity.description };
+    const stated = operation === 'rent' ? readStatedEquipment(equipment) : undefined;
 
     return {
       ...structured,
@@ -191,7 +194,9 @@ export class PostingCardStrategy implements ExtractionStrategy {
       url,
       operation,
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url, name]),
-      furnished: operation === 'rent' ? readStatedEquipment(equipment).furnished : structured.furnished,
+      furnished: operation === 'rent' ? stated?.furnished : structured.furnished,
+      fridge: stated?.fridge,
+      washingMachine: stated?.washingMachine,
       price: readOffer(entity.offers),
       district: typeof location === 'string' ? ownDistrict(location, search.widerPlaces) : undefined,
       publishedAt: isoDate(entity.datePosted) ?? structured.publishedAt,

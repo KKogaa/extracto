@@ -289,10 +289,10 @@ incluidos" or "mantenimiento S/ 250 mensual":
 - The three utilities facts always come from the same advert. A source that says nothing about them
   keeps what another source of the same home said.
 
-## How furnished is read
+## How furnished, fridge and washing machine are read
 
 Only for homes for rent. A home for sale is furnished only when the structured data or a feature of its
-card says so, and never on Properati.
+card says so, and never on Properati; `fridge` and `washing_machine` stay null for sales.
 
 | Site | Labels | Title | Description |
 |---|---|---|---|
@@ -300,16 +300,28 @@ card says so, and never on Properati.
 | Nexoinmobiliario | The amenities of the structured data | The structured data's | The structured data's |
 | Properati | The card's amenities | The card's | Not on its cards |
 
+`RoommatesPeru` and `Roomver` read `furnished` only from a structured label (`labelled-facts.ts`) and
+do not read `fridge` or `washing_machine`.
+
 The title and the description are never saved or logged. `stated-equipment.ts` reads the three texts
 together, sentence by sentence:
 
 - "Amoblado", "totalmente amoblado" and "amueblado" give 1. "Sin muebles", "sin amoblar" and "no
   amoblado" give 0.
-- They count only when every word before them is known ("alquilo departamento en Lince de 2 dormitorios,
-  amoblado") and what follows is a known continuation. With any other word there, the mention states
-  nothing. If it also has a "no" or a "sin", it makes the whole advert null.
+- A fridge (`refrigeradora`, `refrigerador`, `refri`, `nevera`) or washing machine (`lavadora`,
+  `lavaseca`, `lavadora-secadora`) gives 1 when affirmed ("con", "incluye", "tiene", "equipado",
+  "amoblado", `:`, "incluida" after, or opening the sentence or label), and 0 when denied directly or
+  joined by "ni", "y" or "o" without a comma between. "Sin línea blanca" and "no incluye línea blanca"
+  give 0 for both; "con línea blanca" alone states neither.
+- A space, connection or outlet ("espacio para lavadora", "conexión para lavadora", "punto de
+  lavadora"), laundry terms ("lavandería", "área de lavado", "centro de lavado"), shared appliances
+  ("de uso común", "en la azotea", "el edificio cuenta con…"), and other appliances ("frigobar",
+  "mini refrigeradora", "lavavajillas", "secadora") state nothing. "Amoblado" alone states neither.
+- Furnished words count only when every word before them is known ("alquilo departamento en Lince de 2
+  dormitorios, amoblado") and what follows is a known continuation. With any other word there, the
+  mention states nothing. If it also has a "no" or a "sin", it makes the whole advert null.
 - A partial, optional or unclear offer makes the advert null too: "semi amoblado", "con o sin muebles",
-  "amoblado opcional", "consultar".
+  "amoblado opcional", "refrigeradora opcional", "consultar".
 - Words about one room or a shared space say nothing about the home: "cocina amoblada", "muebles de
   cocina", "lobby amoblado". Neither does "cocina equipada".
 - Texts that contradict each other, or that offer more than one home, give null.
@@ -349,8 +361,9 @@ masked.
 
 Still unproven:
 
-- **Furnished:** the words were tried on invented texts only, never on real adverts. A description that a
-  site cuts without "…" can't be told from a whole one, so its last words are read as they are.
+- **Furnished, fridge and washing machine:** the words were tried on invented texts only, never on real
+  adverts. A description that a site cuts without "…" can't be told from a whole one, so its last words
+  are read as they are.
 - **Photos, all sites:** no gallery was seen on a real page. Where each reader looks for the photos of a
   card is a guess, and `CONFIG.photos.hosts` is empty, so **no photo is stored yet**: every one is
   dropped as `host not expected`. Fill both in from the [photo survey](#raw-pages), never from a guess.
@@ -618,6 +631,7 @@ new view, and the old one stays until encaja has moved.
 | `balcony`, `parking`, `pets_allowed`, `furnished` | 1, 0 or null (not stated) |
 | `last_seen_at` | UTC time, ISO 8601 |
 | `address` | Readable address as the site wrote it, or null |
+| `fridge`, `washing_machine` | 1, 0 or null (not stated); added in migration `010-home-equipment` after `address` |
 
 A home is in the view only when all of this is true at the moment it is read:
 
@@ -628,19 +642,27 @@ A home is in the view only when all of this is true at the moment it is read:
 - It was seen in the last **7 days**. Most runs of the shipped plans are never complete, so delisting
   alone would keep homes that are gone. A home still for rent also leaves when no run sees it for 7
   days. To use another number, add a migration that creates the view again.
-- It states at least one fact: rent, maintenance, area, bedrooms, district or a feature.
-  Utilities alone don't count.
+- It states at least one fact: rent, maintenance, area, bedrooms, district or a feature (`balcony`,
+  `parking`, `pets_allowed`, `furnished`). Utilities, `address`, `fridge` and `washing_machine` alone
+  don't count.
 
 The 7 days count for the home, not for each link: `url` and the rent can come from the first site while
 only another site still shows the home.
 
-To see how often adverts say if a home is furnished, a person with access to the database runs:
+To see how often adverts say if a home is furnished, or has a fridge or washing machine, a person with
+access to the database runs:
 
 ```sql
 SELECT count(*) AS homes,
   count(*) FILTER (WHERE furnished = 1) AS furnished_yes,
   count(*) FILTER (WHERE furnished = 0) AS furnished_no,
-  count(*) FILTER (WHERE furnished IS NULL) AS furnished_not_stated
+  count(*) FILTER (WHERE furnished IS NULL) AS furnished_not_stated,
+  count(*) FILTER (WHERE fridge = 1) AS fridge_yes,
+  count(*) FILTER (WHERE fridge = 0) AS fridge_no,
+  count(*) FILTER (WHERE fridge IS NULL) AS fridge_not_stated,
+  count(*) FILTER (WHERE washing_machine = 1) AS washing_machine_yes,
+  count(*) FILTER (WHERE washing_machine = 0) AS washing_machine_no,
+  count(*) FILTER (WHERE washing_machine IS NULL) AS washing_machine_not_stated
 FROM encaja_homes_v1;
 ```
 
@@ -672,6 +694,7 @@ removed and never change meaning. A breaking change is a new view.
 | `bathroom_type` | `private`, `shared`, or null |
 | `max_occupants`, `current_housemates`, `minimum_stay_months` | Number or null |
 | `tenant_preference` | One of `mujeres`, `solo mujeres`, `hombres`, `solo hombres`, `estudiantes`, `solo estudiantes`, `indistinto`; any other text is null |
+| `fridge`, `washing_machine` | 1, 0 or null (not stated); added in migration `010-home-equipment` after `address` (room sites don't read them yet, so they are null) |
 
 It uses the same `url`, `district`, `address`, amount, 7-day and `search_permissions` rules as
 `encaja_homes_v1`, with these differences:
@@ -757,8 +780,8 @@ node dist/photo-takedown-cli.js <home code> [position] [--dry-run]
 3. Register it with the corresponding extractor service.
 4. Give it a `version` of 1. A raw page records the version that read it, so whoever changes
    what a parser reads raises it, also when the change is in a shared reader or normalizer.
-   For a property site, read [furnished](#how-furnished-is-read) of rentals with `readStatedEquipment`,
-   and add its row to that table.
+   For a property site, read [furnished, fridge and washing machine](#how-furnished-fridge-and-washing-machine-are-read)
+   of rentals with `readStatedEquipment`, and add its row to that table.
 5. For a property site, give the photos of each card with `readGallery` or `readStructuredImages`
    (`src/services/photo-candidates.ts`), from the listing's own gallery only, and add the site's image
    hosts to `CONFIG.photos.hosts`. Without hosts no photo is kept.

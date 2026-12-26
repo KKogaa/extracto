@@ -124,6 +124,8 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     parking: readParking(candidate.parking),
     petsAllowed: readYesNo(candidate.petsAllowed),
     furnished: readYesNo(candidate.furnished),
+    fridge: readYesNo(candidate.fridge),
+    washingMachine: readYesNo(candidate.washingMachine),
     publishedAt: readDate(candidate.publishedAt),
     ...rental,
     bathroomType: readOption(BATHROOM_TYPES, candidate.bathroomType),

@@ -44,6 +44,8 @@ test('reads every fact the page labels', () => {
       parking: true,
       petsAllowed: false,
       furnished: true,
+      fridge: null,
+      washingMachine: null,
       publishedAt: '2026-03-04',
       rentalUnit: 'private_room',
       roommateOption: true,
