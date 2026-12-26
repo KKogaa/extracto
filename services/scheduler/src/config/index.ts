@@ -12,6 +12,7 @@ export const CONFIG = {
   scheduler: {
     schedulesDir: process.env.SCHEDULES_DIR || './src/schedules',
     timezone: process.env.TIMEZONE || 'America/Lima',
+    resumeWithinMs: 2 * 60 * 60 * 1000,
   },
   logging: {
     level: process.env.LOG_LEVEL || 'info',

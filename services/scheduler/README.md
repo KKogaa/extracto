@@ -176,6 +176,18 @@ Scheduler → Fetch API → Spider Worker → Storage → Turso
                                            └─ POST next page → Fetch API
 ```
 
+## 🔁 Restarts
+
+A run is named by its scheduled time, not by the moment it is submitted. When the scheduler starts,
+it submits again every enabled plan whose last start time was at most **2 hours** ago, under that same
+time. The [Fetch API](../fetch-api/README.md#submit-scraping-job) ignores the pages it already
+accepted, so only the missing searches are queued, and a run that was already complete adds nothing.
+After 2 hours the plan waits for its next start time.
+
+This also means that a plan you turn on, or a scheduler you start on your computer, runs at once if
+the plan's start time was in the last 2 hours. `--execute-now` and `--run-on-startup` don't resume
+anything: they start a new run.
+
 ## 📦 Pagination
 
 When `pagination.enabled = true`:
@@ -197,8 +209,8 @@ page from `fetch-api` only while the search has not reached its end.
 
 The first page of a run that starts at page 1 or 0 is always `baseUrl` itself.
 
-Every page of a search carries the same `collection`: the search's URL, the start time of the
-run and the number of pages. A property listing is delisted only by
+Every page of a search carries the same `collection`: the search's URL, the scheduled start time
+of the run and the number of pages. A property listing is delisted only by
 [complete collections](../storage-service/README.md#when-a-link-is-delisted), so start at
 page 1. A search can be complete when `endPage` is above its last page (including a one-page
 district whose second page is empty, or page 1 again on Urbania). One that `endPage` cuts short
@@ -304,6 +316,7 @@ extracto-scheduler/
 │   ├── services/
 │   │   ├── scheduler.service.ts      # Cron manager
 │   │   ├── executor.service.ts       # Executes plans
+│   │   ├── due-time.ts               # A plan's last start time
 │   │   └── api-client.service.ts     # HTTP client
 │   ├── types/
 │   │   └── schedule.types.ts  # TypeScript types

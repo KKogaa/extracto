@@ -18,13 +18,12 @@ export class ExecutorService {
     this.apiClient = new ApiClientService();
   }
 
-  async executeSchedule(schedule: ScrapeSchedule): Promise<void> {
+  async executeSchedule(schedule: ScrapeSchedule, startedAt: Date = new Date()): Promise<void> {
     console.log(`\n🚀 Executing: ${schedule.name}`);
     const startTime = Date.now();
-    const startedAt = new Date(startTime).toISOString();
     
     try {
-      const { submitted, failed } = await this.submitAll(schedule.scrapeConfig, startedAt);
+      const { submitted, failed } = await this.submitAll(schedule.scrapeConfig, startedAt.toISOString());
       
       const duration = Date.now() - startTime;
       console.log(`✅ Completed in ${(duration / 1000).toFixed(2)}s`);
