@@ -239,8 +239,9 @@ sudo kubectl -n extracto logs deployment/extracto-storage-service
 
 In a bad release, the old fetch-api and spider-worker pods keep running. storage-service, Redis and
 MongoDB have no such cover, because their old pod stops before the new one starts. Without
-storage-service, finished jobs wait in Redis and the worker pauses at 20. Without Redis, nothing
-can be queued.
+storage-service, or without MongoDB, finished jobs wait in Redis and the worker pauses at 20.
+storage-service doesn't start without MongoDB: it restarts until `mongodb-0` answers. Without Redis,
+nothing can be queued.
 
 ## Rolling back
 
@@ -262,7 +263,9 @@ gh workflow run rollback.yml -R KKogaa/extracto -f release=COMMIT
 - It can take up to 5 minutes to start on the Pi, because Flux first finishes waiting for the
   bad release.
 - It lasts until the next merge to `master`, so also revert or fix the bad commit there.
-- It doesn't undo changes to data.
+- It doesn't undo changes to data. Releases from before
+  [#83](https://github.com/KKogaa/extracto/issues/83) don't read MongoDB: pages still `waiting` there
+  are processed when a newer release runs again, if that is within 14 days.
 - If the bad release broke Redis, the rollback alone doesn't repair it, because Kubernetes keeps
   the broken pod. Once the rollback has reached the Pi, run
   `sudo kubectl -n extracto delete pod redis-0`. The stored jobs stay on the volume. The same goes
@@ -307,7 +310,7 @@ To turn it off, change it back and merge. Flux undoes a manual `kubectl scale`.
 
 | Secret | Ends | If it expires | Renew |
 |---|---|---|---|
-| `turso-secret` | about 2027-03-25 | Nothing is written. Jobs wait in Redis and the worker pauses at 20 | Step 5, then the restart below |
+| `turso-secret` | about 2027-03-25 | Nothing is written. Pages wait in MongoDB, for 14 days at most | Step 5, then the restart below |
 | `github-status` | the date you chose | Releases still deploy, but no result is reported | Step 7 |
 
 ```bash

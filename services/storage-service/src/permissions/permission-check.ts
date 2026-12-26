@@ -1,31 +1,31 @@
+import { PassLoop } from '../services/pass-loop';
 import type { TursoPermissionStore } from '../turso/permission-store';
 import { areSameDates, permittedDates, readPermissionRecords } from './permitted-dates';
 
-type PermissionStore = Pick<TursoPermissionStore, 'read' | 'replace'>;
+export class PermissionCheck extends PassLoop {
+  private lastProblem?: string;
 
-export function startPermissionCheck(store: PermissionStore, recordsPath: string, intervalMs: number): Promise<void> {
-  let lastProblem: string | undefined;
+  constructor(
+    private readonly store: Pick<TursoPermissionStore, 'read' | 'replace'>,
+    private readonly recordsPath: string
+  ) {
+    super('The permission dates in Turso are checked again within a minute');
+  }
 
-  const check = async () => {
-    try {
-      const { records, problem } = readPermissionRecords(recordsPath);
-      if (problem && problem !== lastProblem) console.error(`No search is permitted in Turso: ${problem}`);
-      lastProblem = problem;
+  start(): void {
+    this.repeat();
+    this.request();
+  }
 
-      const { searches, dates } = await store.read();
-      const permitted = permittedDates(records, searches);
-      if (areSameDates(dates, permitted)) return;
-      await store.replace(permitted);
-      console.log(`Permission dates in Turso replaced: ${dates.length} before, ${permitted.length} now`);
-    } catch (error) {
-      console.error('Permission check failed, the next one tries again:', error);
-    }
-  };
+  protected async pass(): Promise<void> {
+    const { records, problem } = readPermissionRecords(this.recordsPath);
+    if (problem && problem !== this.lastProblem) console.error(`No search is permitted in Turso: ${problem}`);
+    this.lastProblem = problem;
 
-  const firstCheck = check();
-  let lastCheck = firstCheck;
-  setInterval(() => {
-    lastCheck = lastCheck.then(check);
-  }, intervalMs);
-  return firstCheck;
+    const { searches, dates } = await this.store.read();
+    const permitted = permittedDates(records, searches);
+    if (areSameDates(dates, permitted)) return;
+    await this.store.replace(permitted);
+    console.log(`Permission dates in Turso replaced: ${dates.length} before, ${permitted.length} now`);
+  }
 }

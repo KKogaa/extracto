@@ -18,6 +18,7 @@ test('reads the cards and not the structured data', () => {
   const [house, apartment] = listings;
 
   assert.equal(metadata.strategyUsed, 'Properati');
+  assert.equal(metadata.parserVersion, 2);
   assert.equal(listings.length, 2);
   assert.deepEqual(
     [house.listingId, house.domain, house.url],

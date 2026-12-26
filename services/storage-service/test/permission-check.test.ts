@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as settle } from 'node:timers/promises';
 import { test, TestContext } from 'node:test';
-import { startPermissionCheck } from '../src/permissions/permission-check';
+import { PermissionCheck } from '../src/permissions/permission-check';
 import type { PermittedDates } from '../src/permissions/permitted-dates';
 
 const MINUTE = 60_000;
@@ -39,12 +39,16 @@ function setUp(t: TestContext) {
   const replace = t.mock.fn(async (dates: PermittedDates[]) => {
     table.dates = dates;
   });
-  const start = () => startPermissionCheck({ read, replace }, path, MINUTE);
+  const check = new PermissionCheck({ read, replace }, path);
+  const start = async () => {
+    check.start();
+    await settle();
+  };
   const nextMinute = async () => {
     t.mock.timers.tick(MINUTE);
     await settle();
   };
-  return { lines, folder, path, writeRecords, table, read, replace, start, nextMinute };
+  return { lines, folder, path, writeRecords, table, read, replace, check, start, nextMinute };
 }
 
 test('the dates are written at the start, and not again while nothing changes', async (t) => {
@@ -138,24 +142,19 @@ test('when Turso is down the next check tries again', async (t) => {
 
   assert.deepEqual(table.dates, [range(SEARCH)]);
   assert.deepEqual(lines, [
-    'Permission check failed, the next one tries again: Error: invented read failure',
-    'Permission check failed, the next one tries again: Error: invented write failure',
+    'The permission dates in Turso are checked again within a minute: Error: invented read failure',
+    'The permission dates in Turso are checked again within a minute: Error: invented write failure',
     'Permission dates in Turso replaced: 0 before, 1 now',
   ]);
 });
 
-test('a slow check never overlaps the next one', async (t) => {
-  const { writeRecords, table, read, start, nextMinute } = setUp(t);
+test('a stopped check does not read or write again', async (t) => {
+  const { writeRecords, read, check, start, nextMinute } = setUp(t);
   writeRecords(RECORD);
-  const slow = Promise.withResolvers<typeof table>();
-  read.mock.mockImplementationOnce(() => slow.promise, 0);
+  await start();
 
-  const first = start();
+  await check.stop();
   await nextMinute();
-  assert.equal(read.mock.callCount(), 1);
 
-  slow.resolve({ ...table });
-  await first;
-  await settle();
-  assert.equal(read.mock.callCount(), 2);
+  assert.equal(read.mock.callCount(), 1);
 });

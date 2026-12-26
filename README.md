@@ -31,7 +31,11 @@ monorepo under `services/`.
                                                  ▼
                                         ┌─────────────────┐       ┌───────┐
                                         │ Storage Service │ ────► │ Turso │
-                                        └─────────────────┘       └───────┘
+                                        └────────┬────────┘       └───────┘
+                                                 ▼ ▲ raw pages, 14 days
+                                            ┌─────────┐
+                                            │ MongoDB │
+                                            └─────────┘
 ```
 
 ### Data flow
@@ -40,13 +44,13 @@ monorepo under `services/`.
 2. **Fetch API** validates the request and pushes a job onto the Redis queue.
 3. **Spider Worker** picks up the job, runs the Playwright action sequence, and
    returns HTML + extracted data.
-4. **Storage Service** reads finished jobs, picks product or property extraction from
-   the URL's domain, cleans the records and stores only those in Turso.
+4. **Storage Service** saves each finished job's raw page in MongoDB, then picks product or
+   property extraction from the URL's domain, cleans the records and stores only those in Turso.
 
 ### Job outcomes
 
 Each job ends in one `job_outcome` log line with a `state`, and a `reason` when it is
-`failed` or `needs_review`. Outcomes are not stored in the database.
+`failed` or `needs_review`. Outcomes are not stored in Turso.
 
 - `completed`: the page was collected and any records found were saved.
 - `failed`: an action failed (every action is required, and the first failure ends the
@@ -67,7 +71,7 @@ Step-by-step walkthrough: [`docs/EXECUTION_FLOW.md`](./docs/EXECUTION_FLOW.md).
 | [`scheduler`](./services/scheduler) | Cron-based scraping plans with pagination | Node.js, node-cron |
 | [`fetch-api`](./services/fetch-api) | REST API to submit/track scraping jobs | Fastify, BullMQ |
 | [`spider-worker`](./services/spider-worker) | Headless browser worker executing action workflows | Playwright, BullMQ |
-| [`storage-service`](./services/storage-service) | Extracts, cleans and stores products / real-estate listings | Turso, BullMQ |
+| [`storage-service`](./services/storage-service) | Extracts, cleans and stores products / real-estate listings | Turso, MongoDB, BullMQ |
 
 Each service ships its own `Dockerfile` and `k8s/` manifests. See each service's
 `README.md` for details.
@@ -187,7 +191,8 @@ The container has `node dist/export-cli.js <file.csv>`. It only reads the databa
 - Node.js 24+, npm
 - Redis (local install or Docker)
 - For storage-service, a local libSQL file or a Turso database, set with
-  `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`
+  `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, and a MongoDB, set with
+  [`MONGODB_*`](./services/storage-service/README.md#configuration)
 
 ### Local development (per service)
 ```bash

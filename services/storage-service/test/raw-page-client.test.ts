@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { MongoClient } from 'mongodb';
 import { CONFIG } from '../src/config';
 import { createRawPageStore } from '../src/raw-pages/client';
 
@@ -38,6 +39,16 @@ test('every call and every connection attempt ends within 10 seconds', () => {
 
   assert.ok(Math.max(deadlineMs, connectTimeoutMs, socketTimeoutMs) < 10_000);
   assert.ok(maxContentBytes < 16 * 1024 * 1024);
+});
+
+test('the user is looked up in the admin database, and a write is acknowledged once it is in the journal', async (t) => {
+  const db = t.mock.method(MongoClient.prototype, 'db');
+
+  await createRawPageStore(SETTINGS).close();
+
+  const { credentials, writeConcern } = (db.mock.calls[0].this as MongoClient).options;
+  assert.equal(credentials?.source, 'admin');
+  assert.equal(writeConcern?.journal, true);
 });
 
 test('creating a store does not connect, and it can be closed', async () => {

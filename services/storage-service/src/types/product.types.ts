@@ -102,6 +102,7 @@ export interface ProductExtractionResult {
     source: string;
     extractedAt: Date;
     strategyUsed?: string;
+    parserVersion: number | null;
     errors?: string[];
   };
 }

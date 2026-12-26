@@ -1,7 +1,7 @@
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { Binary } from 'mongodb';
-import type { CollectionPage, FetchResult } from '../types';
+import type { CollectionPage, FetchResult, StoredJob } from '../types';
 
 const PROCESSED_STATES = ['completed', 'needs_review', 'failed'] as const;
 const STATES = ['waiting', ...PROCESSED_STATES] as const;
@@ -31,7 +31,7 @@ export interface RawPageRecord {
   processedAt?: Date;
 }
 
-type IndexKeys = { state: 1; fetchedAt: 1 } | { state: 1; storedAt: 1; compressedSize: 1 } | { storedAt: 1 };
+type IndexKeys = { state: 1; fetchedAt: 1; _id: 1 } | { state: 1; storedAt: 1; compressedSize: 1 } | { storedAt: 1 };
 
 interface PagesWithContent<State> {
   state: { $in: readonly State[] };
@@ -46,7 +46,12 @@ export interface RawPageCollection {
     update: { $setOnInsert: RawPageRecord } | { $set: Partial<RawPageRecord> },
     options?: { upsert: boolean }
   ): Promise<unknown>;
-  findOne(filter: { state: 'waiting' }, options: { sort: { fetchedAt: 1 } }): Promise<RawPageRecord | null>;
+  find(
+    filter: { state: 'waiting' },
+    options: { sort: { fetchedAt: 1; _id: 1 }; projection: { _id: 1 } }
+  ): { toArray(): Promise<Pick<RawPageRecord, '_id'>[]> };
+  findOne(filter: { _id: string; state: 'waiting' }): Promise<RawPageRecord | null>;
+  countDocuments(filter: { state: 'waiting'; fetchedAt: { $lt: Date } }): Promise<number>;
   findOneAndDelete(
     filter: PagesWithContent<ProcessedState>,
     options: { sort: { storedAt: 1 }; projection: { compressedSize: 1 } }
@@ -66,10 +71,10 @@ export interface RawPageDatabase {
   }): Promise<unknown>;
 }
 
-export interface WaitingPage {
-  result: FetchResult;
-  collection?: CollectionPage;
-}
+export type WaitingPage = { job: StoredJob } & (
+  | { kind: 'readable'; result: FetchResult }
+  | { kind: 'unreadable'; reason: string; statusCode?: number }
+);
 
 export interface RawPageLimits {
   deadlineMs: number;
@@ -102,7 +107,7 @@ export class RawPageStore {
 
   async prepare(): Promise<void> {
     await this.withinDeadline('expiry', () => this.setExpiry());
-    await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, fetchedAt: 1 }));
+    await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, fetchedAt: 1, _id: 1 }));
     await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, storedAt: 1, compressedSize: 1 }));
   }
 
@@ -124,9 +129,10 @@ export class RawPageStore {
       fetchedAt: new Date(fetchedAt),
       storedAt: new Date(),
       compressedSize: content.length,
+      state: 'waiting',
       ...(content.length <= this.limits.maxContentBytes
-        ? { content: new Binary(content), state: 'waiting' }
-        : { state: 'failed', reason: `The page is too large to store: ${content.length} bytes compressed` }),
+        ? { content: new Binary(content) }
+        : { reason: `The page is too large to store: ${content.length} bytes compressed` }),
     };
 
     await this.withinDeadline('save', () =>
@@ -134,11 +140,21 @@ export class RawPageStore {
     );
   }
 
-  async nextWaiting(): Promise<WaitingPage | null> {
-    const record = await this.withinDeadline('read', () =>
-      this.pages.findOne({ state: 'waiting' }, { sort: { fetchedAt: 1 } })
-    );
+  async waitingJobIds(): Promise<string[]> {
+    const oldestFirst = { sort: { fetchedAt: 1, _id: 1 }, projection: { _id: 1 } } as const;
+    const records = await this.withinDeadline('list', () => this.pages.find({ state: 'waiting' }, oldestFirst).toArray());
+    return records.map(({ _id }) => _id);
+  }
+
+  async waitingPage(jobId: string): Promise<WaitingPage | null> {
+    const record = await this.withinDeadline('read', () => this.pages.findOne({ _id: jobId, state: 'waiting' }));
     return record && toWaitingPage(record);
+  }
+
+  countWaiting(fetchedBefore: Date): Promise<number> {
+    return this.withinDeadline('count', () =>
+      this.pages.countDocuments({ state: 'waiting', fetchedAt: { $lt: fetchedBefore } })
+    );
   }
 
   async recordOutcome(jobId: string, { state, reason, parserVersion }: PageOutcome): Promise<void> {
@@ -217,14 +233,19 @@ export class RawPageStore {
 }
 
 async function toWaitingPage(record: RawPageRecord): Promise<WaitingPage> {
-  const { _id: jobId, url, statusCode, collection, fetchedAt, content } = record;
-  if (!content) throw new Error(`The waiting raw page of job ${jobId} holds no content`);
+  const { _id: jobId, url, fetchedAt, content } = record;
+  const statusCode = record.statusCode ?? undefined;
+  const job = { jobId, url, collection: record.collection ?? undefined };
+  if (!content) {
+    return { kind: 'unreadable', job, statusCode, reason: record.reason ?? 'The stored page holds no content' };
+  }
 
-  const { html, extractedData } = JSON.parse((await decompress(content.value())).toString('utf-8'));
-  return {
-    result: { jobId, url, statusCode: statusCode ?? undefined, fetchedAt, html, extractedData },
-    collection: collection ?? undefined,
-  };
+  try {
+    const { html, extractedData } = JSON.parse((await decompress(content.value())).toString('utf-8'));
+    return { kind: 'readable', job, result: { jobId, url, statusCode, fetchedAt, html, extractedData } };
+  } catch (error) {
+    return { kind: 'unreadable', job, statusCode, reason: `The stored page can't be read: ${kindOf(error)}` };
+  }
 }
 
 function kindOf(error: unknown): string {
