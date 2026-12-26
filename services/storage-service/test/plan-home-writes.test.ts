@@ -133,6 +133,60 @@ test('a source that says nothing about utilities keeps what another said, and ne
   assert.deepEqual(bills(separate), ['none', null, null]);
 });
 
+test('a card that says a listing of unknown kind is a room takes away the facts of the whole flat', () => {
+  const unknown = { rentalUnit: 'unknown', bedrooms: 3, bathrooms: 2, areaM2: 90 } as const;
+  const [home] = homesAfter(plan([], 1, listing({ ...unknown, petsAllowed: true })));
+  const bare = { cardOnly: true, roommateOption: true, bedrooms: null, bathrooms: null, areaM2: null } as const;
+
+  for (const rentalUnit of ['private_room', 'shared_room', 'unknown'] as const) {
+    const [room] = plan([home], 2, listing({ ...bare, rentalUnit })).changedHomes;
+    assert.deepEqual(
+      [room.rentalUnit, room.bedrooms, room.bathrooms, room.areaM2, room.petsAllowed],
+      [rentalUnit, null, null, null, true],
+    );
+  }
+
+  const [silent] = plan([home], 2, listing({ ...bare, rentalUnit: 'unknown', roommateOption: null })).changedHomes;
+  assert.deepEqual([silent.rentalUnit, silent.bedrooms, silent.bathrooms, silent.areaM2], ['unknown', 3, 2, 90]);
+});
+
+test('a room card drops the facts of the whole flat and keeps or replaces the utilities as one statement', () => {
+  const flat = { rentalUnit: 'unknown', bedrooms: 3, bathrooms: 2, areaM2: 90 } as const;
+  const covered: Partial<RealEstateListing> = { billsIncluded: 'some', billsCovered: ['water'], billsCoveredBy: 'maintenance' };
+  const [home] = homesAfter(plan([], 1, listing({ ...flat, ...covered })));
+  const card = { cardOnly: true, rentalUnit: 'private_room', roommateOption: true, bedrooms: null, bathrooms: null, areaM2: null } as const;
+  const after = (facts: Partial<RealEstateListing>) => {
+    const [room] = plan([home], 2, listing({ ...card, ...facts })).changedHomes;
+    return [room.bedrooms, room.bathrooms, room.areaM2, room.billsIncluded, room.billsCovered, room.billsCoveredBy];
+  };
+
+  assert.deepEqual(after({}), [null, null, null, 'some', ['water'], 'maintenance']);
+  assert.deepEqual(after({ billsIncluded: 'none' }), [null, null, null, 'none', null, null]);
+});
+
+test('a card keeps the bedrooms, bathrooms and area of a whole home or studio', () => {
+  for (const bedrooms of [0, 2]) {
+    const [home] = homesAfter(plan([], 1, listing({ bedrooms })));
+    const card = listing({ cardOnly: true, bedrooms: null, bathrooms: null, areaM2: null });
+
+    const [after] = plan([home], 2, card).changedHomes;
+
+    assert.deepEqual([after.bedrooms, after.bathrooms, after.areaM2], [bedrooms, 1, 60.5]);
+  }
+});
+
+test('a card keeps the area of the room and the bathroom type it does not state', () => {
+  const room = { rentalUnit: 'private_room', roommateOption: true, bedrooms: null, bathrooms: null } as const;
+  const [home] = homesAfter(plan([], 1, listing({ ...room, areaM2: 12, bathroomType: 'private' })));
+  const after = (facts: Partial<RealEstateListing>) => {
+    const [{ areaM2, bathroomType }] = plan([home], 2, listing({ ...room, cardOnly: true, areaM2: null, ...facts })).changedHomes;
+    return [areaM2, bathroomType];
+  };
+
+  assert.deepEqual(after({}), [12, 'private']);
+  assert.deepEqual(after({ bathroomType: 'shared' }), [12, 'shared']);
+});
+
 test('a card without a price keeps the one already saved', () => {
   const [home] = homesAfter(plan([], 1, listing(asking(700))));
 
