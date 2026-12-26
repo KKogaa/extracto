@@ -244,11 +244,23 @@ spec:
             secretKeyRef:
               key: TURSO_AUTH_TOKEN
               name: turso-secret
+        - name: MONGODB_URL
+          value: mongodb://mongodb.extracto.svc.cluster.local:27017
+        - name: MONGODB_USER
+          valueFrom:
+            secretKeyRef:
+              key: MONGO_INITDB_ROOT_USERNAME
+              name: mongodb-secret
+        - name: MONGODB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: MONGO_INITDB_ROOT_PASSWORD
+              name: mongodb-secret
         - name: NODE_ENV
           value: production
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:a73430708a0f
+        image: ghcr.io/kkogaa/extracto/storage-service:7b48f0cdada0
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
