@@ -174,9 +174,12 @@ incluidos" or "mantenimiento S/ 250 mensual":
 
 - A sentence counts only when all of it matches. One extra word ("agua y luz incluidas hasta S/ 100")
   makes it unknown.
-- One unknown sentence anywhere gives null for every fact of that description. Only plain words about the
-  home ("2 dormitorios, cocina equipada"), the rent alone and the deposit are known to change nothing.
-- Statements that contradict each other, two maintenance amounts or two rents also give null.
+- One unknown sentence anywhere gives null for every fact of that description. Only one sentence
+  of plain words about the home ("departamento en Lince, 2 dormitorios") and the deposit are known to
+  change nothing. A rent amount is unknown, as it may not be the card's price.
+- Statements that contradict each other, two maintenance amounts or two homes also
+  give null. So does "incluye agua" with no subject beside a statement about the maintenance.
+- Of the maintenance only water and gas are read: its "luz" is usually that of the common areas.
 - `all`: the advert says every utility is covered, or names water and electricity as covered and none
   as separate. `some`: any other covered utility. `none`: the services, or both water and electricity, are
   separate and none is covered.

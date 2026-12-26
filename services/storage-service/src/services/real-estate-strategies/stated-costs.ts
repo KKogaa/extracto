@@ -12,7 +12,6 @@ export interface StatedCosts {
 
 interface Statement {
   payer?: string;
-  rent?: string;
   amount?: string;
   covered?: string;
   separate?: string;
@@ -37,11 +36,11 @@ const EVERY_SERVICE = 'todos los servicios';
 const MAINTENANCE = 'mantenimiento';
 
 const MONEY = String.raw`(?:s/|us\$|\$) ?(?:\d{1,3}(?:[.,]\d{3})+|\d+)(?:[.,]\d{2})?`;
-const PRICED = (name: string) =>
-  String.raw`(?: es)?(?: de)?:? (?<${name}>${MONEY})(?: mensual(?:es)?| (?:al|por) mes| ?/ ?mes)?`;
+const AMOUNT = String.raw`(?: es)?(?: de)?:? (?<amount>${MONEY})(?: mensual(?:es)?| (?:al|por) mes| ?/ ?mes)?`;
 const RENT = '(?:el )?(?<payer>precio|alquiler|renta)(?: mensual)?';
 const FEE = `(?:el )?(?<payer>${MAINTENANCE})(?: mensual)?`;
 const BILL = `(?:el |la )?(?:${Object.keys(BILLS).join('|')}|cable|arbitrios)`;
+const HOME_BILL = '(?:el )?(?:agua|gas)';
 const COST = `(?:${BILL}|(?:el )?${MAINTENANCE})`;
 const severalOf = (item: string) => `${item}(?:, ${item})*,? (?:y|e) ${item}`;
 const listOf = (item: string) => `(?:${severalOf(item)}|${item})`;
@@ -50,44 +49,45 @@ const includedOf = (item: string) =>
 const SEPARATE_COSTS = `(?:${COST}(?:, ${COST})*(?: ni ${COST})+|${listOf(COST)}|(?:los )?servicios)`;
 
 const STATEMENTS = [
-  `${RENT}(?:${PRICED('rent')})?,? (?:que )?incluye (?<covered>${listOf(COST)}|${EVERY_SERVICE})`,
-  `${RENT}${PRICED('rent')},? ${includedOf(COST)}`,
-  `${FEE}(?:${PRICED('amount')})?,? (?:que )?incluye (?<covered>${listOf(BILL)})`,
+  `${RENT} incluye (?<covered>${listOf(COST)}|${EVERY_SERVICE})`,
+  `${FEE}(?:${AMOUNT})?,? (?:que )?incluye (?<covered>${listOf(HOME_BILL)})`,
   `incluye (?<covered>${listOf(COST)})`,
   `${includedOf(COST)}(?: en el (?<payer>precio|alquiler))?`,
-  `${includedOf(BILL)} en el (?<payer>${MAINTENANCE})`,
+  `${includedOf(HOME_BILL)} en el (?<payer>${MAINTENANCE})`,
   `(?<covered>${EVERY_SERVICE}) (?:estan )?incluidos en el (?<payer>precio|alquiler)`,
-  `(?:${RENT}(?:${PRICED('rent')})?,? )?no incluye (?<separate>${SEPARATE_COSTS})`,
+  `(?:${RENT} )?no incluye (?<separate>${SEPARATE_COSTS})`,
   `(?<separate>${SEPARATE_COSTS}) (?:no (?:estan? )?incluid[oa]s?|aparte|por separado)`,
-  `${RENT}${PRICED('rent')}`,
-  `${FEE}${PRICED('amount')}`,
+  `${FEE}${AMOUNT}`,
 ].map((words) => new RegExp(`^${words}$`));
 
 const DEPOSIT = String.raw`\d (?:mes(?:es)? )?de (?:garantia|adelanto)`;
-const HOME_WORDS = [
-  'se alquila|alquilo|un|una|departamentos?|depa|dpto|casa|duplex|flat|dormitorios?|banos?|sala|comedor|cocina|lavanderia',
-  'cocheras?|estacionamientos?|balcon|terraza|patio|closets?|edificio|estreno|piso|vista|parque|cerca',
-  'hermos[oa]|lind[oa]|bonit[oa]|ampli[oa]s?|modern[oa]|remodelad[oa]|amoblad[oa]|equipad[oa]|iluminad[oa]|ubicad[oa]|principal',
+const OPENING = '(?:(?:se alquila|alquilo|un|una|hermos[oa]|lind[oa]|bonit[oa]|ampli[oa]|modern[oa]) )*';
+const HOME_DETAILS = [
+  'dormitorios?|banos?|sala|comedor|cocina|lavanderia|cocheras?|estacionamientos?|balcon|terraza|patio|closets?|estreno|vista|parque',
+  'cerca|ampli[oa]|modern[oa]|remodelad[oa]|amoblad[oa]|equipad[oa]|iluminad[oa]|ubicad[oa]|principal',
   'miraflores|lince|barranco|surco|surquillo|magdalena|brena|san isidro|san borja|san miguel|jesus maria|pueblo libre|la molina',
 ].join('|');
-const HOME_WORD = String.raw`(?:(?:\d+ )?(?:${HOME_WORDS})|\d{2,} ?m2)`;
-const HARMLESS = [
-  `${DEPOSIT}(?:,? (?:y )?${DEPOSIT})?`,
-  `${HOME_WORD}(?:,? (?:(?:con|de|del|en|y|a|al|el|la) ){0,2}${HOME_WORD})*`,
-].map((words) => new RegExp(`^(?:${words})$`));
+const HOME_DETAIL = String.raw`(?:(?:\d+ )?(?:${HOME_DETAILS})|\d{2,} ?m2)`;
+const ABOUT_THE_HOME = new RegExp(
+  `^${OPENING}(?:departamento|depa|dpto|casa|duplex|flat)(?:,? (?:(?:con|de|del|en|y|a|al|el|la) ){0,2}${HOME_DETAIL})*$`,
+);
+const ABOUT_THE_DEPOSIT = new RegExp(`^${DEPOSIT}(?:,? (?:y )?${DEPOSIT})?$`);
 
 export function readStatedCosts(text: string): StatedCosts {
-  const statements = sentencesOf(text).map(readSentence);
+  const sentences = sentencesOf(text);
+  const statements = sentences.map(readSentence);
   if (statements.includes(undefined)) return {};
 
   const known = statements.filter((statement) => statement !== undefined);
   const covered = new Set(known.flatMap((statement) => costsIn(statement.covered)));
   const separate = new Set(known.flatMap((statement) => costsIn(statement.separate)));
   const amounts = new Set(known.flatMap((statement) => statement.amount ?? []));
-  const rents = known.filter((statement) => statement.rent);
+  const severalHomes = sentences.filter((sentence) => ABOUT_THE_HOME.test(sentence)).length > 1;
+  const unclearSubject =
+    known.some(({ payer }) => payer === MAINTENANCE) && known.some(({ covered, payer }) => covered && !payer);
 
   const contradictory = [...covered].some((cost) => separate.has(cost)) || (covered.has(MAINTENANCE) && amounts.size > 0);
-  if (contradictory || amounts.size > 1 || rents.length > 1) return {};
+  if (contradictory || severalHomes || unclearSubject || amounts.size > 1) return {};
 
   return { ...readBills(known, covered, separate), maintenance: covered.has(MAINTENANCE) ? 'incluido' : [...amounts][0] };
 }
@@ -104,7 +104,7 @@ function sentencesOf(text: string): string[] {
 function readSentence(sentence: string): Statement | undefined {
   const match = STATEMENTS.map((form) => sentence.match(form)).find(Boolean);
   if (match) return { ...match.groups };
-  return HARMLESS.some((form) => form.test(sentence)) ? {} : undefined;
+  return ABOUT_THE_HOME.test(sentence) || ABOUT_THE_DEPOSIT.test(sentence) ? {} : undefined;
 }
 
 function costsIn(list?: string): string[] {
