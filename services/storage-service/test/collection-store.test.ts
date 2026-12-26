@@ -8,6 +8,9 @@ import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
 import type { ListingKey } from '../src/types/real-estate.types';
 
+const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
+const LEGACY_RUN = { hasNextPages: false, isRefused: false };
+const SEQUENTIAL_RUN = { hasNextPages: true, isRefused: false };
 const SEARCH = 'https://one.example.test/search';
 const OTHER_SEARCH = 'https://one.example.test/other-search';
 const at = (day: number, hour = 0) => new Date(Date.UTC(2026, 0, day, hour));
@@ -26,7 +29,7 @@ async function setUp(t: TestContext) {
   t.after(() => client.close());
   await migrate(client, MIGRATIONS);
   const homes = new TursoHomeStore(client);
-  const collections = new TursoCollectionStore(client);
+  const collections = new TursoCollectionStore(client, ABANDONED_AFTER_MS);
 
   const save = (ids: string[], day: number) => {
     const adverts = ids.map((listingId) => ({
@@ -37,8 +40,14 @@ async function setUp(t: TestContext) {
     }));
     return homes.saveListings(normalizeListings(adverts).listings, at(day, 1));
   };
-  const record = (search: string, day: number, page: number, pages: number, read: PageReading) =>
-    collections.recordPage({ search, startedAt: at(day).toISOString(), page, pages }, read, at(day, 1));
+  const record = (
+    search: string,
+    day: number,
+    page: number,
+    pages: number,
+    read: PageReading,
+    run = LEGACY_RUN,
+  ) => collections.recordPage({ search, startedAt: at(day).toISOString(), page, pages }, read, at(day, 1), run);
   const run = async (search: string, day: number, read: PageReading) => {
     await record(search, day, 1, 3, { ...read, hasNextPage: true });
     await record(search, day, 2, 3, reading(['on the last page']));
@@ -55,7 +64,7 @@ async function setUp(t: TestContext) {
   const rows = async (sql: string) => (await client.execute(sql)).rows.map((row) => Object.values({ ...row }));
   const active = async () => (await rows('SELECT listing_id FROM home_sources WHERE active = 1 ORDER BY 1')).flat();
   const states = () => rows('SELECT state, reason FROM collections ORDER BY search, started_at');
-  return { homes, save, record, run, runToTheCap, collect, rows, active, states };
+  return { collections, homes, save, record, run, runToTheCap, collect, rows, active, states };
 }
 
 test('a listing is inactive when the third complete collection in a row without it ends', async (t) => {
@@ -213,4 +222,119 @@ test('recording a page again changes nothing', async (t) => {
   await record(SEARCH, 3, 1, 3, reading([], { problem: 'invented failure' }));
 
   assert.deepEqual(await everything(), before);
+});
+
+test('a sequential run ending at page 4 of 10 closes as complete with counts and delists once', async (t) => {
+  const { collections, save, record, active, rows } = await setUp(t);
+  await save(['a', 'b'], 1);
+  for (const day of [1, 2, 3]) {
+    const ids = day === 1 ? ['a', 'b'] : ['b'];
+    if (day > 1) await save(ids, day);
+    assert.equal(await record(SEARCH, day, 1, 10, reading(ids, { hasNextPage: true }), SEQUENTIAL_RUN), true);
+    assert.equal(await record(SEARCH, day, 2, 10, reading([`p2-${day}`], { hasNextPage: true }), SEQUENTIAL_RUN), true);
+    assert.equal(await record(SEARCH, day, 3, 10, reading([`p3-${day}`], { hasNextPage: false }), SEQUENTIAL_RUN), true);
+    assert.equal(await record(SEARCH, day, 4, 10, reading([], { hasNextPage: false }), SEQUENTIAL_RUN), false);
+  }
+  assert.deepEqual(await active(), ['a', 'b']);
+
+  await save(['b'], 4);
+  await record(SEARCH, 4, 1, 10, reading(['b'], { hasNextPage: true }), SEQUENTIAL_RUN);
+  await record(SEARCH, 4, 2, 10, reading(['p2-4'], { hasNextPage: true }), SEQUENTIAL_RUN);
+  await record(SEARCH, 4, 3, 10, reading(['p3-4'], { hasNextPage: false }), SEQUENTIAL_RUN);
+  assert.equal(await record(SEARCH, 4, 4, 10, reading([], { hasNextPage: false }), SEQUENTIAL_RUN), false);
+
+  assert.deepEqual(
+    await rows(
+      'SELECT state, reason, pages_expected, pages_failed, pages_missing FROM collections ORDER BY started_at',
+    ),
+    Array(4).fill(['complete', null, 4, 0, 0]),
+  );
+  assert.deepEqual(await rows('SELECT COUNT(*) FROM collection_pages'), [[0]]);
+  assert.equal(await record(SEARCH, 4, 4, 10, reading([], { hasNextPage: false }), SEQUENTIAL_RUN), false);
+  assert.equal((await active()).includes('a'), false);
+  assert.equal(await collections.closeAbandoned(at(5)), 0);
+});
+
+test('sequential runs stop too early as incomplete, and interleaved searches stay independent', async (t) => {
+  const { record, rows } = await setUp(t);
+
+  assert.equal(await record(SEARCH, 1, 1, 10, reading(['a'], { hasNextPage: true }), SEQUENTIAL_RUN), true);
+  assert.equal(await record(OTHER_SEARCH, 1, 1, 10, reading(['x'], { hasNextPage: true }), SEQUENTIAL_RUN), true);
+  assert.equal(await record(SEARCH, 1, 2, 10, reading(['b'], { hasNextPage: true }), SEQUENTIAL_RUN), true);
+  assert.equal(await record(SEARCH, 1, 3, 10, reading([], { hasNextPage: false }), SEQUENTIAL_RUN), false);
+  assert.equal(
+    await record(OTHER_SEARCH, 1, 2, 10, reading(['x'], { problem: 'page 2 ended at page 1' }), SEQUENTIAL_RUN),
+    false,
+  );
+
+  assert.deepEqual(
+    await rows('SELECT search, state, reason, pages_expected, pages_failed, pages_missing FROM collections ORDER BY search'),
+    [
+      [OTHER_SEARCH, 'incomplete', 'page 2: page 2 ended at page 1', 2, 1, 0],
+      [SEARCH, 'incomplete', 'page 3 shows no new listings', 3, 0, 0],
+    ],
+  );
+});
+
+test('re-recording page 2 after page 3 returns false and leaves the run open', async (t) => {
+  const { record, states } = await setUp(t);
+
+  assert.equal(await record(SEARCH, 1, 1, 10, reading(['a'], { hasNextPage: true }), SEQUENTIAL_RUN), true);
+  assert.equal(await record(SEARCH, 1, 2, 10, reading(['b'], { hasNextPage: true }), SEQUENTIAL_RUN), true);
+  assert.equal(await record(SEARCH, 1, 3, 10, reading(['c'], { hasNextPage: true }), SEQUENTIAL_RUN), true);
+  assert.equal(await record(SEARCH, 1, 2, 10, reading(['b'], { hasNextPage: true }), SEQUENTIAL_RUN), false);
+  assert.deepEqual(await states(), [['open', null]]);
+});
+
+test('a sequential run reaching page 10 stops as incomplete when page 10 has no nextPages', async (t) => {
+  const { record, rows } = await setUp(t);
+
+  for (let page = 1; page <= 9; page += 1) {
+    assert.equal(await record(SEARCH, 1, page, 10, reading([`p${page}`], { hasNextPage: true }), SEQUENTIAL_RUN), true);
+  }
+  assert.equal(await record(SEARCH, 1, 10, 10, reading(['p10'], { hasNextPage: false }), LEGACY_RUN), false);
+
+  assert.deepEqual(
+    await rows('SELECT state, reason, pages_expected, pages_failed, pages_missing FROM collections'),
+    [['incomplete', 'the run stops at page 10, so the search may have more', 10, 0, 0]],
+  );
+});
+
+test('closeUnaccepted marks the run incomplete with one missing page', async (t) => {
+  const { collections, record, rows } = await setUp(t);
+  await record(SEARCH, 1, 1, 10, reading(['a'], { hasNextPage: true }), SEQUENTIAL_RUN);
+
+  await collections.closeUnaccepted(
+    { search: SEARCH, startedAt: at(1).toISOString(), page: 1, pages: 10 },
+    'page 2 was not accepted: blocked',
+  );
+
+  assert.deepEqual(
+    await rows('SELECT state, reason, pages_expected, pages_failed, pages_missing FROM collections'),
+    [['incomplete', 'page 2 was not accepted: blocked', 2, 0, 1]],
+  );
+  assert.deepEqual(await rows('SELECT COUNT(*) FROM collection_pages'), [[0]]);
+});
+
+test('closeAbandoned closes only runs older than 24 hours and never delists', async (t) => {
+  const { collections, collect, record, active, rows } = await setUp(t);
+  await collect(1, ['a', 'b']);
+  await record(SEARCH, 2, 1, 10, reading(['b'], { hasNextPage: true }), SEQUENTIAL_RUN);
+  await record(SEARCH, 3, 1, 10, reading(['b'], { hasNextPage: true }), SEQUENTIAL_RUN);
+  await record(OTHER_SEARCH, 1, 1, 10, reading([], { problem: 'timeout' }), SEQUENTIAL_RUN);
+
+  const closed = await collections.closeAbandoned(at(3, 1));
+
+  assert.equal(closed, 2);
+  assert.deepEqual(await active(), ['a', 'b']);
+  assert.deepEqual(
+    await rows('SELECT search, started_at, state, reason, pages_expected, pages_failed, pages_missing FROM collections ORDER BY started_at, search'),
+    [
+      [OTHER_SEARCH, at(1).toISOString(), 'incomplete', 'the run did not finish within 24 hours; last page recorded: 1', 2, 1, 1],
+      [SEARCH, at(1).toISOString(), 'complete', null, 3, 0, 0],
+      [SEARCH, at(2).toISOString(), 'incomplete', 'the run did not finish within 24 hours; last page recorded: 1', 2, 0, 1],
+      [SEARCH, at(3).toISOString(), 'open', null, null, null, null],
+    ],
+  );
+  assert.deepEqual(await rows('SELECT search, page FROM collection_pages'), [[SEARCH, 1]]);
 });

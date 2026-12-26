@@ -106,7 +106,7 @@ test('a roommate flag without evidence is refused', async (t) => {
 test('an empty database gets every table, and a second run changes nothing', async (t) => {
   const client = await emptyDatabase(t);
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 5]);
   const schema = await schemaOf(client);
   assert.deepEqual(await migrate(client, MIGRATIONS), []);
 
@@ -158,4 +158,13 @@ test('the check leaves an empty database empty', async (t) => {
   await assert.rejects(assertMigrated(client, MIGRATIONS), /001-initial/);
 
   assert.deepEqual(await schemaOf(client), []);
+});
+
+test('migration 005 can be applied before 004 and 004 applies afterwards', async (t) => {
+  const client = await emptyDatabase(t);
+  const fourth: Migration = { version: 4, name: '004-later', statements: ['CREATE TABLE later (id TEXT)'] };
+
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 5]);
+  assert.deepEqual(await migrate(client, [...MIGRATIONS, fourth]), [4]);
+  await assertMigrated(client, [...MIGRATIONS, fourth]);
 });

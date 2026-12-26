@@ -1,5 +1,12 @@
 import type { Client, InStatement, Row } from '@libsql/client';
-import { whyIncomplete, type PageRecord } from '../services/collection-completeness';
+import {
+  countPages,
+  endsRun,
+  whyIncomplete,
+  type PageCounts,
+  type PageRecord,
+} from '../services/collection-completeness';
+import { hasConfirmedNextLinks } from '../services/next-page';
 import type { CollectionPage } from '../types';
 import type { ListingKey } from '../types/real-estate.types';
 
@@ -14,42 +21,119 @@ export interface PageReading extends Omit<PageRecord, 'page'> {
   unread: ListingKey[];
 }
 
+export interface RunDecisionInput {
+  hasNextPages: boolean;
+  isRefused: boolean;
+}
+
 type CollectionKey = Pick<CollectionPage, 'search' | 'startedAt'>;
 
-export class TursoCollectionStore {
-  constructor(private readonly client: Client) {}
+interface OpenCollection {
+  expectedPages: number;
+  rows: PageRecord[];
+}
 
-  async recordPage(page: CollectionPage, reading: PageReading, observedAt: Date): Promise<void> {
+export class TursoCollectionStore {
+  constructor(
+    private readonly client: Client,
+    private readonly abandonedAfterMs: number,
+  ) {}
+
+  async recordPage(
+    page: CollectionPage,
+    reading: PageReading,
+    observedAt: Date,
+    run: RunDecisionInput,
+  ): Promise<boolean> {
     await this.client.batch(pageWrites(page, reading, observedAt.toISOString()), 'write');
 
-    const pages = await this.readPagesToJudge(page);
-    if (pages.length > 0) await this.close(page, whyIncomplete(pages));
+    const open = await this.readOpenCollection(page);
+    if (!open || open.rows.length === 0) return false;
+    if (run.hasNextPages && open.rows.some((row) => row.page > page.page)) return false;
+
+    const shouldClose = run.hasNextPages
+      ? endsRun(open.rows, run.isRefused)
+      : open.rows.length === open.expectedPages;
+    if (!shouldClose) return run.hasNextPages;
+
+    const reason = whyIncomplete(open.rows, hasConfirmedNextLinks(page.search));
+    await this.close(page, reason, countPages(open.rows));
+    return false;
   }
 
-  private async readPagesToJudge({ search, startedAt }: CollectionKey): Promise<PageRecord[]> {
+  async closeUnaccepted(page: CollectionPage, reason: string): Promise<void> {
+    const open = await this.readOpenCollection(page);
+    if (!open) return;
+
+    await this.close(page, reason, countPages(open.rows, 1));
+  }
+
+  async closeAbandoned(now: Date): Promise<number> {
+    const cutoff = new Date(now.getTime() - this.abandonedAfterMs).toISOString();
+    const hours = Math.round(this.abandonedAfterMs / (60 * 60 * 1000));
+    const prefix = `the run did not finish within ${hours} hours; last page recorded: `;
+    const [closed] = await this.client.batch(
+      [
+        {
+          sql: `UPDATE collections
+            SET state = 'incomplete',
+                reason = ? || COALESCE(
+                  (SELECT CAST(MAX(page) AS TEXT) FROM collection_pages
+                    WHERE collection_pages.search = collections.search
+                      AND collection_pages.started_at = collections.started_at),
+                  'none'
+                ),
+                pages_expected = (SELECT COUNT(*) FROM collection_pages
+                  WHERE collection_pages.search = collections.search
+                    AND collection_pages.started_at = collections.started_at) + 1,
+                pages_failed = (SELECT COUNT(*) FROM collection_pages
+                  WHERE collection_pages.search = collections.search
+                    AND collection_pages.started_at = collections.started_at
+                    AND problem IS NOT NULL),
+                pages_missing = 1
+            WHERE state = 'open' AND started_at < ?`,
+          args: [prefix, cutoff],
+        },
+        {
+          sql: `DELETE FROM collection_pages
+            WHERE (search, started_at) IN (SELECT search, started_at FROM collections WHERE state <> 'open')`,
+          args: [],
+        },
+      ],
+      'write',
+    );
+    return closed.rowsAffected;
+  }
+
+  private async readOpenCollection({ search, startedAt }: CollectionKey): Promise<OpenCollection | null> {
+    const collection = await this.client.execute({
+      sql: `SELECT pages FROM collections WHERE search = ? AND started_at = ? AND state = 'open'`,
+      args: [search, startedAt],
+    });
+    if (collection.rows.length === 0) return null;
+
     const { rows } = await this.client.execute({
       sql: `SELECT page, problem, listings, has_next_page
-        FROM collection_pages JOIN collections USING (search, started_at)
-        WHERE search = ? AND started_at = ? AND state = 'open'
-          AND pages = (SELECT COUNT(*) FROM collection_pages WHERE search = ? AND started_at = ?)
+        FROM collection_pages
+        WHERE search = ? AND started_at = ?
         ORDER BY page`,
-      args: [search, startedAt, search, startedAt],
+      args: [search, startedAt],
     });
-    return rows.map(readPage);
+    return { expectedPages: Number(collection.rows[0].pages), rows: rows.map(readPage) };
   }
 
-  private async close(collection: CollectionKey, reason: string | null): Promise<void> {
+  private async close(collection: CollectionKey, reason: string | null, counts: PageCounts): Promise<void> {
     const { search, startedAt } = collection;
     const label = `Collection of ${search} started at ${startedAt}`;
 
     if (reason !== null) {
-      await this.client.batch([setState(collection, reason), deletePages(collection)], 'write');
+      await this.client.batch([setState(collection, reason, counts), deletePages(collection)], 'write');
       console.log(`${label} is incomplete, nothing is marked inactive: ${reason}`);
       return;
     }
 
     const [, links] = await this.client.batch(
-      [setState(collection, null), ...delist(search, new Date().toISOString()), deletePages(collection)],
+      [setState(collection, null, counts), ...delist(search, new Date().toISOString()), deletePages(collection)],
       'write',
     );
     console.log(`${label} is complete: ${links.rowsAffected} listings marked inactive`);
@@ -87,10 +171,20 @@ function pageWrites(
   ];
 }
 
-function setState({ search, startedAt }: CollectionKey, reason: string | null): InStatement {
+function setState({ search, startedAt }: CollectionKey, reason: string | null, counts: PageCounts): InStatement {
   return {
-    sql: `UPDATE collections SET state = ?, reason = ? WHERE search = ? AND started_at = ? AND state = 'open'`,
-    args: [reason === null ? 'complete' : 'incomplete', reason, search, startedAt],
+    sql: `UPDATE collections
+      SET state = ?, reason = ?, pages_expected = ?, pages_failed = ?, pages_missing = ?
+      WHERE search = ? AND started_at = ? AND state = 'open'`,
+    args: [
+      reason === null ? 'complete' : 'incomplete',
+      reason,
+      counts.expected,
+      counts.failed,
+      counts.missing,
+      search,
+      startedAt,
+    ],
   };
 }
 
