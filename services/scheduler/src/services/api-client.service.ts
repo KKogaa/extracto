@@ -21,8 +21,8 @@ export class ApiClientService {
   ): Promise<JobSubmissionResult> {
     const page = { url, actions, options, collection };
     for (let attempt = 1; attempt < CONFIG.fetchApi.submitAttempts; attempt++) {
-      const result = await this.submitOnce(page);
-      if (!result.retryable) return result;
+      const { retryable, ...result } = await this.submitOnce(page);
+      if (!retryable) return result;
       await new Promise((resolve) => setTimeout(resolve, CONFIG.fetchApi.submitRetryDelayMs));
     }
     const { retryable, ...last } = await this.submitOnce(page);
