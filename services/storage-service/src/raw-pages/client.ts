@@ -36,6 +36,7 @@ function connectionTo({ url, user, password, connectTimeoutMs, socketTimeoutMs }
       serverSelectionTimeoutMS: connectTimeoutMs,
       connectTimeoutMS: connectTimeoutMs,
       socketTimeoutMS: socketTimeoutMs,
+      writeConcern: { w: 1, journal: true },
     });
   } catch {
     throw new Error('MONGODB_URL is not a usable MongoDB URL');
