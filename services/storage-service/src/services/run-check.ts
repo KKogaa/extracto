@@ -89,7 +89,6 @@ export class RunCheck extends PassLoop {
   }
 }
 
-// The message is left out: a channel's may quote the address it sends to, secret included.
 function errorNameOnly(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;
 }
