@@ -422,3 +422,25 @@ test('correcting a delisted single-link home corrects facts without reviving it'
   assert.equal(writes.changedLinks[0].delistedAt, at(3));
   assert.equal(writes.changedPrices[0].amount, 1600);
 });
+
+test('correcting a shared home lead to no price falls back to the secondary active price without deleting home_prices', () => {
+  const [day1] = homesAfter(plan([], 1, listing(asking(1500))));
+  const [shared] = homesAfter(plan([day1], 2, elsewhere(asking(1800))));
+
+  const writes = correct([shared], 1, listing({ price: null }));
+
+  assert.equal(writes.removedPrices.length, 0);
+  assert.equal(writes.changedHomes[0].price?.amount, 1800);
+  assert.deepEqual(writes.changedPrices, [
+    { homeId: 'home-1-0', observedAt: at(1), amount: 1800, currency: 'PEN', usdAmount: null },
+  ]);
+});
+
+test('correcting only home facts does not emit a redundant link update', () => {
+  const [home] = homesAfter(plan([], 1, listing({ bedrooms: 1 })));
+
+  const writes = correct([home], 1, listing({ bedrooms: 2 }));
+
+  assert.equal(writes.changedHomes[0].bedrooms, 2);
+  assert.deepEqual(writes.changedLinks, []);
+});

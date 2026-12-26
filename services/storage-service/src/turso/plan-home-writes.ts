@@ -120,7 +120,7 @@ function correctListing(
     addressKey: home.addressKey,
   };
   const nextHomePrice = pool.find((other) => other.price)?.price ?? null;
-  const nextLastPrice = leads ? correctedPrice(home.lastPrice, sighted.price, observedAt) : home.lastPrice;
+  const nextLastPrice = leads ? correctedPrice(home.lastPrice, nextHomePrice, observedAt) : home.lastPrice;
   const factsChanged = !isDeepStrictEqual(homeFactsOf(home), { ...nextHomeFacts, price: nextHomePrice });
   const lastPriceChanged = nextLastPrice !== home.lastPrice;
 
@@ -130,7 +130,7 @@ function correctListing(
       ...home,
       ...nextHomeFacts,
       price: nextHomePrice,
-      links: [...others, updatedLink],
+      links: linkChanged ? [...others, updatedLink] : home.links,
       lastPrice: nextLastPrice,
     },
   ];

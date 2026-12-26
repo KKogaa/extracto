@@ -338,3 +338,17 @@ test('reprocessing an older page after a waiting newer page skips the seen listi
   assert.deepEqual(collectionPages, []);
   assert.deepEqual(outcomeOf('old'), COMPLETED);
 });
+
+test('an unreadable reprocessed page ends as failed without touching collections', async (t) => {
+  const { store, pages, processor, rows, outcomeOf } = await setUpTurso(t);
+  await store.save(page('corrupt', { fetchedAt: day(1) }), COLLECTION);
+  await pages.updateOne({ _id: 'corrupt' }, { $set: { state: 'reprocess', content: new Binary(Buffer.from('not gzip')) } });
+
+  await processor.run();
+
+  const { collections, pages: collectionPages } = await rows();
+  assert.deepEqual(collections, []);
+  assert.deepEqual(collectionPages, []);
+  assert.equal(outcomeOf('corrupt').state, 'failed');
+  assert.equal(outcomeOf('corrupt').parserVersion, null);
+});
