@@ -42,6 +42,8 @@ test('leaves every fact that is not stated missing', () => {
         currentHousemates: null,
         tenantPreference: null,
         billsIncluded: null,
+        billsCovered: null,
+        billsCoveredBy: null,
         minimumStayMonths: null,
         visitorsAllowed: null,
         smokingAllowed: null,
@@ -77,6 +79,8 @@ test('keeps every valid fact', () => {
     currentHousemates: 0,
     tenantPreference: 'Solo estudiantes',
     billsIncluded: 'some',
+    billsCovered: ['gas', 'water'],
+    billsCoveredBy: 'maintenance',
     minimumStayMonths: 6,
     visitorsAllowed: true,
     smokingAllowed: false,
@@ -108,6 +112,8 @@ test('turns unreadable facts into missing ones', () => {
     currentHousemates: Number.NaN,
     tenantPreference: 'x'.repeat(41),
     billsIncluded: true,
+    billsCovered: ['water'],
+    billsCoveredBy: 'rent',
     minimumStayMonths: 0,
     visitorsAllowed: 'no',
     smokingAllowed: null,
@@ -298,6 +304,33 @@ test('takes what is rented, the flag and the evidence from the same advert', () 
     [listing.rentalUnit, listing.roommateOption, listing.rentalEvidence],
     ['whole_home', null, category],
   );
+});
+
+test('lists the covered utilities once and in order, and none when they are paid separately', () => {
+  const bills = (facts: ListingCandidate) => {
+    const { billsIncluded, billsCovered, billsCoveredBy } = normalize(facts);
+    return [billsIncluded, billsCovered, billsCoveredBy];
+  };
+  const stated = { billsCovered: ['water', 'cable', 'electricity', 'water'], billsCoveredBy: 'rent' };
+
+  assert.deepEqual(bills({ ...stated, billsIncluded: 'all' }), ['all', ['electricity', 'water'], 'rent']);
+  assert.deepEqual(bills({ ...stated, billsIncluded: 'none' }), ['none', null, null]);
+  assert.deepEqual(bills({ billsIncluded: 'some', billsCovered: ['cable'], billsCoveredBy: 'deposit' }), ['some', null, null]);
+});
+
+test('takes the utilities, the list and who covers them from the same advert', () => {
+  const covered = { billsIncluded: 'some', billsCovered: ['water'], billsCoveredBy: 'maintenance' };
+  const bills = (...adverts: ListingCandidate[]) => {
+    const [{ billsIncluded, billsCovered, billsCoveredBy }] = normalizeListings(adverts.map(candidate)).listings;
+    return { billsIncluded, billsCovered, billsCoveredBy };
+  };
+
+  assert.deepEqual(bills(covered, {}), covered);
+  assert.deepEqual(bills(covered, { billsIncluded: 'none' }), {
+    billsIncluded: 'none',
+    billsCovered: null,
+    billsCoveredBy: null,
+  });
 });
 
 test("drops the home's facts from a room-like offer and keeps the room's own area", () => {

@@ -49,6 +49,8 @@ test('reads every fact the page labels', () => {
       currentHousemates: 1,
       tenantPreference: 'estudiantes',
       billsIncluded: 'some',
+      billsCovered: null,
+      billsCoveredBy: null,
       minimumStayMonths: 3,
       visitorsAllowed: false,
       smokingAllowed: false,

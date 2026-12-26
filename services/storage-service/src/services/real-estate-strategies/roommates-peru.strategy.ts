@@ -13,6 +13,10 @@ const CARD_BATHROOMS = new Map([
   ['bano propio dentro', 'propio'],
   ['bano propio fuera', 'propio'],
 ]);
+const CARD_BILLS = new Map([
+  ['incluye agua y luz', ['water', 'electricity']],
+  ['incluye wifi', ['internet']],
+]);
 const LOWERCASE_WORDS = ['de', 'del'];
 
 const PRIVATE_ROOM: Kind = { rentalUnit: 'private_room', roommateOption: true, propertyType: 'other' };
@@ -29,7 +33,7 @@ const UNKNOWN_KIND: Kind = { rentalUnit: 'unknown', roommateOption: null, proper
 export class RoommatesPeruStrategy implements ExtractionStrategy {
   readonly name = 'RoommatesPeru';
   readonly domain = 'roommatesperu.com';
-  readonly version = 1;
+  readonly version = 2;
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
@@ -76,11 +80,12 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
 
         const title = $(card).find('.ttl').text().trim();
         const [, category = title, district = ''] = title.match(CARD_TITLE) ?? [];
-        const bathroom = $(card)
+        const chips = $(card)
           .find('.bd > div > span')
           .toArray()
-          .map((span) => CARD_BATHROOMS.get(plain($(span).text())))
-          .find(Boolean);
+          .map((span) => $(span).text());
+        const bathroom = chips.map((chip) => CARD_BATHROOMS.get(plain(chip))).find(Boolean);
+        const billsCovered = chips.flatMap((chip) => CARD_BILLS.get(plain(chip)) ?? []);
         const labels = new Map([
           ['precio', $(card).find('.price').text()],
           ['distrito', district],
@@ -97,6 +102,11 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
             url: `${origin}${pathname}`,
             operation: 'rent',
             cardOnly: true,
+            ...(billsCovered.length > 0 && {
+              billsIncluded: billsCovered.includes('electricity') ? 'all' : 'some',
+              billsCovered,
+              billsCoveredBy: 'rent',
+            }),
           },
         ];
       });

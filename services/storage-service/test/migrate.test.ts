@@ -28,6 +28,8 @@ const HOMES_COLUMNS: Record<Exclude<keyof RealEstateListing, 'listingId' | 'doma
   currentHousemates: ['current_housemates'],
   tenantPreference: ['tenant_preference'],
   billsIncluded: ['bills_included'],
+  billsCovered: ['bills_covered'],
+  billsCoveredBy: ['bills_covered_by'],
   minimumStayMonths: ['minimum_stay_months'],
   visitorsAllowed: ['visitors_allowed'],
   smokingAllowed: ['smoking_allowed'],
