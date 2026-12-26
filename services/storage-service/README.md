@@ -326,6 +326,8 @@ Still unproven:
   A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
 - **Photos, how many:** a search card can hold only one or a few of a listing's photos. The listing's own
   page is not opened for them.
+- **Roomver, the price of a card:** read in the order seen on one district page, "S/999/Mes". The
+  corrected reader has not run on a live page.
 - **Roomver, a listing's own page:** its reader needs the country label, and on the one page seen
   only "ID" and "Tipo" were found as "label: value" text. Without the country it stores nothing. No
   plan opens these pages.
@@ -333,9 +335,10 @@ Still unproven:
   the title decides; without words for a room it stays `unknown`.
 - **Roomver, people looking for a room:** none of the 9 cards was one, so the words "busco" and
   "buscando" are a precaution.
-- **Properati:** a location is read only with exactly four parts, "<district>, <zone>, Lima, Lima"
-  or "<area>, <district>, Lima, Lima". The district is the second part, or else the first, when it
-  is a district of Lima province. Otherwise, as for a district of Callao, there is none.
+- **Properati:** a location is read only with exactly four parts, "<district>, <zone>, <province>,
+  <department>" or "<area>, <district>, <province>, <department>". The district is the second part,
+  or else the first, when it is a known district of Lima, Callao, Cañete, Huaral or Huarochirí.
+  Otherwise, or when the province is unknown, there is none.
 
 ## Where to see failures
 
