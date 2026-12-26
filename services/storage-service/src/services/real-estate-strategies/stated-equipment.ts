@@ -32,8 +32,8 @@ const HOME =
 const HOMES =
   '(?:departamentos|depas|deptos|dptos|minidepartamentos|casas|flats|lofts|estudios|inmuebles|viviendas|propiedades)';
 const ROOMS = {
-  o: '(?:lobby|hall|comedor|bano|dormitorio|cuarto|closet|patio|balcon|sum|coworking|gimnasio|kitchenet|estar|escritorio|ambiente|jardin|salon|edificio|condominio|primer piso|rooftop|roof garden)',
-  a: '(?:cocina|sala|terraza|habitacion|lavanderia|recepcion|azotea|oficina|kitchenette|cocineta|zona|area|piscina|parrilla|suite|torre)',
+  o: '(?:lobby|hall|comedor|bano|dormitorio|cuarto|closet|patio|balcon|sum|coworking|gimnasio|kitchen|kitchenet(?:te)?|living|family room|estar|escritorio|ambiente|jardin|salon|edificio|condominio|primer piso|rooftop|roof garden)',
+  a: '(?:cocina|sala|terraza|habitacion|lavanderia|recepcion|azotea|oficina|kitchen|kitchenet(?:te)?|cocineta|zona|area|piscina|parrilla|suite|torre)',
 };
 const ANY_ROOM = `(?:${ROOMS.o}|${ROOMS.a})`;
 const ARTICLE = '(?:(?:el|la|los|las|un|una|tu|su) )?';
@@ -55,11 +55,14 @@ const ROOM_COUNT =
 const ONE_OF_SEVERAL = /\b(?:1|un[oa]) $/;
 const DOUBT = new RegExp(
   [
-    String.raw`\?|\bopcion(?:al(?:es)?)?\b|\bsemi|\bparcial(?:mente)?\b|\bmedio (?:amob|amueb)`,
-    String.raw`\b(?:con|amoblad[oa]|amueblad[oa]) [oy] sin\b|\b[ou] no\b|\bsin o con\b`,
-    String.raw`\bpued[eo]n?\b|\bpodria|\bsi (?:lo )?(?:desea|prefiere|requiere|necesita|gusta)`,
+    String.raw`\?|\bopcion|\bposibilidad|\bsemi|\bparcial(?:mente)?\b|\b(?:medio|casi|medianamente|en parte) (?:amob|amueb)`,
+    String.raw`\b(?!100 ?%)\d+ ?% (?:amob|amueb)|\ba medias\b|\bpodemos\b|\bcosto aparte\b|\d mas\b|\bvaci[oa]\b`,
+    String.raw`\bfotos?\b|\bimagen(?:es)?\b|\breferencial|\bpiloto\b|\bpara ser (?:amob|amueb)`,
+    String.raw`\b(?:con|amoblad[oa]|amueblad[oa])(?: [oy] | y/o | ?/ ?)sin\b|\b[ou] no\b|\bsin(?: [oy] | y/o | ?/ ?)con\b`,
+    String.raw`\bpued[eo]n?\b|\bpodria|\bsi (?:lo )?(?:desea|prefiere|requiere|necesita|gusta|quiere)`,
     String.raw`\ba (?:eleccion|tratar|solicitud|pedido)\b|\bnegocia|\bconsult|\badicional|\bextra\b`,
-    String.raw`\bse vend|\bvendo\b|\bventa de\b|\bproxima|\ben caso\b|\b(?:excepto|salvo|menos|falta)\b|\bno$`,
+    String.raw`\bse vend|\bvendo\b|\bventa de\b|\bproxima|\ben caso\b|\b(?:excepto|salvo|menos|falta)\b`,
+    String.raw`lad[oa] ?: ?no\b|lad[oa](?: -)? no,|\bno$`,
   ].join('|'),
 );
 const SHARED_BEFORE =
@@ -73,7 +76,7 @@ const REACHED_ITEM = new RegExp(`^(?:|.* ni |[^,]* (?:y|e|o) )${ARTICLE}$`);
 const LISTED_ITEM = new RegExp(`, ${ARTICLE}$`);
 const OFFERED_ITEM = new RegExp(`\\b(?:con|incluyen?|tiene|trae)(?: todos)? ${ARTICLE}$`);
 const ROOM_THE_HOME_HAS = new RegExp(`\\bcon ${ARTICLE}${ANY_ROOM}, $`);
-const ABOUT_A_ROOM = new RegExp(`\\b${ANY_ROOM}(?: esta| es)? $`);
+const ABOUT_A_ROOM = new RegExp(`\\b${ANY_ROOM}(?: (?!${HOME}\\b)[a-z]+){0,2} $`);
 
 const SEVERAL_HOMES = new RegExp(`\\b${HOMES}\\b`);
 const HOMES_OF_THE_BUILDING = new RegExp(
@@ -106,6 +109,7 @@ function sentencesOf(text: string): string[] {
     .replace(/\b(dpto|depto|dep|nro|s\/)\./gi, '$1')
     .replace(/\.{2,}/g, '…')
     .replace(/\?/g, '?\n')
+    .replace(/…\s*(?:leer|ver) m[aá]s\s*$/i, '…')
     .trim();
   const sentences = whole.split(/\.(?!\d)|[;!\n•|…]/);
   const complete = whole.endsWith('…') ? sentences.slice(0, -2) : sentences;
@@ -178,7 +182,7 @@ function readQuality({ before, match }: Mention): Reading | undefined {
 }
 
 function readItem({ before, after }: Mention): Reading | undefined {
-  if (/^[^,]*?\bno (?:estan? )?inclu/.test(after)) return 'no';
+  if (/^ no (?:(?:estan? )?incluid|se incluyen?\b)/.test(after)) return 'no';
 
   const denial = before.match(LAST_DENIAL);
   const [, subject, between] = denial ?? ['', '', before];
