@@ -493,3 +493,50 @@ test('saveFailure stores an unreadable waiting record with nextPages that is ski
   assert.equal(await store.hasPageOf(collection), true);
   assert.deepEqual(await store.previewReprocess('pages.invalid', 99, true), []);
 });
+
+test('newest yields readable pages newest first for one domain, skipping oversized or deleted records and honoring limit', async () => {
+  const { pages, database } = fakeCollection();
+  const events: string[] = [];
+  const traced: typeof pages = {
+    ...pages,
+    find(filter, options) {
+      if ('url' in filter) {
+        assert.deepEqual(options.projection, { _id: 1 });
+        events.push(`find:${options.limit}`);
+      }
+      return pages.find(filter as never, options as never) as never;
+    },
+    async findOne(filter) {
+      events.push(`findOne:${filter._id}`);
+      return pages.findOne(filter);
+    },
+  };
+  const store = new RawPageStore(traced, database, LIMITS);
+  await store.save(page('old', { url: 'https://pages.invalid/old', fetchedAt: day(1) }));
+  await store.save(page('mid', { url: 'https://www.pages.invalid/mid', fetchedAt: day(2) }));
+  await store.save(page('new', { url: 'https://pages.invalid/new', fetchedAt: day(3) }));
+  await store.save(page('other', { url: 'https://other.invalid/x', fetchedAt: day(4) }));
+  await store.saveFailure({ jobId: 'too-big', url: 'https://pages.invalid/big' }, 'too large');
+  await store.recordOutcome('mid', COMPLETED);
+
+  const emptyZero = [];
+  for await (const item of store.newest('pages.invalid', 0)) emptyZero.push(item);
+  assert.deepEqual(emptyZero, []);
+
+  const emptyNegative = [];
+  for await (const item of store.newest('pages.invalid', -1)) emptyNegative.push(item);
+  assert.deepEqual(emptyNegative, []);
+
+  const topTwo = [];
+  for await (const item of store.newest('pages.invalid', 2)) {
+    events.push(`yielded:${item.job.jobId}`);
+    topTwo.push(item);
+  }
+  assert.deepEqual(
+    topTwo.map((entry) => entry.job.jobId),
+    ['new', 'mid'],
+  );
+  assert.equal(topTwo[0].kind, 'readable');
+  assert.equal(topTwo[1].kind, 'readable');
+  assert.deepEqual(events, ['find:2', 'findOne:new', 'yielded:new', 'findOne:mid', 'yielded:mid']);
+});

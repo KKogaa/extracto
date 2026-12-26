@@ -18,6 +18,7 @@ const CARD_BILLS = new Map([
   ['incluye wifi', ['internet']],
 ]);
 const LOWERCASE_WORDS = ['de', 'del'];
+export const ROOMMATES_PERU_CARD_SELECTOR = 'a.card[href]';
 
 const PRIVATE_ROOM: Kind = { rentalUnit: 'private_room', roommateOption: true, propertyType: 'other' };
 const MINI_APARTMENT: Kind = { rentalUnit: 'whole_home', roommateOption: false, propertyType: 'apartment' };
@@ -71,7 +72,7 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
   }
 
   private readCards($: CheerioAPI, pageUrl: string): ListingCandidate[] {
-    return $('a.card[href]')
+    return $(ROOMMATES_PERU_CARD_SELECTOR)
       .toArray()
       .flatMap((card) => {
         const { origin, pathname } = new URL($(card).attr('href') ?? '', pageUrl);

@@ -25,6 +25,7 @@ export const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
 const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
 const MANY_HOMES = 'DEVELOPMENT';
+export const POSTING_CARD_SELECTOR = 'div[data-to-posting]';
 
 const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
 const ANY_PROPERTY = /\bpropiedades\b/;
@@ -96,7 +97,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     const $ = load(html);
     const search = readSearch(url);
     const { entities, unreadable } = readEntities($, this.name);
-    const cards = $('div[data-to-posting]').toArray();
+    const cards = $(POSTING_CARD_SELECTOR).toArray();
     console.log(`Found ${cards.length} ${this.name} posting cards and ${entities.length} structured listings`);
 
     if (cards.length === 0 && entities.length === 0 && unreadable > 0) {

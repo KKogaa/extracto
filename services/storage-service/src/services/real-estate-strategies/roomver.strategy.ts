@@ -23,6 +23,7 @@ const ACCENTED_DISTRICTS = new Map([
 ]);
 const PERSON_LOOKING = 'personas buscando habitacion';
 const COUNTRY = 'peru';
+export const ROOMVER_CARD_SELECTOR = 'div.property-item';
 
 const PRIVATE_ROOM: Kind = { rentalUnit: 'private_room', roommateOption: true, propertyType: 'other' };
 const APARTMENT: Kind = { rentalUnit: 'whole_home', roommateOption: false, propertyType: 'apartment' };
@@ -79,7 +80,7 @@ export class RoomverStrategy implements ExtractionStrategy {
   }
 
   private readCards($: CheerioAPI, pageUrl: string, districtSlug: string): ListingCandidate[] {
-    return $('div.property-item')
+    return $(ROOMVER_CARD_SELECTOR)
       .toArray()
       .map((element) => {
         const card = $(element);

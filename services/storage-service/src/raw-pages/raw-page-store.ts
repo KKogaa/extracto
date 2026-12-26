@@ -82,6 +82,12 @@ interface PagesWithContent<State> {
   compressedSize: { $lte: number };
 }
 
+export interface NewestFilter {
+  url: { $regex: string; $options: 'i' };
+  state: { $in: readonly RawPageRecord['state'][] };
+  compressedSize: { $lte: number };
+}
+
 export interface RawPageCollection {
   readonly collectionName: string;
   createIndex(keys: IndexKeys, options?: { expireAfterSeconds: number }): Promise<unknown>;
@@ -95,7 +101,11 @@ export interface RawPageCollection {
     filter: { state: PendingState },
     options: { sort: { fetchedAt: 1; _id: 1 }; projection: { _id: 1 } }
   ): { toArray(): Promise<Pick<RawPageRecord, '_id'>[]> };
-  findOne(filter: { _id: string; state: PendingState }): Promise<RawPageRecord | null>;
+  find(
+    filter: NewestFilter,
+    options: { sort: { fetchedAt: -1; _id: -1 }; projection: { _id: 1 }; limit: number }
+  ): { toArray(): Promise<Pick<RawPageRecord, '_id'>[]> };
+  findOne(filter: { _id: string; state?: PendingState }): Promise<RawPageRecord | null>;
   countDocuments(filter: CountFilter): Promise<number>;
   findOneAndDelete(
     filter: PagesWithContent<ProcessedState>,
@@ -224,6 +234,22 @@ export class RawPageStore {
   async waitingPage(jobId: string, state: PendingState = 'waiting'): Promise<WaitingPage | null> {
     const record = await this.withinDeadline('read', () => this.pages.findOne({ _id: jobId, state }));
     return record && toWaitingPage(record);
+  }
+
+  async *newest(domain: string, limit: number): AsyncGenerator<WaitingPage> {
+    if (!Number.isInteger(limit) || limit <= 0) return;
+    const filter: NewestFilter = {
+      url: { $regex: siteUrlPattern(domain), $options: 'i' },
+      state: { $in: STATES },
+      compressedSize: { $lte: this.limits.maxContentBytes },
+    };
+    const ids = await this.withinDeadline('list newest', () =>
+      this.pages.find(filter, { sort: { fetchedAt: -1, _id: -1 }, projection: { _id: 1 }, limit }).toArray()
+    );
+    for (const { _id } of ids) {
+      const record = await this.withinDeadline('read', () => this.pages.findOne({ _id }));
+      if (record) yield await toWaitingPage(record);
+    }
   }
 
   countWaiting(fetchedBefore: Date): Promise<number> {
