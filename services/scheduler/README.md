@@ -13,9 +13,10 @@ Cron-based scheduler for automated web scraping with pagination support.
 
 ## Default schedules
 
-**On the Pi the scheduler is off:** its deployment ships with 0 replicas, so no plan runs there
-until you [turn it on](../../docs/DEPLOY.md#turning-the-scheduler-on). The table says which plans
-run once it is started. Times are America/Lima.
+**On the Pi the scheduler is on:** its deployment ships with 1 replica, so enabled plans run
+there for sites that have a permission record. See
+[Turning the scheduler on](../../docs/DEPLOY.md#turning-the-scheduler-on) to turn it off.
+Times are America/Lima.
 
 | Schedule | What it collects | Starts | Searches × pages | Longest run | Default |
 |---|---|---|---|---|---|

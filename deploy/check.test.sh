@@ -32,8 +32,8 @@ expect_failure() {
   echo "ok: $message"
 }
 
-expect_failure 'Deployment/extracto-scheduler: must have 0 replicas' \
-  sed -i 's/replicas: 0/replicas: 1/' services/scheduler/k8s/deployment.yaml
+expect_failure 'Deployment/extracto-scheduler: must have 1 replica' \
+  sed -i 's/replicas: 1/replicas: 0/' services/scheduler/k8s/deployment.yaml
 expect_failure 'Secret/extra: Secret is not allowed' add_resource pi v1 Secret
 expect_failure 'Ingress/extra: Ingress is not allowed' add_resource pi networking.k8s.io/v1 Ingress
 expect_failure 'Namespace is not allowed' add_resource pi v1 Namespace
