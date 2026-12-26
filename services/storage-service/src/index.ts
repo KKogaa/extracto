@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@libsql/client';
 import { CONFIG } from './config';
+import { PermissionCheck } from './permissions/permission-check';
 import { createRawPageStore } from './raw-pages/client';
 import type { RawPageStore } from './raw-pages/raw-page-store';
 import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
@@ -13,12 +14,14 @@ import { TursoCollectionStore } from './turso/collection-store';
 import { TursoHomeStore } from './turso/home-store';
 import { assertMigrated } from './turso/migrate';
 import { MIGRATIONS } from './turso/migrations';
+import { TursoPermissionStore } from './turso/permission-store';
 import { TursoProductStore } from './turso/product-store';
 
 const SHUTDOWN_WAIT_MS = 10_000;
 const STATS_INTERVAL_MS = 60 * 60 * 1000;
 
 interface Running {
+  permissionCheck?: PermissionCheck;
   rawPages?: RawPageStore;
   processor?: PageProcessor;
   queueListener?: QueueListenerService;
@@ -46,6 +49,8 @@ async function main() {
     const rawPages = createRawPageStore(CONFIG.mongodb);
     running.rawPages = rawPages;
     await assertMigrated(client, MIGRATIONS);
+    running.permissionCheck = new PermissionCheck(new TursoPermissionStore(client), CONFIG.permissionRecordsPath);
+    running.permissionCheck.start();
 
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
@@ -96,8 +101,8 @@ async function cleanup(client: Client, running: Running): Promise<void> {
   }
 }
 
-async function stop({ rawPages, processor, queueListener }: Running): Promise<void> {
-  await Promise.all([queueListener?.close(), processor?.stop()]);
+async function stop({ permissionCheck, rawPages, processor, queueListener }: Running): Promise<void> {
+  await Promise.all([queueListener?.close(), processor?.stop(), permissionCheck?.stop()]);
   await rawPages?.close();
 }
 
