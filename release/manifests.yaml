@@ -280,7 +280,7 @@ spec:
               optional: true
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:de7e4956df24
+        image: ghcr.io/kkogaa/extracto/storage-service:57f84f56c7c1
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
