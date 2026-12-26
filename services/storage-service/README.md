@@ -470,8 +470,9 @@ The lead link is the active one seen first. Price changes on another link are no
 only its current price.
 
 **Not stored in Turso:** raw pages, job outcomes, failures and rejected records; listing titles,
-descriptions, photos and contacts. Readable addresses are kept in `homes.address` only (not in
-`encaja_homes_v1`, logs or alerts) and dropped when they contain a link, email or phone number.
+descriptions, photos and contacts. Readable addresses are kept in `homes.address` and
+shown in `encaja_homes_v1`, never in logs or alerts, and dropped when they contain a link, email or
+phone number (six digits or more with no letter or comma between them).
 
 ## Raw pages
 
@@ -535,6 +536,7 @@ new view, and the old one stays until encaja has moved.
 | `area_m2`, `bedrooms`, `district` | District as the site writes it |
 | `balcony`, `parking`, `pets_allowed`, `furnished` | 1, 0 or null (not stated) |
 | `last_seen_at` | UTC time, ISO 8601 |
+| `address` | Readable address as the site wrote it, or null |
 
 A home is in the view only when all of this is true at the moment it is read:
 

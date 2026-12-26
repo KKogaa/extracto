@@ -164,12 +164,16 @@ test('leaves the address null when absent, blank, non-text, over 300 chars or co
     'Calle Uno 987-654',
     'Av. Ejemplo 987/654/321',
     'Av. Ejemplo 987654321',
+    'Av. Ejemplo 123, tel 987_654_321',
+    'Av. Ejemplo 123, tel 987\u2013654\u2013321',
+    'Av. Ejemplo 123, tel +51*987*654*321',
   ]) {
     assert.equal(normalize({ address }).address, null, String(address));
   }
 
   assert.equal(normalize({ address: 'A'.repeat(300) }).address, 'A'.repeat(300));
   assert.equal(normalize({ address: 'Av. Ejemplo 1234, Dpto 502' }).address, 'Av. Ejemplo 1234, Dpto 502');
+  assert.equal(normalize({ address: 'Av. Ejemplo 1234, 15074' }).address, 'Av. Ejemplo 1234, 15074');
 });
 
 test('still computes addressKey from the unfiltered address when the readable address is dropped', () => {
