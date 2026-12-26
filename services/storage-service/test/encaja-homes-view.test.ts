@@ -94,6 +94,7 @@ test('a permitted whole home for monthly rent has one row with the documented co
     balcony: 1,
     parking: 0,
     furnished: 1,
+    address: 'Av. Inventada 123, piso 4',
     last_seen_at: lastSeenAt,
   });
   await addLink(client, 'full', SEARCH, { first_seen_at: ago(DAY_MS) });
@@ -119,6 +120,7 @@ test('a permitted whole home for monthly rent has one row with the documented co
       pets_allowed: null,
       furnished: 1,
       last_seen_at: lastSeenAt,
+      address: 'Av. Inventada 123, piso 4',
     },
   ]);
 });
@@ -307,6 +309,21 @@ test('a district that may hold a contact or is misencoded is empty', async (t) =
   for (const [index, district] of districts.entries()) await addHome(client, `home-${index}`, { district });
 
   assert.deepEqual((await readView(client)).map(({ district }) => district), [null, null, null, null, 'a'.repeat(60)]);
+});
+
+test('the address is the last column, null when the home has none, and not a fact by itself', async (t) => {
+  const client = await permittedDatabase(t);
+  await addHome(client, 'a-with', { address: 'Calle Imaginaria 456' });
+  await addHome(client, 'b-without');
+  await addHome(client, 'c-address-only', { price_amount: null, price_currency: null, address: 'Calle Imaginaria 789' });
+
+  const rows = await readView(client);
+
+  assert.equal(Object.keys(rows[0]).at(-1), 'address');
+  assert.deepEqual(rows.map(({ code, address }) => [code, address]), [
+    ['a-with', 'Calle Imaginaria 456'],
+    ['b-without', null],
+  ]);
 });
 
 test('without permission dates the view has no rows', async (t) => {

@@ -107,7 +107,7 @@ test('a roommate flag without evidence is refused', async (t) => {
 test('an empty database gets every table, and a second run changes nothing', async (t) => {
   const client = await emptyDatabase(t);
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7]);
   const schema = await schemaOf(client);
   assert.deepEqual(await migrate(client, MIGRATIONS), []);
 
@@ -145,10 +145,10 @@ test('a migration that fails halfway applies nothing and is named', async (t) =>
 
 test('the check names a missing migration and changes nothing', async (t) => {
   const client = await migratedDatabase(t);
-  const later: Migration = { version: 7, name: '007-later', statements: ['CREATE TABLE later (id TEXT)'] };
+  const later: Migration = { version: 8, name: '008-later', statements: ['CREATE TABLE later (id TEXT)'] };
   const schema = await schemaOf(client);
 
-  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 007-later\./);
+  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 008-later\./);
 
   assert.deepEqual(await schemaOf(client), schema);
   await assertMigrated(client, MIGRATIONS);
@@ -188,7 +188,7 @@ test('migration 004 adds an empty address column and leaves existing homes and e
   const viewBefore = await client.execute('SELECT * FROM encaja_homes_v1');
   const homesBefore = (await client.execute('SELECT * FROM homes')).rows.map((row) => ({ ...row }));
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 5, 6]);
+  assert.deepEqual(await migrate(client, MIGRATIONS.slice(0, 6)), [4, 5, 6]);
 
   const viewAfter = await client.execute('SELECT * FROM encaja_homes_v1');
   const homesAfter = (await client.execute('SELECT * FROM homes')).rows.map((row) => ({ ...row }));
@@ -197,11 +197,46 @@ test('migration 004 adds an empty address column and leaves existing homes and e
   assert.deepEqual(homesAfter, homesBefore.map((row) => ({ ...row, address: null })));
 });
 
+test('migration 007 adds the address to encaja_homes_v1 and keeps the rows and columns of a filled database', async (t) => {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS.slice(0, 6));
+  const now = new Date().toISOString();
+  await client.execute(
+    "INSERT INTO search_permissions (search, starts_on, ends_on) VALUES ('example.test/rent', '2020-01-01', '2099-12-31')",
+  );
+  for (const [id, address] of [['a-with', 'Av. Inventada 123'], ['b-without', null]] as const) {
+    await insertHome(client, { home_id: id, price_amount: 1500, price_currency: 'PEN', address, first_seen_at: now, last_seen_at: now });
+    await client.execute({
+      sql: `INSERT INTO home_sources (domain, listing_id, home_id, url, active, first_seen_at, last_seen_at)
+        VALUES ('example.test', ?, ?, 'https://example.test/x', 1, ?, ?)`,
+      args: [id, id, now, now],
+    });
+    await client.execute({
+      sql: "INSERT INTO home_source_searches (domain, listing_id, search) VALUES ('example.test', ?, 'example.test/rent')",
+      args: [id],
+    });
+  }
+  const readView = async () => {
+    const { columns, rows } = await client.execute('SELECT * FROM encaja_homes_v1 ORDER BY code');
+    return { columns, rows: rows.map((row) => ({ ...row })) };
+  };
+  const before = await readView();
+
+  assert.deepEqual(await migrate(client, MIGRATIONS), [7]);
+
+  const after = await readView();
+  assert.deepEqual(after.columns, [...before.columns, 'address']);
+  assert.deepEqual(after.rows, [
+    { ...before.rows[0], address: 'Av. Inventada 123' },
+    { ...before.rows[1], address: null },
+  ]);
+});
+
 test('migration 005 can be applied before 004 and 004 applies afterwards', async (t) => {
   const client = await emptyDatabase(t);
   const withoutFourth = MIGRATIONS.filter(({ version }) => version !== 4);
 
-  assert.deepEqual(await migrate(client, withoutFourth), [1, 2, 3, 5, 6]);
+  assert.deepEqual(await migrate(client, withoutFourth), [1, 2, 3, 5, 6, 7]);
   assert.deepEqual(await migrate(client, MIGRATIONS), [4]);
   await assertMigrated(client, MIGRATIONS);
 });

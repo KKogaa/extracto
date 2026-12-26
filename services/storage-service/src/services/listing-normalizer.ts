@@ -57,7 +57,7 @@ const CONTACT_DIGITS = 6;
 const NUMBER_TEXT = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/;
 const ISO_DATE = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/;
 const LINK_OR_EMAIL = /@|:\/\/|www\.|\S\.\p{L}{2,}/iu;
-const PHONE_NUMBER = /\p{Nd}(?:[\s()./-]*\p{Nd}){5,}/u;
+const PHONE_NUMBER = /\p{Nd}(?:[^\p{L}\p{N},]*\p{Nd}){5,}/u;
 
 export function normalizeListings(candidates: ListingCandidate[]): {
   listings: RealEstateListing[];
