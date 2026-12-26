@@ -538,3 +538,23 @@ test('reads fridge and washing machine from labels and handles contradictions an
   assert.equal(readCode([], undefined, 'Incluye lavadora. Refrigeradora: sí'), '_yy');
   assert.equal(readCode([], undefined, 'No incluye:\n- Servicios\n- Lavadora'), '___');
 });
+
+test('handles review regressions for negated neighbors, starting labels, small fridges, and room furniture', () => {
+  assert.equal(readCode([], undefined, 'Incluye refrigeradora pero lavadora no incluida'), '_yn');
+  assert.equal(readCode([], undefined, 'Incluye refrigeradora y muebles no incluidos'), '_y_');
+  assert.equal(readCode([], undefined, 'Con refrigeradora y secadora no incluida'), '_y_');
+  assert.equal(readCode([], undefined, 'Con lavadora y no se incluye cochera'), '__y');
+  assert.equal(readCode([], undefined, 'Lavadora: solo conexión'), '___');
+  assert.equal(readCode([], undefined, 'Lavadora: espacio para instalar'), '___');
+  assert.equal(readCode([], undefined, 'Refrigeradora: traer la suya'), '___');
+  assert.equal(readCode([], undefined, 'Refrigeradora: ninguna'), '___');
+  assert.equal(readCode([], undefined, 'Refrigeradora: 0'), '___');
+  assert.equal(readCode([], undefined, 'Refrigeradora: sin funcionar'), '___');
+  assert.equal(readCode([], undefined, 'Refrigeradora sin instalar'), '___');
+  assert.equal(readCode([], undefined, 'Lavadora: a convenir'), '___');
+  assert.equal(readCode([], undefined, 'Refrigerador pequeño incluido'), '___');
+  assert.equal(readCode([], undefined, 'Refrigerador chico incluido'), '___');
+  assert.equal(readCode([], undefined, 'Departamento con refri pequeño'), '___');
+  assert.equal(readCode([], undefined, 'Departamento amoblado. Cocina amoblada opcional'), 'y__');
+  assert.equal(readCode([], undefined, 'Refrigeradora y lavadora'), '___');
+});

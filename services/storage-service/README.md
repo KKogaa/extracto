@@ -309,10 +309,11 @@ together, sentence by sentence:
 - "Amoblado", "totalmente amoblado" and "amueblado" give 1. "Sin muebles", "sin amoblar" and "no
   amoblado" give 0.
 - A fridge (`refrigeradora`, `refrigerador`, `refri`, `nevera`) or washing machine (`lavadora`,
-  `lavaseca`, `lavadora-secadora`) gives 1 when affirmed ("con", "incluye", "tiene", "equipado",
-  "amoblado", `:`, "incluida" after, or opening the sentence or label), and 0 when denied directly or
-  joined by "ni", "y" or "o" without a comma between. "Sin línea blanca" and "no incluye línea blanca"
-  give 0 for both; "con línea blanca" alone states neither.
+  `lavaseca`, `lava seca`, `lavasecadora`, optionally followed by `secadora` with a space, `-` or `/`)
+  gives 1 when affirmed ("con", "incluye", "tiene", "equipado", "amoblado", `:`, "incluida" after, or
+  opening the sentence or label), and 0 when denied directly or joined by "ni", "y" or "o" without a
+  comma between. "Sin línea blanca" and "no incluye línea blanca" give 0 for both; "con línea blanca"
+  alone states neither.
 - A space, connection or outlet ("espacio para lavadora", "conexión para lavadora", "punto de
   lavadora"), laundry terms ("lavandería", "área de lavado", "centro de lavado"), shared appliances
   ("de uso común", "en la azotea", "el edificio cuenta con…"), and other appliances ("frigobar",

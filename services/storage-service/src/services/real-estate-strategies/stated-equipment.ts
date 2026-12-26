@@ -57,7 +57,7 @@ const EQUIPMENT: Record<Equipment, Words> = {
     deniedAs: 'linea blanca',
     notThis: [
       'mini ?(?:refri|refrigerador|refrigeradora|nevera)',
-      '(?:refri|refrigerador|refrigeradora|nevera) (?:de vinos|tipo frigobar|pequena|chica)',
+      '(?:refri|refrigerador|refrigeradora|nevera) (?:de vinos|tipo frigobar|pequen[oa]|chic[oa])',
     ],
   },
   washingMachine: {
@@ -105,8 +105,10 @@ const NOT_INCLUDED_AFTER = /^ no (?:(?:estan? )?incluid[oa]s?|se incluyen?)(?:$|
 const DENIED_BEFORE = /\b(?:no|ni|sin|nunca|tampoco)\b/;
 const DENIED_AFTER = /^(?: ?[-:=/])? ?no\b(?! incluye)|\bno (?:(?:estan? )?incluid|se incluye)/;
 const ITEM_DENIED_AFTER = /^(?: ?[-:=/])? ?no\b(?! incluye)/;
-const ITEM_NOT_INCLUDED_AFTER = /^[^,]*?\bno (?:(?:estan? )?incluid[oa]s?|se incluye)/;
+const ITEM_NOT_INCLUDED_AFTER = /^ no (?:(?:estan? )?incluid[oa]s?|se incluye)\b/;
 const ITEM_INCLUDED_AFTER = /^[^,]*? incluid[oa]s?\b/;
+const ITEM_STARTS_AFTER =
+  /^(?:$|(?:: ?|[-=] ?)?si(?:$|,)|(?:, [a-z]{1,20}){0,3}(?: (?:y|e) [a-z]{1,20})? incluid[oa]s?(?:$|,))/;
 const ITEM_PLACE =
   '(?:espacios?|zonas?|areas?|lugar|sitio|ambiente|cuarto|closet|puntos?|tomas?|conexion(?:es)?|instalacion(?:es)?|salidas?|desague|mueble|nicho)';
 const ITEM_JOIN = '(?:, | y | e | o | ni )';
@@ -205,21 +207,21 @@ function agreed(readings: Set<Reading>): boolean | undefined {
 }
 
 function readSentence({ text, unclear }: Sentence, forms: Forms): Reading[] {
-  const { words, mention, notThis } = forms;
+  const { words, mention, notThis, aboutARoom } = forms;
   const own = text.replace(ROOM_COUNT, '#').replace(notThis, '~');
-  if (!mention.test(own)) return [];
-  if (unclear || DOUBT.test(own)) return ['unclear'];
+  const clean = aboutARoom ? own.replace(aboutARoom, '~') : own;
+  if (!mention.test(clean)) return [];
+  if (unclear || DOUBT.test(clean)) return ['unclear'];
 
   return [
-    ...readQualityForm(own, forms),
+    ...readQualityForm(clean, forms),
     ...(forms.itemPattern ? readItem(own, forms.itemPattern, true) : []),
     ...(words.item && forms.deniedItemPattern ? readItem(own, forms.deniedItemPattern, false) : []),
   ];
 }
 
-function readQualityForm(own: string, { words, aboutARoom, accepted }: Forms): Reading[] {
+function readQualityForm(clean: string, { words, aboutARoom, accepted }: Forms): Reading[] {
   if (!words.quality || !aboutARoom || !accepted) return [];
-  const clean = own.replace(aboutARoom, '~');
   const qualityMention = new RegExp(
     `\\b(?:semi)?(?:${words.quality}|${words.infinitive}|${words.deniedAs})\\b`,
     'g',
@@ -254,7 +256,7 @@ function readItem(text: string, item: RegExp, canAffirm: boolean): Reading[] {
       );
       if (denial > affirmation) return readDeniedItem(before.slice(denial), after);
       if (!canAffirm) return undefined;
-      const starts = /^(?:(?:el|la|un|una) )?$/.test(before) && after !== ':';
+      const starts = /^(?:(?:el|la|un|una) )?$/.test(before) && ITEM_STARTS_AFTER.test(after);
       return affirmation >= 0 || starts || ITEM_INCLUDED_AFTER.test(after) ? 'yes' : undefined;
     })
     .filter((reading): reading is Reading => reading !== undefined);
