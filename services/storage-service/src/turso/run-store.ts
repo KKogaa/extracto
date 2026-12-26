@@ -6,7 +6,6 @@ export interface DistrictRun {
   startedAt: string;
   open: boolean;
   reason: string | null;
-  /** Null for a district judged before page counts were kept. */
   pages: { expected: number; failed: number; missing: number } | null;
 }
 
@@ -15,10 +14,13 @@ export interface HomeCounts {
   newHomes: number;
 }
 
+const FIRST_SHOWN_BY_SITE = `EXISTS (
+  SELECT 1 FROM home_sources WHERE home_sources.home_id = homes.home_id
+    AND domain = :site AND home_sources.first_seen_at = homes.first_seen_at)`;
+
 export class TursoRunStore {
   constructor(private readonly client: Client) {}
 
-  // An open district has no counts yet: its recorded pages are counted, and the next one is missing.
   async districtsStartedSince(since: string): Promise<DistrictRun[]> {
     const { rows } = await this.client.execute({
       sql: `SELECT collections.search, collections.started_at, state, reason,
@@ -41,16 +43,13 @@ export class TursoRunStore {
     return rows.map((row) => ({ site: String(row.site), startedAt: String(row.started_at) }));
   }
 
-  // A home is new to a run of a site when the site's own link is as old as the home.
   async countHomes(site: string, from: string, to: string): Promise<HomeCounts> {
     const { rows } = await this.client.execute({
       sql: `SELECT
           (SELECT COUNT(*) FROM home_sources
             WHERE domain = :site AND last_seen_at >= :from AND last_seen_at < :to) AS listings_saved,
           (SELECT COUNT(*) FROM homes
-            WHERE first_seen_at >= :from AND first_seen_at < :to AND EXISTS (
-              SELECT 1 FROM home_sources WHERE home_sources.home_id = homes.home_id
-                AND domain = :site AND home_sources.first_seen_at = homes.first_seen_at)) AS new_homes`,
+            WHERE first_seen_at >= :from AND first_seen_at < :to AND ${FIRST_SHOWN_BY_SITE}) AS new_homes`,
       args: { site, from, to },
     });
     return { listingsSaved: Number(rows[0].listings_saved), newHomes: Number(rows[0].new_homes) };
@@ -100,7 +99,6 @@ export class TursoRunStore {
 
 function readDistrict(row: Row): DistrictRun {
   const open = row.state === 'open';
-  const unfinished = { expected: Number(row.recorded) + 1, failed: Number(row.problems), missing: 1 };
   const judged =
     row.pages_expected === null
       ? null
@@ -110,7 +108,16 @@ function readDistrict(row: Row): DistrictRun {
     startedAt: String(row.started_at),
     open,
     reason: row.reason === null ? null : String(row.reason),
-    pages: open ? unfinished : judged,
+    pages: open ? countsOfOpenDistrict(row) : judged,
+  };
+}
+
+function countsOfOpenDistrict(row: Row): NonNullable<DistrictRun['pages']> {
+  const nextPageNotRecorded = 1;
+  return {
+    expected: Number(row.recorded) + nextPageNotRecorded,
+    failed: Number(row.problems),
+    missing: nextPageNotRecorded,
   };
 }
 

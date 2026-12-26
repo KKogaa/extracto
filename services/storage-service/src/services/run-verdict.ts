@@ -33,7 +33,6 @@ export interface DistrictProblem {
   pages: number;
 }
 
-// Reasons can quote addresses and errors, so an alert only ever holds one of these fixed texts.
 const SHORT_REASONS: [pattern: RegExp, reason: (match: RegExpMatchArray) => string][] = [
   [/was not accepted/, () => 'a next page was not accepted'],
   [/did not finish/, () => 'the run did not finish in time'],

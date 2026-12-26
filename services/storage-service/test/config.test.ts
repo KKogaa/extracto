@@ -43,7 +43,7 @@ test('under npm test the database is in memory, and the raw page settings come f
     deadlineMs: 6 * 60 * 60 * 1000,
     minEarlierRuns: 3,
     minMedianNewHomes: 10,
-    settleMs: 30 * 60 * 1000,
+    submissionSettleMs: 30 * 60 * 1000,
     lookbackMs: 48 * 60 * 60 * 1000,
   });
 });

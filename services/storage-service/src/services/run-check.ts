@@ -7,7 +7,7 @@ const OPEN_REASON = 'the run did not finish';
 
 export interface RunCheckSettings extends RunLimits {
   deadlineMs: number;
-  settleMs: number;
+  submissionSettleMs: number;
   lookbackMs: number;
 }
 
@@ -39,12 +39,11 @@ export class RunCheck extends PassLoop {
   }
 
   protected async pass(): Promise<void> {
-    for (const run of await this.runsToSummarize()) await this.summarize(run);
+    for (const run of await this.runsToSummarizeOldestFirst()) await this.summarize(run);
     for (const alert of await this.runs.unsentAlerts()) await this.send(alert);
   }
 
-  // Oldest first, so each run is compared with every run before it.
-  private async runsToSummarize(): Promise<Run[]> {
+  private async runsToSummarizeOldestFirst(): Promise<Run[]> {
     const since = new Date(this.now().getTime() - this.settings.lookbackMs).toISOString();
     const done = new Set((await this.runs.summarizedSince(since)).map(keyOf));
     const districts = await this.runs.districtsStartedSince(since);
@@ -53,12 +52,11 @@ export class RunCheck extends PassLoop {
       .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   }
 
-  // Districts appear one by one while a run is submitted, so a run is not over before it has settled.
   private isOver({ startedAt, districts }: Run): boolean {
     const age = this.now().getTime() - Date.parse(startedAt);
     if (districts.some(({ pages }) => pages === null)) return false;
     if (age >= this.settings.deadlineMs) return true;
-    return age >= this.settings.settleMs && districts.every(({ open }) => !open);
+    return age >= this.settings.submissionSettleMs && districts.every(({ open }) => !open);
   }
 
   private async summarize({ site, startedAt, districts }: Run): Promise<void> {
@@ -84,13 +82,16 @@ export class RunCheck extends PassLoop {
     try {
       await this.channel.send(alert);
     } catch (error) {
-      // Only the error's name: a channel's message may quote the address it sends to, secret included.
-      const name = error instanceof Error ? error.name : typeof error;
-      console.error(`The alert for the ${alert.site} run of ${alert.startedAt} was not sent (${name}), trying again`);
+      console.error(`The alert for the ${alert.site} run of ${alert.startedAt} was not sent (${errorNameOnly(error)}), trying again`);
       return;
     }
     await this.runs.markSent(alert, this.now());
   }
+}
+
+// The message is left out: a channel's may quote the address it sends to, secret included.
+function errorNameOnly(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
 }
 
 function keyOf({ site, startedAt }: { site: string; startedAt: string }): string {

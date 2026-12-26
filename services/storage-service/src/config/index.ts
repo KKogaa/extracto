@@ -51,7 +51,7 @@ export const CONFIG = {
     deadlineMs: Number(process.env.RUN_ALERT_DEADLINE_HOURS || 6) * 60 * 60 * 1000,
     minEarlierRuns: 3,
     minMedianNewHomes: 10,
-    settleMs: 30 * 60 * 1000,
+    submissionSettleMs: 30 * 60 * 1000,
     lookbackMs: 48 * 60 * 60 * 1000,
   },
 } as const;

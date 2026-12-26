@@ -11,7 +11,7 @@ const SETTINGS = {
   minEarlierRuns: 3,
   minMedianNewHomes: 10,
   deadlineMs: 6 * 60 * 60 * 1000,
-  settleMs: 30 * 60 * 1000,
+  submissionSettleMs: 30 * 60 * 1000,
   lookbackMs: 48 * 60 * 60 * 1000,
 };
 const STARTED = '2026-01-02T00:00:00.000Z';
@@ -61,6 +61,15 @@ test('a judged run is summarized after it has settled, and alerts once', async (
   assert.equal(saved.length, 1);
   assert.deepEqual(saved[0].summary.pages, { expected: 4, read: 2, failed: 2, missing: 0 });
   assert.deepEqual(sent.map(({ flags }) => flags), [[{ kind: 'mostly_failed', reason: 'the page timed out' }]]);
+});
+
+test('older runs are summarized first, so later ones are compared with them', async (t) => {
+  const earlier = { ...district('a', 0), startedAt: '2026-01-01T12:00:00.000Z' };
+  const { saved, check } = setUp(t, [district('a', 0), earlier]);
+
+  await check(30).run();
+
+  assert.deepEqual(saved.map(({ summary }) => summary.startedAt), [earlier.startedAt, STARTED]);
 });
 
 test('a run with an open district waits for the deadline', async (t) => {
