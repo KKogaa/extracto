@@ -1,4 +1,5 @@
 import type { Client, Row } from '@libsql/client';
+import type { PagePhotoCounts } from '../services/photo-counts';
 import type { RunAlert, RunFlag, RunSummary } from '../services/run-verdict';
 
 export interface DistrictRun {
@@ -53,6 +54,15 @@ export class TursoRunStore {
       args: { site, from, to },
     });
     return { listingsSaved: Number(rows[0].listings_saved), newHomes: Number(rows[0].new_homes) };
+  }
+
+  async photoCounts(searches: string[], startedAt: string): Promise<PagePhotoCounts[]> {
+    const { rows } = await this.client.execute({
+      sql: `SELECT pages.value AS counts FROM collections, json_each(collections.photo_counts) AS pages
+        WHERE started_at = ? AND search IN (SELECT value FROM json_each(?))`,
+      args: [startedAt, JSON.stringify(searches)],
+    });
+    return rows.map(({ counts }) => JSON.parse(String(counts)));
   }
 
   async newHomesBefore(site: string, startedAt: string): Promise<number[]> {
