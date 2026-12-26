@@ -127,6 +127,8 @@ test('a permitted private room has one row with the documented columns and no be
       tenant_preference: 'solo mujeres',
       last_seen_at: lastSeenAt,
       address: 'Calle Inventada 123',
+      fridge: null,
+      washing_machine: null,
     },
   ]);
 });
@@ -197,6 +199,25 @@ test('contact links and phone-like addresses are null while the room stays', asy
     [
       ['contact-url', null, 'Av. Inventada 12'],
       ['phone-address', 'https://one.example.test/phone-address', null],
+    ],
+  );
+});
+
+test('fridge and washing_machine are the last columns, hold 1, 0 or null, and are not facts by themselves', async (t) => {
+  const client = await permittedDatabase(t);
+  await addRoom(client, 'a-stated', { fridge: 1, washing_machine: 0 });
+  await addRoom(client, 'b-unstated');
+  await addRoom(client, 'c-fridge-only', { price_amount: null, price_currency: null, fridge: 1 });
+  await addRoom(client, 'd-washer-only', { price_amount: null, price_currency: null, washing_machine: 0 });
+
+  const rows = await readView(client);
+
+  assert.deepEqual(Object.keys(rows[0]).slice(-2), ['fridge', 'washing_machine']);
+  assert.deepEqual(
+    rows.map(({ code, fridge, washing_machine }) => [code, fridge, washing_machine]),
+    [
+      ['a-stated', 1, 0],
+      ['b-unstated', null, null],
     ],
   );
 });

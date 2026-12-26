@@ -1,13 +1,14 @@
 import { plain } from './labelled-facts';
 import { LIMA_DISTRICTS } from './lima-districts';
 
-type Equipment = 'furnished';
+type Equipment = 'furnished' | 'fridge' | 'washingMachine';
 type Reading = 'yes' | 'no' | 'mentioned' | 'unclear';
 
 interface Words {
-  quality: string;
-  infinitive: string;
-  item: string;
+  quality?: string;
+  infinitive?: string;
+  item?: string;
+  deniedAs?: string;
   notThis: string[];
 }
 
@@ -17,9 +18,13 @@ interface Sentence {
 }
 
 interface Forms {
+  words: Words;
   mention: RegExp;
-  aboutARoom: RegExp;
-  accepted: [reading: Reading, said: RegExp, after: RegExp][];
+  notThis: RegExp;
+  aboutARoom?: RegExp;
+  accepted?: [reading: Reading, said: RegExp, after: RegExp][];
+  itemPattern?: RegExp;
+  deniedItemPattern?: RegExp;
 }
 
 export interface AdvertTexts {
@@ -41,11 +46,24 @@ const EQUIPMENT: Record<Equipment, Words> = {
   furnished: {
     quality: '(?:amoblad|amueblad)[oa]',
     infinitive: '(?:amoblar|amueblar)',
-    item: '(?:muebles|mobiliario)',
+    deniedAs: '(?:muebles|mobiliario)',
     notThis: [
       `(?:muebles|mobiliario) (?:del?|en|para) ${ARTICLE}(?:${ROOM}|banos|dormitorios|melamin[ae])`,
       'muebles (?:altos|bajos|empotrados)(?: y (?:altos|bajos))?',
     ],
+  },
+  fridge: {
+    item: '(?:refri|refrigerador|refrigeradora|nevera)',
+    deniedAs: 'linea blanca',
+    notThis: [
+      'mini ?(?:refri|refrigerador|refrigeradora|nevera)',
+      '(?:refri|refrigerador|refrigeradora|nevera) (?:de vinos|tipo frigobar|pequen[oa]|chic[oa])',
+    ],
+  },
+  washingMachine: {
+    item: '(?:lavadora|lavaseca|lava ?seca|lavasecadora)(?:[ /-]secadora)?',
+    deniedAs: 'linea blanca',
+    notThis: ['lavadora de (?:platos|vajilla)'],
   },
 };
 
@@ -86,6 +104,25 @@ const AFTER_NO = new RegExp(`^(?:$|,| ni | y sin | con | #| en (?:alquiler|renta
 const NOT_INCLUDED_AFTER = /^ no (?:(?:estan? )?incluid[oa]s?|se incluyen?)(?:$|,)/;
 const DENIED_BEFORE = /\b(?:no|ni|sin|nunca|tampoco)\b/;
 const DENIED_AFTER = /^(?: ?[-:=/])? ?no\b(?! incluye)|\bno (?:(?:estan? )?incluid|se incluye)/;
+const ITEM_DENIED_AFTER = /^(?: ?[-:=/])? ?no\b(?! incluye)/;
+const ITEM_NOT_INCLUDED_AFTER = /^ no (?:(?:estan? )?incluid[oa]s?|se incluye)\b/;
+const ITEM_INCLUDED_AFTER = /^[^,]*? incluid[oa]s?\b/;
+const ITEM_STARTS_AFTER =
+  /^(?:$|(?:: ?|[-=] ?)?si(?:$|,)|(?:, [a-z]{1,20}){0,3}(?: (?:y|e) [a-z]{1,20})? incluid[oa]s?(?:$|,))/;
+const ITEM_PLACE =
+  '(?:espacios?|zonas?|areas?|lugar|sitio|ambiente|cuarto|closet|puntos?|tomas?|conexion(?:es)?|instalacion(?:es)?|salidas?|desague|mueble|nicho)';
+const ITEM_JOIN = '(?:, | y | e | o | ni )';
+const ITEM_ARTICLE = '(?:(?:el|la|los|las|un|una|tu|su) )?';
+const SHARED_BEFORE =
+  /\b(?:edificio|condominio|residencial|torre|areas? comun(?:es)?|zonas? comun(?:es)?)(?: [a-z]+)? (?:con|cuenta|tiene|ofrece|incluye|dispone|posee)\b|\b(?:areas|zonas) comunes\b/;
+const SHARED_AFTER =
+  /^[^,]*?\b(?:comun|comunes|comunitari[oa]s?|compartid[oa]s?|del? (?:el )?(?:edificio|condominio)|en (?:el |la )?(?:edificio|condominio|azotea|sotano))\b/;
+const NOT_PHRASE =
+  '(?:sin|no (?:se )?(?:incluye|incluyen|cuenta con|tiene|viene con|trae|hay|posee|dispone de|esta|es))';
+const NOT_BEFORE = new RegExp(`\\b${NOT_PHRASE}:? `, 'g');
+const NOT_START = new RegExp(`^${NOT_PHRASE}:? `);
+const AFFIRMS =
+  /\b(?:con|incluye|incluyen|incluid[oa]s?|tiene|trae|equipad[oa]|amoblad[oa]|amueblad[oa]|cuenta|viene|hay|posee|dispone|dejo|dejamos)\b|:/g;
 
 const DOUBT = new RegExp(
   [
@@ -169,31 +206,99 @@ function agreed(readings: Set<Reading>): boolean | undefined {
   return readings.has('no') && !readings.has('mentioned') ? false : undefined;
 }
 
-function readSentence({ text, unclear }: Sentence, { mention, aboutARoom, accepted }: Forms): Reading[] {
-  const own = text.replace(ROOM_COUNT, '#').replace(aboutARoom, '~');
-  const mentions = [...own.matchAll(mention)];
-  if (mentions.length > 0 && (unclear || DOUBT.test(own))) return ['unclear'];
+function readSentence({ text, unclear }: Sentence, forms: Forms): Reading[] {
+  const { words, mention, notThis, aboutARoom } = forms;
+  const own = text.replace(ROOM_COUNT, '#').replace(notThis, '~');
+  const clean = aboutARoom ? own.replace(aboutARoom, '~') : own;
+  if (!mention.test(clean)) return [];
+  if (unclear || DOUBT.test(clean)) return ['unclear'];
 
-  return mentions.map(({ 0: match, index }) => {
-    const before = own.slice(0, index);
-    const after = own.slice(index + match.length);
+  return [
+    ...readQualityForm(clean, forms),
+    ...(forms.itemPattern ? readItem(own, forms.itemPattern, true) : []),
+    ...(words.item && forms.deniedItemPattern ? readItem(own, forms.deniedItemPattern, false) : []),
+  ];
+}
+
+function readQualityForm(clean: string, { words, aboutARoom, accepted }: Forms): Reading[] {
+  if (!words.quality || !aboutARoom || !accepted) return [];
+  const qualityMention = new RegExp(
+    `\\b(?:semi)?(?:${words.quality}|${words.infinitive}|${words.deniedAs})\\b`,
+    'g',
+  );
+  return [...clean.matchAll(qualityMention)].map(({ 0: match, index }) => {
+    const before = clean.slice(0, index);
+    const after = clean.slice(index + match.length);
     const known = accepted.find(([, said, next]) => said.test(before + match) && next.test(after));
     if (known) return known[0];
     return DENIED_BEFORE.test(before) || DENIED_AFTER.test(after) ? 'unclear' : 'mentioned';
   });
 }
 
-function formsOf({ quality, infinitive, item, notThis }: Words): Forms {
-  const denied = `sin (?:${infinitive}|${quality}|${item})|no (?:(?:esta|es|viene|se alquila|se entrega) )?${quality}`;
-  const missing = `(?:${NOT_INCLUDED}|no (?:tiene|trae|cuenta con|viene con) )${ARTICLE}${item}`;
+function readItem(text: string, item: RegExp, canAffirm: boolean): Reading[] {
+  const source = item.source;
+  const place = new RegExp(
+    `\\b(?:${ITEM_PLACE}(?: [a-z]+){0,3}? (?:para|de|a)|${ITEM_PLACE}|para) ${ITEM_ARTICLE}(?:[a-z]{1,20}${ITEM_JOIN}${ITEM_ARTICLE}){0,4}${source}\\b`,
+    'g',
+  );
+  const rest = text.replace(place, '#');
+  return [...rest.matchAll(new RegExp(`\\b${source}\\b`, 'g'))]
+    .map((match): Reading | undefined => {
+      const before = rest.slice(0, match.index);
+      const after = rest.slice(match.index + match[0].length);
+      if (SHARED_BEFORE.test(before) || SHARED_AFTER.test(after)) return undefined;
+      if (ITEM_NOT_INCLUDED_AFTER.test(after)) return 'no';
+      if (ITEM_DENIED_AFTER.test(after)) return 'unclear';
+      const denial = lastMatch(before, NOT_BEFORE);
+      const affirmation = lastMatch(
+        before.replace(NOT_BEFORE, (found) => '~'.repeat(found.length)),
+        AFFIRMS,
+      );
+      if (denial > affirmation) return readDeniedItem(before.slice(denial), after);
+      if (!canAffirm) return undefined;
+      const starts = /^(?:(?:el|la|un|una) )?$/.test(before) && ITEM_STARTS_AFTER.test(after);
+      return affirmation >= 0 || starts || ITEM_INCLUDED_AFTER.test(after) ? 'yes' : undefined;
+    })
+    .filter((reading): reading is Reading => reading !== undefined);
+}
+
+function readDeniedItem(fromDenial: string, after: string): Reading {
+  if (/^ (?:esta )?incluid/.test(after)) return 'unclear';
+  const between = fromDenial.replace(NOT_START, '');
+  const direct = new RegExp(`^${ITEM_ARTICLE}$`).test(between);
+  const joined =
+    / ni (?:(?:el|la|un|una) )?$/.test(between) ||
+    /^[^,]* (?:y|e|o) (?:(?:el|la|un|una) )?$/.test(between) ||
+    (/, (?:(?:el|la|un|una) )?$/.test(between) && /^[^.]* ni /.test(after));
+  return direct || joined ? 'no' : 'unclear';
+}
+
+function lastMatch(text: string, words: RegExp): number {
+  return [...text.matchAll(words)].at(-1)?.index ?? -1;
+}
+
+function formsOf(words: Words): Forms {
+  const { quality, infinitive, item, deniedAs, notThis } = words;
+  const names = [quality, infinitive, item, deniedAs].filter(Boolean).join('|');
+  const base: Forms = {
+    words,
+    mention: new RegExp(`\\b(?:semi)?(?:${names})\\b`),
+    notThis: new RegExp(`\\b(?:${notThis.join('|')})\\b`, 'g'),
+    ...(item && { itemPattern: new RegExp(item) }),
+    ...(deniedAs && { deniedItemPattern: new RegExp(deniedAs) }),
+  };
+  if (!quality || !infinitive || !deniedAs) return base;
+
+  const denied = `sin (?:${infinitive}|${quality}|${deniedAs})|no (?:(?:esta|es|viene|se alquila|se entrega) )?${quality}`;
+  const missing = `(?:${NOT_INCLUDED}|no (?:tiene|trae|cuenta con|viene con) )${ARTICLE}${deniedAs}`;
   return {
-    mention: new RegExp(`\\b(?:semi)?(?:${quality}|${infinitive}|${item})\\b`, 'g'),
-    aboutARoom: new RegExp(`\\b(?:${notThis.join('|')}|${ROOM}(?: esta| es)? ${quality})\\b`, 'g'),
+    ...base,
+    aboutARoom: new RegExp(`\\b(?:${ROOM}(?: esta| es)? ${quality})\\b`, 'g'),
     accepted: [
       ['yes', new RegExp(`${LEAD}${quality}$`), AFTER_YES],
       ['no', new RegExp(`${LEAD}(?:${denied}|${missing})$`), AFTER_NO],
-      ['no', new RegExp(`${LEAD}${ARTICLE}${item}$`), NOT_INCLUDED_AFTER],
-      ['mentioned', new RegExp(`, (?:con|incluye) ${ARTICLE}${item}$`), /^(?:$|,)/],
+      ['no', new RegExp(`${LEAD}${ARTICLE}${deniedAs}$`), NOT_INCLUDED_AFTER],
+      ['mentioned', new RegExp(`, (?:con|incluye) ${ARTICLE}${deniedAs}$`), /^(?:$|,)/],
     ],
   };
 }

@@ -149,6 +149,26 @@ for (const { name, domain } of SITES) {
     assert.doesNotMatch(output, /Titulillo|Textillo|amoblado/i);
   });
 
+  test(`${name}: reads fridge and washing machine for rentals, leaves sales empty, and logs no text`, () => {
+    const log = mock.method(console, 'log', () => {});
+    const sale = { ...home, url: '/inmueble/venta-invented', description: 'Incluye refrigeradora y lavadora' };
+
+    const rentalResult = extract(
+      jsonLd({ ...home, name: 'Titulillo', description: 'Incluye refrigeradora y sin lavadora. Textillo inventado' }),
+    );
+    const [rental] = rentalResult.listings;
+    const [saleListing] = extract(jsonLd(sale)).listings;
+    const [amenityRental] = extract(
+      jsonLd({ ...home, amenityFeature: [{ name: 'Refrigeradora', value: true }, { name: 'Lavadora', value: false }] }),
+    ).listings;
+
+    assert.deepEqual([rental.fridge, rental.washingMachine], [true, false]);
+    assert.deepEqual([amenityRental.fridge, amenityRental.washingMachine], [true, false]);
+    assert.deepEqual([saleListing.fridge, saleListing.washingMachine], [null, null]);
+    const output = JSON.stringify([rentalResult, log.mock.calls.map((call) => call.arguments)]);
+    assert.doesNotMatch(output, /Titulillo|Textillo|refrigeradora|lavadora/i);
+  });
+
   test(`${name}: reports a block that is not valid JSON next to readable listings`, () => {
     const { listings, rejections } = extract(`${PAGE}<script type="application/ld+json">{ not json</script>`);
 
@@ -181,5 +201,5 @@ for (const { name, domain } of SITES) {
 }
 
 test('each structured data site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 3);
+  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 4);
 });

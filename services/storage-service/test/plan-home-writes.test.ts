@@ -20,6 +20,8 @@ const listing = (facts: Partial<RealEstateListing> = {}): RealEstateListing => (
   parking: null,
   petsAllowed: null,
   furnished: null,
+  fridge: null,
+  washingMachine: null,
   publishedAt: null,
   rentalUnit: 'whole_home',
   roommateOption: null,
@@ -107,6 +109,26 @@ test('two sites that disagree about furniture stay one home, which says what the
 
   const [silent] = homesAfter(plan([again], 6, listing({ furnished: null }), elsewhere({ furnished: null })));
   assert.equal(silent.furnished, true);
+});
+
+test('two sites that disagree about fridge or washing machine stay one home, which says what the first one says', () => {
+  const [home] = sharedHome();
+
+  const [silentLead] = homesAfter(plan([home], 3, elsewhere({ fridge: false, washingMachine: true })));
+  assert.deepEqual([silentLead.fridge, silentLead.washingMachine], [false, true]);
+
+  const [led] = homesAfter(plan([silentLead], 4, listing({ fridge: true, washingMachine: false })));
+  const later = plan([led], 5, elsewhere({ fridge: false, washingMachine: true }));
+  const [again] = homesAfter(later);
+  assert.deepEqual(
+    [again.fridge, again.washingMachine, linkIds(again), later.newHomes],
+    [true, false, ['900000001', '800000001'], []],
+  );
+
+  const [silent] = homesAfter(
+    plan([again], 6, listing({ fridge: null, washingMachine: null }), elsewhere({ fridge: null, washingMachine: null })),
+  );
+  assert.deepEqual([silent.fridge, silent.washingMachine], [true, false]);
 });
 
 test('a card from a list page keeps what the listing page said and updates the price', () => {

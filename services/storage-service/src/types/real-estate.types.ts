@@ -22,6 +22,8 @@ export interface RealEstateListing {
   parking: boolean | null;
   petsAllowed: boolean | null;
   furnished: boolean | null;
+  fridge: boolean | null;
+  washingMachine: boolean | null;
   publishedAt: string | null;
   rentalUnit: 'whole_home' | 'private_room' | 'shared_room' | 'unknown';
   roommateOption: boolean | null;

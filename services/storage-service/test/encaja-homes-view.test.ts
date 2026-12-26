@@ -121,6 +121,8 @@ test('a permitted whole home for monthly rent has one row with the documented co
       furnished: 1,
       last_seen_at: lastSeenAt,
       address: 'Av. Inventada 123, piso 4',
+      fridge: null,
+      washing_machine: null,
     },
   ]);
 });
@@ -311,7 +313,26 @@ test('a district that may hold a contact or is misencoded is empty', async (t) =
   assert.deepEqual((await readView(client)).map(({ district }) => district), [null, null, null, null, 'a'.repeat(60)]);
 });
 
-test('the address is the last column, null when the home has none, and not a fact by itself', async (t) => {
+test('fridge and washing_machine are the last columns, hold 1, 0 or null, and are not facts by themselves', async (t) => {
+  const client = await permittedDatabase(t);
+  await addHome(client, 'a-stated', { fridge: 1, washing_machine: 0 });
+  await addHome(client, 'b-unstated');
+  await addHome(client, 'c-fridge-only', { price_amount: null, price_currency: null, fridge: 1 });
+  await addHome(client, 'd-washer-only', { price_amount: null, price_currency: null, washing_machine: 0 });
+
+  const rows = await readView(client);
+
+  assert.deepEqual(Object.keys(rows[0]).slice(-2), ['fridge', 'washing_machine']);
+  assert.deepEqual(
+    rows.map(({ code, fridge, washing_machine }) => [code, fridge, washing_machine]),
+    [
+      ['a-stated', 1, 0],
+      ['b-unstated', null, null],
+    ],
+  );
+});
+
+test('the address is null when the home has none, and not a fact by itself', async (t) => {
   const client = await permittedDatabase(t);
   await addHome(client, 'a-with', { address: 'Calle Imaginaria 456' });
   await addHome(client, 'b-without');
@@ -319,7 +340,6 @@ test('the address is the last column, null when the home has none, and not a fac
 
   const rows = await readView(client);
 
-  assert.equal(Object.keys(rows[0]).at(-1), 'address');
   assert.deepEqual(rows.map(({ code, address }) => [code, address]), [
     ['a-with', 'Calle Imaginaria 456'],
     ['b-without', null],

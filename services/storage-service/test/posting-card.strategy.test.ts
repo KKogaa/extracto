@@ -246,8 +246,33 @@ for (const { name, domain } of SITES) {
     const output = JSON.stringify([results, log.mock.calls.map((call) => call.arguments)]);
     assert.doesNotMatch(output, /Titulillo|Textillo|amoblado/i);
   });
+
+  test(`${name}: reads fridge and washing machine for rentals, leaves sales empty, and logs no text`, () => {
+    const log = mock.method(console, 'log', () => {});
+    const sales = RENTALS.replace('alquiler', 'venta');
+    const card = postingCard('/inmueble/invented-900000001').replace(
+      'Aviso inventado',
+      'Incluye refrigeradora y lavadora. Textillo inventado',
+    );
+    const structuredRental = structured({
+      name: 'Titulillo incluye refrigeradora',
+      description: 'Sin lavadora. Textillo inventado',
+    });
+
+    const [cardResult] = new RealEstateExtractorService().extractListings(card, RENTALS).listings;
+    const [structuredResult] = new RealEstateExtractorService().extractListings(structuredRental, RENTALS).listings;
+    const [saleCard] = new RealEstateExtractorService().extractListings(card, sales).listings;
+    const [saleStructured] = new RealEstateExtractorService().extractListings(structuredRental, sales).listings;
+
+    assert.deepEqual([cardResult.fridge, cardResult.washingMachine], [true, true]);
+    assert.deepEqual([structuredResult.fridge, structuredResult.washingMachine], [true, false]);
+    assert.deepEqual([saleCard.fridge, saleCard.washingMachine], [null, null]);
+    assert.deepEqual([saleStructured.fridge, saleStructured.washingMachine], [null, null]);
+    const output = JSON.stringify([cardResult, structuredResult, log.mock.calls.map((call) => call.arguments)]);
+    assert.doesNotMatch(output, /Titulillo|Textillo|refrigeradora|lavadora/i);
+  });
 }
 
 test('each posting card site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 4);
+  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 5);
 });

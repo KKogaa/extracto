@@ -30,7 +30,7 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 3;
+  readonly version = 4;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -52,6 +52,7 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
     const structured = readSchemaOrgListing(entity);
     const operation = findWord(OPERATION_WORDS, [link, title]);
     const equipment = { labels: amenityLabels(entity.amenityFeature), title, description: entity.description };
+    const stated = operation === 'rent' ? readStatedEquipment(equipment) : undefined;
 
     return {
       ...structured,
@@ -62,7 +63,9 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
       propertyType: findWord(PROPERTY_TYPE_WORDS, [type.replace('SingleFamilyResidence', 'House'), title, link]),
       price: readOffer(onlyOne(entity.offers)),
       maintenance: readMaintenance(entity.additionalProperty),
-      furnished: operation === 'rent' ? readStatedEquipment(equipment).furnished : structured.furnished,
+      furnished: operation === 'rent' ? stated?.furnished : structured.furnished,
+      fridge: stated?.fridge,
+      washingMachine: stated?.washingMachine,
       district: readDistrict(entity),
       category: type,
       title,

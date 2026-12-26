@@ -40,6 +40,8 @@ test('reads every fact the page labels', () => {
       parking: null,
       petsAllowed: true,
       furnished: true,
+      fridge: null,
+      washingMachine: null,
       publishedAt: null,
       rentalUnit: 'private_room',
       roommateOption: true,
