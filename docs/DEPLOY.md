@@ -1,9 +1,8 @@
 # Deploying to the Raspberry Pi
 
 Every merge to `master` is a deploy once the [one-time setup](#one-time-setup) is done. That
-includes merges made by unattended agents. The scheduler ships with 0 replicas and no
-permission record ships, so nothing is collected until you
-[turn the scheduler on](#turning-the-scheduler-on).
+includes merges made by unattended agents. The scheduler ships with 1 replica, and no
+permission record ships, so only sites with a permission record on the Pi are collected.
 
 This repo is public: keep passwords, tokens and addresses out of it, its issues and its logs.
 
@@ -196,8 +195,8 @@ than 5 minutes, Flux reports a failure first and success on a later try.
 sudo kubectl -n extracto get pods
 ```
 
-fetch-api, spider-worker, storage-service, `redis-0` and `mongodb-0` must be `Running`, with no
-scheduler until you [turn it on](#turning-the-scheduler-on).
+fetch-api, spider-worker, storage-service, `redis-0`, `mongodb-0` and the scheduler must be
+`Running`.
 
 Nobody has tested MongoDB on this Pi's system, so watch its first start (step 3 of
 [#81](https://github.com/KKogaa/extracto/issues/81)). After 10 minutes the `RESTARTS` column must
@@ -292,19 +291,12 @@ reach encaja: withdraw the source there too.
 
 ## Turning the scheduler on
 
-1. [Add a permission record](#adding-permission-records) for each site whose owner allows
-   collection. The scheduler README lists
-   [the host and paths each plan needs](../services/scheduler/README.md#permission-each-plan-needs).
-2. Test one page per site: open the port as in [step 9](#9-check-the-result) and send one search
-   address of the plan to `/fetch`. The storage-service
-   [log](../services/storage-service/README.md#where-to-see-failures) says how many listings were
-   saved in the database.
-3. In one pull request, set `replicas: 1` in `services/scheduler/k8s/deployment.yaml` and make
-   `deploy/check.sh` and `deploy/check.test.sh`, which require 0, require 1. Also update this page,
-   the main README and the scheduler README, which say the scheduler is off. Merging it starts
-   each enabled plan at its next start time.
+The scheduler is on (`replicas: 1` in `services/scheduler/k8s/deployment.yaml`), so it starts each
+enabled plan at its next start time for any site that has a permission record.
 
-To turn it off, change it back and merge. Flux undoes a manual `kubectl scale`.
+To turn it back off, set `replicas: 0` in `services/scheduler/k8s/deployment.yaml`, make
+`deploy/check.sh` and `deploy/check.test.sh` require 0 instead of 1, update this page, the main
+README and the scheduler README, and merge. Flux undoes a manual `kubectl scale`.
 
 ## Renewing the tokens
 

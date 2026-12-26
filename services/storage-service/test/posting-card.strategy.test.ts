@@ -62,7 +62,11 @@ for (const { name, domain, fixture } of SITES) {
   test(`${name}: sends a page without cards or structured data to review`, async () => {
     const log = mock.method(console, 'log', () => {});
     const save = async () => assert.fail('nothing to save');
-    const outcomes = new JobOutcomeService({ saveProducts: save }, { saveListings: save }, { recordPage: save });
+    const outcomes = new JobOutcomeService(
+      { saveProducts: save, correctProducts: save },
+      { saveListings: save, correctListings: save },
+      { recordPage: save },
+    );
 
     await outcomes.recordFetched({ jobId: 'job', url: search, html: '<p>nothing here</p>', fetchedAt: new Date() });
 

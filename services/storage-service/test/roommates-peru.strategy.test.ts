@@ -164,8 +164,14 @@ test('reads no listing on any other path', () => {
 
 test('ends a page that was not rendered as needs_review', async () => {
   const outcomes = new JobOutcomeService(
-    { saveProducts: async () => assert.fail('not a product page') },
-    { saveListings: async () => assert.fail('nothing to store') },
+    {
+      saveProducts: async () => assert.fail('not a product page'),
+      correctProducts: async () => assert.fail('not a product page'),
+    },
+    {
+      saveListings: async () => assert.fail('nothing to store'),
+      correctListings: async () => assert.fail('nothing to store'),
+    },
     { recordPage: async () => assert.fail('not part of a collection') },
   );
 

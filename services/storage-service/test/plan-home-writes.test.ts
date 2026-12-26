@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { planHomeWrites, type Home, type HomeWrites } from '../src/turso/plan-home-writes';
+import { planHomeCorrections, planHomeWrites, type Home, type HomeCorrections, type HomeWrites } from '../src/turso/plan-home-writes';
 import type { RealEstateListing } from '../src/types/real-estate.types';
 
 const at = (day: number) => new Date(Date.UTC(2026, 0, day)).toISOString();
@@ -347,4 +347,132 @@ test('two active listings of one site at one address stay as two homes', () => {
   const { newHomes } = plan([], 1, listing(), listing({ listingId: '900000002' }));
 
   assert.deepEqual(newHomes.map(linkIds), [['900000001'], ['900000002']]);
+});
+
+function correct(homes: Home[], day: number, ...listings: RealEstateListing[]): HomeCorrections {
+  const ids = Array.from({ length: listings.length }, (_, index) => `new-${day}-${index}`);
+  return planHomeCorrections({ listings, homes, observedAt: at(day), newHomeId: () => ids.shift() ?? 'no-more-ids' });
+}
+
+test('correcting the latest sighting updates facts and newest price in place without an extra price row', () => {
+  const [home] = homesAfter(plan([], 2, listing({ bedrooms: 1, ...asking(1500, 'PEN', 400) })));
+
+  const writes = correct([home], 2, listing({ bedrooms: 2, addressKey: 'different-key', ...asking(1600, 'PEN', 400) }));
+
+  assert.equal(writes.newHomes.length, 0);
+  assert.equal(writes.newPrices.length, 0);
+  assert.equal(writes.removedPrices.length, 0);
+  assert.equal(writes.changedHomes[0].bedrooms, 2);
+  assert.equal(writes.changedHomes[0].addressKey, 'key-of-unit-502');
+  assert.equal(writes.changedHomes[0].active, true);
+  assert.equal(writes.changedHomes[0].lastSeenAt, at(2));
+  assert.deepEqual(writes.changedPrices, [
+    { homeId: 'home-2-0', observedAt: at(2), amount: 1600, currency: 'PEN', usdAmount: 400 },
+  ]);
+});
+
+test('correcting a latest sighting whose price was repeated from an earlier day updates that price in place', () => {
+  const [day1] = homesAfter(plan([], 1, listing(asking(1500))));
+  const [day2] = homesAfter(plan([day1], 2, listing(asking(1500))));
+
+  const writes = correct([day2], 2, listing(asking(1700)));
+
+  assert.equal(writes.newPrices.length, 0);
+  assert.deepEqual(writes.changedPrices, [
+    { homeId: 'home-1-0', observedAt: at(1), amount: 1700, currency: 'PEN', usdAmount: null },
+  ]);
+});
+
+test('correcting a latest sighting removes its price row when the fixed parser finds no price', () => {
+  const [home] = homesAfter(plan([], 2, listing(asking(1500))));
+
+  const writes = correct([home], 2, listing({ price: null }));
+
+  assert.equal(writes.changedHomes[0].price, null);
+  assert.deepEqual(writes.removedPrices, [{ homeId: 'home-2-0', observedAt: at(2) }]);
+});
+
+test('correcting an older or earlier sighting than lastSeenAt changes nothing', () => {
+  const [home] = homesAfter(plan([], 2, listing(asking(1500))));
+  const nothing: HomeCorrections = {
+    newHomes: [],
+    changedHomes: [],
+    newLinks: [],
+    changedLinks: [],
+    newPrices: [],
+    changedPrices: [],
+    removedPrices: [],
+  };
+
+  assert.deepEqual(correct([home], 1, listing(asking(1800))), nothing);
+  assert.deepEqual(correct([home], 3, listing(asking(1800))), nothing);
+  assert.deepEqual(correct([home], 2, listing(asking(1500))), nothing);
+});
+
+test('correcting a missed listing adds it with that page date and never merges with an existing home', () => {
+  const [existing] = homesAfter(plan([], 1, listing()));
+
+  const writes = correct([existing], 2, elsewhere());
+
+  assert.equal(writes.changedHomes.length, 0);
+  assert.equal(writes.newHomes.length, 1);
+  assert.deepEqual(
+    [writes.newHomes[0].homeId, writes.newHomes[0].firstSeenAt, writes.newHomes[0].lastSeenAt],
+    ['new-2-0', at(2), at(2)],
+  );
+  assert.deepEqual(writes.newLinks.map(({ homeId, listingId }) => [homeId, listingId]), [['new-2-0', '800000001']]);
+  assert.deepEqual(writes.newPrices, [
+    { homeId: 'new-2-0', observedAt: at(2), amount: 1500, currency: 'PEN', usdAmount: null },
+  ]);
+});
+
+test('correcting a shared home keeps active links separate and only the lead updates lastPrice', () => {
+  const [home] = sharedHome();
+
+  const secondary = correct([home], 2, elsewhere({ petsAllowed: true, ...asking(1900) }));
+  assert.equal(secondary.changedHomes[0].petsAllowed, true);
+  assert.equal(secondary.changedPrices.length, 0);
+  assert.equal(secondary.changedLinks[0].price?.amount, 1900);
+
+  const lead = correct([home], 1, listing({ petsAllowed: false, ...asking(1650) }));
+  assert.equal(lead.changedHomes[0].petsAllowed, false);
+  assert.deepEqual(lead.changedPrices, [
+    { homeId: 'home-1-0', observedAt: at(1), amount: 1650, currency: 'PEN', usdAmount: null },
+  ]);
+});
+
+test('correcting a delisted single-link home corrects facts without reviving it', () => {
+  const [home] = homesAfter(plan([], 1, listing({ bedrooms: 1 })));
+  const delisted: Home = { ...delist(home, 'one.example.test'), active: false, delistedAt: at(5) };
+
+  const writes = correct([delisted], 1, listing({ bedrooms: 3, ...asking(1600) }));
+
+  assert.equal(writes.changedHomes[0].bedrooms, 3);
+  assert.equal(writes.changedHomes[0].active, false);
+  assert.equal(writes.changedHomes[0].delistedAt, at(5));
+  assert.equal(writes.changedLinks[0].active, false);
+  assert.equal(writes.changedLinks[0].delistedAt, at(3));
+  assert.equal(writes.changedPrices[0].amount, 1600);
+});
+
+test('correcting a shared home lead to no price falls back to the secondary active price without deleting home_prices', () => {
+  const [day1] = homesAfter(plan([], 1, listing(asking(1500))));
+  const [shared] = homesAfter(plan([day1], 2, elsewhere(asking(1800))));
+
+  const writes = correct([shared], 1, listing({ price: null }));
+
+  assert.equal(writes.removedPrices.length, 0);
+  assert.equal(writes.changedHomes[0].price?.amount, 1800);
+  assert.deepEqual(writes.changedPrices, [
+    { homeId: 'home-1-0', observedAt: at(1), amount: 1800, currency: 'PEN', usdAmount: null },
+  ]);
+});
+
+test('correcting only home facts does not emit a redundant link update', () => {
+  const [home] = homesAfter(plan([], 1, listing({ bedrooms: 1 })));
+
+  const writes = correct([home], 1, listing({ bedrooms: 2 }));
+
+  assert.equal(writes.changedHomes[0].bedrooms, 2);
+  assert.deepEqual(writes.changedLinks, []);
 });

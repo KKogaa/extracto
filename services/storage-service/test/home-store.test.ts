@@ -429,3 +429,57 @@ test('a new home gets an id of 24 lowercase letters', async (t) => {
   const [{ home_id }] = await homeRows(client);
   assert.match(String(home_id), /^[a-z]{24}$/);
 });
+
+test('correctListings updates facts and newest price in place without touching sighting, home id or address key', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat({ bedrooms: 1, addressKey: 'original-key', ...asking(1500) })], at(1));
+  await delistUnseenSince(t, client, 2);
+  const [before] = await homeRows(client);
+
+  await store.correctListings(
+    [flat({ bedrooms: 3, addressKey: 'new-key', url: 'https://one.example.test/fixed', ...asking(1700) })],
+    at(1),
+  );
+
+  const [home] = await homeRows(client);
+  const [link] = await linkRows(client);
+  assert.deepEqual(
+    [home.home_id, home.bedrooms, home.price_amount, home.address_key, home.active, home.last_seen_at],
+    ['home-1', 3, 1700, 'original-key', 0, seen(1)],
+  );
+  assert.equal(home.delisted_at, before.delisted_at);
+  assert.deepEqual(
+    [link.home_id, link.url, link.price_amount, link.active, link.last_seen_at],
+    ['home-1', 'https://one.example.test/fixed', 1700, 0, seen(1)],
+  );
+  assert.deepEqual(await priceRows(client), [
+    { home_id: 'home-1', observed_at: seen(1), amount: 1700, currency: 'PEN', usd_amount: null },
+  ]);
+});
+
+test('correctListings skips newer sightings, removes hallucinated prices, and adds missed listings without merging', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat({ bedrooms: 2, ...asking(1500) })], at(2));
+  const newer = await allRows(client);
+
+  assert.equal(await store.correctListings([flat({ bedrooms: 5, ...asking(999) })], at(1)), 0);
+  assert.deepEqual(await allRows(client), newer);
+
+  await store.correctListings([flat({ bedrooms: 2, price: null }), elsewhere()], at(2));
+
+  assert.deepEqual(
+    (await homeRows(client)).map(({ home_id, price_amount, first_seen_at, last_seen_at }) => [
+      home_id,
+      price_amount,
+      first_seen_at,
+      last_seen_at,
+    ]),
+    [
+      ['home-1', null, seen(2), seen(2)],
+      ['home-2', 1500, seen(2), seen(2)],
+    ],
+  );
+  assert.deepEqual(await priceRows(client), [
+    { home_id: 'home-2', observed_at: seen(2), amount: 1500, currency: 'PEN', usd_amount: null },
+  ]);
+});

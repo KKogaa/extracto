@@ -4,11 +4,46 @@ import { Binary } from 'mongodb';
 import type { CollectionPage, FetchResult, StoredJob } from '../types';
 
 const PROCESSED_STATES = ['completed', 'needs_review', 'failed'] as const;
-const STATES = ['waiting', ...PROCESSED_STATES] as const;
+const PENDING_STATES = ['waiting', 'reprocess'] as const;
+const STATES = [...PENDING_STATES, ...PROCESSED_STATES] as const;
 const SECONDS_PER_DAY = 24 * 60 * 60;
 const BYTES_PER_GB = 1000 ** 3;
 
+export type PendingState = (typeof PENDING_STATES)[number];
 export type ProcessedState = (typeof PROCESSED_STATES)[number];
+
+export interface ReprocessCount {
+  state: ProcessedState;
+  parserVersion: number | null;
+  count: number;
+}
+
+export interface ReprocessResult {
+  counts: ReprocessCount[];
+  marked: number;
+}
+
+export interface ReprocessFilter {
+  url: { $regex: string; $options: 'i' };
+  state: { $in: readonly ProcessedState[] };
+  compressedSize: { $lte: number };
+  parserVersion?: { $lt: number };
+}
+
+type SizePipeline = [
+  { $match: PagesWithContent<RawPageRecord['state']> },
+  { $group: { _id: null; bytes: { $sum: '$compressedSize' } } },
+];
+
+type CountPipeline = [
+  { $match: ReprocessFilter },
+  {
+    $group: {
+      _id: { state: '$state'; parserVersion: { $ifNull: ['$parserVersion', null] } };
+      count: { $sum: 1 };
+    };
+  },
+];
 
 export interface PageOutcome {
   state: ProcessedState;
@@ -46,22 +81,18 @@ export interface RawPageCollection {
     update: { $setOnInsert: RawPageRecord } | { $set: Partial<RawPageRecord> },
     options?: { upsert: boolean }
   ): Promise<unknown>;
+  updateMany(filter: ReprocessFilter, update: { $set: { state: 'reprocess' } }): Promise<{ modifiedCount: number }>;
   find(
-    filter: { state: 'waiting' },
+    filter: { state: PendingState },
     options: { sort: { fetchedAt: 1; _id: 1 }; projection: { _id: 1 } }
   ): { toArray(): Promise<Pick<RawPageRecord, '_id'>[]> };
-  findOne(filter: { _id: string; state: 'waiting' }): Promise<RawPageRecord | null>;
+  findOne(filter: { _id: string; state: PendingState }): Promise<RawPageRecord | null>;
   countDocuments(filter: { state: 'waiting'; fetchedAt: { $lt: Date } }): Promise<number>;
   findOneAndDelete(
     filter: PagesWithContent<ProcessedState>,
     options: { sort: { storedAt: 1 }; projection: { compressedSize: 1 } }
   ): Promise<Pick<RawPageRecord, 'compressedSize'> | null>;
-  aggregate(
-    pipeline: [
-      { $match: PagesWithContent<RawPageRecord['state']> },
-      { $group: { _id: null; bytes: { $sum: '$compressedSize' } } },
-    ]
-  ): { toArray(): Promise<{ bytes: number }[]> };
+  aggregate(pipeline: SizePipeline | CountPipeline): { toArray(): Promise<unknown[]> };
 }
 
 export interface RawPageDatabase {
@@ -140,14 +171,14 @@ export class RawPageStore {
     );
   }
 
-  async waitingJobIds(): Promise<string[]> {
+  async waitingJobIds(state: PendingState = 'waiting'): Promise<string[]> {
     const oldestFirst = { sort: { fetchedAt: 1, _id: 1 }, projection: { _id: 1 } } as const;
-    const records = await this.withinDeadline('list', () => this.pages.find({ state: 'waiting' }, oldestFirst).toArray());
+    const records = await this.withinDeadline('list', () => this.pages.find({ state }, oldestFirst).toArray());
     return records.map(({ _id }) => _id);
   }
 
-  async waitingPage(jobId: string): Promise<WaitingPage | null> {
-    const record = await this.withinDeadline('read', () => this.pages.findOne({ _id: jobId, state: 'waiting' }));
+  async waitingPage(jobId: string, state: PendingState = 'waiting'): Promise<WaitingPage | null> {
+    const record = await this.withinDeadline('read', () => this.pages.findOne({ _id: jobId, state }));
     return record && toWaitingPage(record);
   }
 
@@ -160,6 +191,47 @@ export class RawPageStore {
   async recordOutcome(jobId: string, { state, reason, parserVersion }: PageOutcome): Promise<void> {
     const outcome = { state, reason, parserVersion, processedAt: new Date() };
     await this.withinDeadline('outcome', () => this.pages.updateOne({ _id: jobId }, { $set: outcome }));
+  }
+
+  async previewReprocess(site: string, currentVersion: number, all: boolean): Promise<ReprocessCount[]> {
+    return this.countForReprocess(this.reprocessFilter(site, currentVersion, all));
+  }
+
+  async markForReprocess(site: string, currentVersion: number, all: boolean): Promise<ReprocessResult> {
+    const filter = this.reprocessFilter(site, currentVersion, all);
+    const counts = await this.countForReprocess(filter);
+    if (counts.length === 0) return { counts, marked: 0 };
+
+    const { modifiedCount } = await this.withinDeadline('reprocess mark', () =>
+      this.pages.updateMany(filter, { $set: { state: 'reprocess' } })
+    );
+    return { counts, marked: modifiedCount };
+  }
+
+  private async countForReprocess(filter: ReprocessFilter): Promise<ReprocessCount[]> {
+    const rows = await this.withinDeadline('reprocess count', () =>
+      this.pages
+        .aggregate([
+          { $match: filter },
+          {
+            $group: {
+              _id: { state: '$state', parserVersion: { $ifNull: ['$parserVersion', null] } },
+              count: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray()
+    );
+    return rows.map(readCountRow).sort(byStateAndVersion);
+  }
+
+  private reprocessFilter(site: string, currentVersion: number, all: boolean): ReprocessFilter {
+    return {
+      url: { $regex: siteUrlPattern(site), $options: 'i' },
+      state: { $in: PROCESSED_STATES },
+      compressedSize: { $lte: this.limits.maxContentBytes },
+      ...(all ? {} : { parserVersion: { $lt: currentVersion } }),
+    };
   }
 
   private async deleteExcess(): Promise<number> {
@@ -197,7 +269,9 @@ export class RawPageStore {
         ])
         .toArray()
     );
-    return total?.bytes ?? 0;
+    return total && typeof total === 'object' && 'bytes' in total && typeof total.bytes === 'number'
+      ? total.bytes
+      : 0;
   }
 
   private deleteOldestProcessed(): Promise<Pick<RawPageRecord, 'compressedSize'> | null> {
@@ -257,4 +331,32 @@ function kindOf(error: unknown): string {
 function codeNameOf(error: unknown): string | undefined {
   if (!(error instanceof Error && 'codeName' in error)) return undefined;
   return typeof error.codeName === 'string' ? error.codeName : undefined;
+}
+
+function readCountRow(row: unknown): ReprocessCount {
+  if (!row || typeof row !== 'object' || !('_id' in row) || !('count' in row)) {
+    throw new Error('Unexpected reprocess count row');
+  }
+  const { _id: id, count } = row;
+  if (!id || typeof id !== 'object' || !('state' in id) || !('parserVersion' in id) || typeof count !== 'number') {
+    throw new Error('Unexpected reprocess count row');
+  }
+  const state = PROCESSED_STATES.find((known) => known === id.state);
+  const parserVersion = typeof id.parserVersion === 'number' ? id.parserVersion : null;
+  if (!state) throw new Error('Unexpected reprocess count state');
+  return { state, parserVersion, count };
+}
+
+function siteUrlPattern(domain: string): string {
+  const escaped = domain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return `^https?://([^/?#@]*\\.)?${escaped}([:/?#]|$)`;
+}
+
+function byStateAndVersion(a: ReprocessCount, b: ReprocessCount): number {
+  const stateDiff = PROCESSED_STATES.indexOf(a.state) - PROCESSED_STATES.indexOf(b.state);
+  if (stateDiff !== 0) return stateDiff;
+  if (a.parserVersion === b.parserVersion) return 0;
+  if (a.parserVersion === null) return -1;
+  if (b.parserVersion === null) return 1;
+  return a.parserVersion - b.parserVersion;
 }

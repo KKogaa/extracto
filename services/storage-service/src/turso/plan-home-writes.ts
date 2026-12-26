@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { contradicts, findHome } from '../services/home-matcher';
 import { isRoomLike } from '../services/listing-normalizer';
 import type { RealEstateListing } from '../types/real-estate.types';
@@ -45,6 +46,11 @@ export interface HomeWrites {
   newPrices: InHome<PricePoint>[];
 }
 
+export interface HomeCorrections extends HomeWrites {
+  changedPrices: InHome<PricePoint>[];
+  removedPrices: Pick<InHome<PricePoint>, 'homeId' | 'observedAt'>[];
+}
+
 export function planHomeWrites({ listings, homes, observedAt, newHomeId }: HomePage): HomeWrites {
   const current = new Map(homes.map((home) => [home.homeId, home]));
 
@@ -54,6 +60,17 @@ export function planHomeWrites({ listings, homes, observedAt, newHomeId }: HomeP
   }
 
   return compare(homes, [...current.values()]);
+}
+
+export function planHomeCorrections({ listings, homes, observedAt, newHomeId }: HomePage): HomeCorrections {
+  const current = new Map(homes.map((home) => [home.homeId, home]));
+
+  for (const listing of listings) {
+    const changed = correctListing(listing, [...current.values()], observedAt, newHomeId);
+    changed.forEach((home) => current.set(home.homeId, home));
+  }
+
+  return compareCorrections(homes, [...current.values()]);
 }
 
 function placeListing(
@@ -73,6 +90,50 @@ function placeListing(
   const match = findHome(sighted, homes) ?? emptyHome(newHomeId(), sighted, observedAt);
   const joined = collect(match, sighted, firstSeenAt, observedAt);
   return home ? [{ ...home, links: linksWithout(home, listing) }, joined] : [joined];
+}
+
+function correctListing(
+  listing: RealEstateListing,
+  homes: Home[],
+  observedAt: string,
+  newHomeId: () => string,
+): Home[] {
+  const home = homes.find(({ links }) => links.some((link) => isSameListing(link, listing)));
+  const known = home?.links.find((link) => isSameListing(link, listing));
+  if (!home || !known) return [collect(emptyHome(newHomeId(), listing, observedAt), listing, observedAt, observedAt)];
+  if (known.lastSeenAt !== observedAt) return [];
+
+  const sighted = listing.cardOnly ? addToStored(listing, home, known) : listing;
+  const updatedLink: HomeLink = { ...known, url: sighted.url, price: sighted.price };
+  const others = linksWithout(home, listing);
+  const activeOthers = others.filter((other) => other.active);
+  const linkChanged = known.url !== updatedLink.url || !sameExactPrice(known.price, updatedLink.price);
+
+  if (!known.active && activeOthers.length > 0) {
+    return linkChanged ? [{ ...home, links: [...others, updatedLink] }] : [];
+  }
+
+  const pool = (known.active ? [...activeOthers, updatedLink] : [...others, updatedLink]).sort(bySeen);
+  const leads = pool[0] === updatedLink;
+  const nextHomeFacts: OfferFacts = {
+    ...nextFacts(home, factsOf(sighted), { leads, shared: pool.length > 1, cardOnly: sighted.cardOnly }),
+    addressKey: home.addressKey,
+  };
+  const nextHomePrice = pool.find((other) => other.price)?.price ?? null;
+  const nextLastPrice = leads ? correctedPrice(home.lastPrice, nextHomePrice, observedAt) : home.lastPrice;
+  const factsChanged = !isDeepStrictEqual(homeFactsOf(home), { ...nextHomeFacts, price: nextHomePrice });
+  const lastPriceChanged = nextLastPrice !== home.lastPrice;
+
+  if (!linkChanged && !factsChanged && !lastPriceChanged) return [];
+  return [
+    {
+      ...home,
+      ...nextHomeFacts,
+      price: nextHomePrice,
+      links: linkChanged ? [...others, updatedLink] : home.links,
+      lastPrice: nextLastPrice,
+    },
+  ];
 }
 
 function addToStored(card: RealEstateListing, home?: Home, known?: HomeLink): RealEstateListing {
@@ -168,6 +229,20 @@ function nextPrice(last: PricePoint | null, price: Price | null, observedAt: str
   return { ...price, observedAt };
 }
 
+function correctedPrice(last: PricePoint | null, price: Price | null, observedAt: string): PricePoint | null {
+  if (!last) return price && { ...price, observedAt };
+  if (last.observedAt > observedAt) return last;
+  if (!price) return last.observedAt === observedAt ? null : last;
+  if (sameExactPrice(last, price)) return last;
+  return { ...price, observedAt: last.observedAt };
+}
+
+function sameExactPrice(a: Price | null, b: Price | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.amount === b.amount && a.currency === b.currency && a.usdAmount === b.usdAmount;
+}
+
 function isSamePrice(a: Price, b: Price): boolean {
   if (a.usdAmount !== null && b.usdAmount !== null) return a.usdAmount === b.usdAmount;
   return a.amount === b.amount && a.currency === b.currency;
@@ -189,6 +264,10 @@ function factsOf({ listingId, domain, url, cardOnly, ...facts }: RealEstateListi
   return facts;
 }
 
+function homeFactsOf({ homeId, links, lastPrice, active, delistedAt, firstSeenAt, lastSeenAt, ...facts }: Home): OfferFacts {
+  return facts;
+}
+
 function compare(before: Home[], after: Home[]): HomeWrites {
   const storedHomes = new Map(before.map((home) => [home.homeId, home]));
   const storedLinks = before.flatMap(({ links }) => links);
@@ -207,5 +286,39 @@ function compare(before: Home[], after: Home[]): HomeWrites {
     newPrices: changed.flatMap(({ homeId, lastPrice }) =>
       lastPrice && lastPrice !== storedHomes.get(homeId)?.lastPrice ? [{ ...lastPrice, homeId }] : [],
     ),
+  };
+}
+
+function compareCorrections(before: Home[], after: Home[]): HomeCorrections {
+  const storedHomes = new Map(before.map((home) => [home.homeId, home]));
+  const base = compare(before, after);
+  const newPrices: InHome<PricePoint>[] = [];
+  const changedPrices: InHome<PricePoint>[] = [];
+  const removedPrices: Pick<InHome<PricePoint>, 'homeId' | 'observedAt'>[] = [];
+
+  for (const home of base.newHomes) {
+    if (home.lastPrice) newPrices.push({ ...home.lastPrice, homeId: home.homeId });
+  }
+  for (const home of base.changedHomes) {
+    const prev = storedHomes.get(home.homeId);
+    if (!prev || home.lastPrice === prev.lastPrice) continue;
+    if (!prev.lastPrice && home.lastPrice) {
+      newPrices.push({ ...home.lastPrice, homeId: home.homeId });
+    } else if (prev.lastPrice && !home.lastPrice) {
+      removedPrices.push({ homeId: home.homeId, observedAt: prev.lastPrice.observedAt });
+    } else if (home.lastPrice) {
+      changedPrices.push({ ...home.lastPrice, homeId: home.homeId });
+    }
+  }
+
+  return {
+    ...base,
+    changedHomes: base.changedHomes.filter((home) => {
+      const prev = storedHomes.get(home.homeId);
+      return prev !== undefined && !isDeepStrictEqual(homeFactsOf(prev), homeFactsOf(home));
+    }),
+    newPrices,
+    changedPrices,
+    removedPrices,
   };
 }

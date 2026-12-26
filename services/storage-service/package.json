@@ -6,7 +6,7 @@
   "scripts": {
     "test": "TURSO_DATABASE_URL=:memory: TURSO_AUTH_TOKEN= tsx --test test/*.test.ts",
     "migrate": "tsx src/turso/migrate-cli.ts",
-    "export": "tsx src/export-cli.ts",
+    "reprocess": "tsx src/reprocess-cli.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",

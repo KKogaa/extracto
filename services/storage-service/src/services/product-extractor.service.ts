@@ -8,7 +8,7 @@ export class ProductExtractorService {
 
   constructor() {
     this.registerStrategy(new FalabellaStrategy());
-    
+
     this.fallbackStrategy = new GenericStrategy();
   }
 
@@ -64,5 +64,13 @@ export class ProductExtractorService {
 
   getRegisteredStrategies(): string[] {
     return this.strategies.map((s) => s.name);
+  }
+
+  siteVersions(): ReadonlyMap<string, number> {
+    return new Map(
+      this.strategies.flatMap(({ domain, version }) =>
+        domain && version !== null ? [[domain, version] as const] : [],
+      ),
+    );
   }
 }
