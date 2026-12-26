@@ -172,6 +172,8 @@ such as "luz" or "gas" anywhere in the text.
 
 - `all`: the advert says every utility is covered, or names water and electricity as covered and none
   as separate. `some`: any other covered utility. `none`: stated separate and none covered.
+- A utility in an "incluye" list counts only when every word around it is known, and a maintenance amount
+  only when what follows it can't be another unit or period. New wordings give null, not a guess.
 - Unclear or contradictory adverts give null: a wrong "included" is worse than an empty one. "El
   departamento incluye internet" is a feature, "luz de áreas comunes" is not the home's bill, and
   "incluye agua, luz aparte" doesn't say whether the water is apart too.

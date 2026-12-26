@@ -57,13 +57,15 @@ const MARKERS = new Set<string>([
   'APARTE',
 ] satisfies Marker[]);
 
+const PAYMENT = /^(?:pag(?!os?$)|cobr|factur|asum|cuenta$|cargo$)/;
 const NEGATIONS = new Set(['no', 'ni', 'sin', 'ningun', 'tampoco']);
 const SEPARATORS = new Set([',', ':', '(', ')', '+', '/', 'y', 'e', 'o', 'ni']);
 const CONTINUES = new Set([',', 'y', 'e', '+']);
 const FILLERS = new Set(
   (
     'el la los las lo de del su sus al a por x mes mensual mensuales es son esta estan se paga pagan va van ' +
-    'costo cuota pago pagos consumo servicio recibo recibos que cual ya tambien todos aprox aproximado'
+    'costo cuota pago pagos cobra cobran factura facturan consumo servicio recibo recibos que cual ya tambien todos ' +
+    'aprox aproximado ilimitado ilimitada'
   ).split(' '),
 );
 const COSTS = new Set([
@@ -99,11 +101,12 @@ const TOKENS: Rewrite[] = [
   [/\b(?:(?:energia|corriente|luz) electrica|electricidad)\b/g, 'luz'],
   [/\bwi[ -]?fi\b/g, 'internet'],
   [/\bagua potable\b/g, 'agua'],
+  [/\bde alta velocidad\b|\bfibra optica\b/g, ' '],
   [/\b(?:luz|gas|agua) (?:y \w+ )?(?:natural|solar|directa|led|caliente)\b|\ba gas\b/g, UNRELATED],
   [new RegExp(`\\b${FIXTURE} (?:\\w+ )?(?:de|a|para) (?:el |la )?${BILL_LIST}\\b`, 'g'), UNRELATED],
   [new RegExp(`\\b${BILL_LIST} (?:del?|en|para) (?:el |las? |los )?${SHARED_PLACE}\\b`, 'g'), UNRELATED],
   [new RegExp(`\\b${BILL_LIST} (?:de uso )?comun(?:es)?\\b|\\bservicios comunes de ${BILL_LIST}\\b`, 'g'), UNRELATED],
-  [new RegExp(`\\bhasta +(?=${MONEY}\\b)|\\bprimer(?:os)? (?:\\w+ )?mes(?:es)?\\b|\\bsolo (?:para|si|en)\\b`, 'g'), ` ${LIMIT} `],
+  [new RegExp(`\\b(?:hasta|maximo)(?: de)? +(?=${MONEY}\\b)|\\bprimer(?:os)? (?:\\w+ )?mes(?:es)?\\b|\\bsolo (?:para|si|en)\\b`, 'g'), ` ${LIMIT} `],
   [/\bdel? (?:este |mismo )?(?:departamento|depa|dpto|depto|dept|inmueble|edificio)\b/g, ' '],
   [new RegExp(`\\bservicios (?:basicos )?de (?=(?:el |la )?${BILL}\\b)`, 'g'), ' '],
   [/\bcomercios y servicios\b|\bservicios independientes\b/g, UNRELATED],
@@ -121,7 +124,7 @@ const TOKENS: Rewrite[] = [
   [/\baparte de\b/g, UNRELATED],
   [/\baparte\b|\bpor separado\b|\bopcional(?:es)?\b|\bindependientes?\b|\badicional(?:es)?\b/g, ' APARTE '],
   [/\bsegun (?:el |su |tu )?(?:consumo|servicios|medidor|recibo|lectura)\b/g, ' APARTE '],
-  [new RegExp(`\\b(?:corren? )?(?:por|a) (?:cuenta|cargo) del? (?:la )?${TENANT}\\b`, 'g'), ' APARTE '],
+  [new RegExp(`\\b(?:corren? )?(?:por|a) (?:cuenta|cargo) de(?:l| l[ao]s?)? ${TENANT}\\b`, 'g'), ' APARTE '],
   [/\b(?:corren? )?(?:por|de|a) (?:tu|su) cuenta\b/g, ' APARTE '],
   [new RegExp(`\\b(?:pagan?|asumen?) (?:el |la )?${TENANT}\\b`, 'g'), ' APARTE '],
   [/[,:()+/]/g, ' $& '],
@@ -222,14 +225,16 @@ function readIncluding(statement: Statement): Claim {
   const { after, next } = statement;
   const costs = costsIn(after);
   const payer = payerOf(statement) ?? (saysWhatIsPaid(statement, costs) ? 'rent' : undefined);
-  const takenByNext = next === 'APARTE' || next === 'NO_INCLUIDO' ? costsIn(listAtEnd(after)).filter(isBill) : [];
+  const nextTakes = next === 'APARTE' || next === 'NO_INCLUIDO';
+  const takenByNext = nextTakes ? costsIn(listAtEnd(after)).filter(isBill) : [];
   const covered = costs.filter((cost) => !takenByNext.includes(cost)).map((cost) => coveredBy(payer, cost));
-  const unclear = takenByNext.length > 1 || after.includes(LIMIT) || itemsOf(after).some(namesBillLate);
+  const unclear = takenByNext.length > 1 || (nextTakes && after.at(-1) === ',') || !isPlainList(after);
   return { covered, separate: [], payer, unclear };
 }
 
-function namesBillLate(item: string[]): boolean {
-  return !COSTS.has(item[0]) && item.some(isBill);
+function isPlainList(tokens: string[]): boolean {
+  if (tokens.some((token) => token === LIMIT || PAYMENT.test(token))) return false;
+  return itemsOf(tokens).every((item) => !item.some(isBill) || item.every((token) => COSTS.has(token)));
 }
 
 function coveredBy(payer: Payer | undefined, cost: string): string {
@@ -248,7 +253,7 @@ function readIncluded({ marker, before, after, previous, sentenceBefore }: State
   const list = listAtEnd(before, ['con']);
   const costs = costsIn(list);
   const following = SEPARATORS.has(next) ? [] : costsIn(listAtStart(after));
-  if (costs.length === 0) return { covered: following, separate: [], payer: 'rent' };
+  if (costs.length === 0) return { covered: following, separate: [], payer: 'rent', unclear: !isPlainList(after) };
 
   const priced = list.slice(list.lastIndexOf(MAINTENANCE) + 1).find((token) => !isLink(token)) === MONEY;
   const withMaintenance = costs.at(-1) === MAINTENANCE || (marker === 'INCLUIDOS' && !priced);
@@ -259,7 +264,7 @@ function readIncluded({ marker, before, after, previous, sentenceBefore }: State
     covered,
     separate: [],
     payer: next === 'en' ? placePayer : nearPayer,
-    unclear: following.some(isBill) || after.includes(LIMIT),
+    unclear: following.some(isBill) || after.includes(LIMIT) || (next !== 'en' && !isPlainList([...list, ...after])),
   };
 }
 
@@ -278,7 +283,7 @@ function payerIn(tokens: string[]): Payer | undefined {
   const canName = tokens.map((token) => isLink(token) || token === MONEY || PAYERS.has(token));
   const near = tokens.slice(canName.lastIndexOf(false) + 1);
   const [payer] = near.flatMap((token) => PAYERS.get(token) ?? []).slice(-1);
-  return payer ?? (near.includes(MONEY) ? 'rent' : undefined);
+  return payer ?? (near.includes(MONEY) && !tokens.includes(MAINTENANCE) ? 'rent' : undefined);
 }
 
 function saysWhatIsPaid({ before, after }: Statement, costs: string[]): boolean {

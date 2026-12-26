@@ -26,8 +26,11 @@ const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
 const TOTAL_WITH = String.raw`(?:precio|alquiler|renta)(?: mensual)? (?:con|y|e|más|mas|\+)|con|sin|inclu\S*`;
 const SIGNED = String.raw`(?:${SOLES}|${DOLLARS})\s*${NUMBER}`;
+const MONTHLY = String.raw`(?:\s*(?:soles|aprox\w*(?:\.|(?!\.))|mensual(?:es)?|(?:al|por|x|el|cada|/)\s*mes))*`;
+const OTHER_UNIT = String.raw`(?:por|x|al|el|c/|cada|m2|m²|mts?|metro|anual|\w+mestral)`;
+const AMOUNT_END = String.raw`\s*(?:$|[.;!)+\n]|[(,-]\s*(?!${OTHER_UNIT})|(?:y|e|más|mas|con|que|no|inclu\S*|consumo|agua|luz)(?!\S))`;
 const STATED_MAINTENANCE = new RegExp(
-  String.raw`(?<!\b(?:${TOTAL_WITH}) (?:el )?)\bmantenimiento(?: (?:mensual|es|de|aprox\.?))*\s*:?\s*(${SIGNED}(?:\s*(?:-|–|a)\s*(?:${SIGNED}|${NUMBER}))?)(?![.,]?\d|\s*(?:(?:por|x|al|/)\s*)?(?:m2|m²|metro|año|anual|semestral|trimestral))`,
+  String.raw`(?<!\b(?:${TOTAL_WITH}) (?:el )?)\bmantenimiento(?: (?:mensual|es|de|aprox\.?))*\s*:?\s*(${SIGNED}(?:\s*(?:-|–|a)\s*(?:${SIGNED}|${NUMBER}))?)(?![.,]?\d)(?=${MONTHLY}${AMOUNT_END})`,
   'gi',
 );
 

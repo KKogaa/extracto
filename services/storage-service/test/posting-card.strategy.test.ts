@@ -162,9 +162,19 @@ for (const { name, domain } of SITES) {
     assert.equal(read('Mantenimiento: desde S/ 222').maintenance, null);
     assert.equal(read('No incluye mantenimiento').maintenance, null);
     assert.equal(read('Precio sin mantenimiento S/ 1,500').maintenance, null);
-    assert.equal(read('Mantenimiento S/ 5 por m2').maintenance, null);
-    assert.equal(read('Mantenimiento S/ 2,400 anual').maintenance, null);
-    assert.equal(read('Mantenimiento S/ 2,400 al año').maintenance, null);
+  });
+
+  test(`${name}: reads a maintenance amount only when it is known to be the monthly one`, () => {
+    const monthly = ['', ' soles', ' mensual', ' al mes', '/mes', ' el mes', ', 90 m2', '<br>90 m2', ' + luz', ' consumo de agua aparte'];
+    const other = ['por m2', 'x mt2', 'el m2', 'mts2', 'por cada m2', 'c/m2', '/m2', '(por m2)', 'el metro cuadrado'];
+    const otherMonths = ['anual', 'al año', 'trimestral', 'aprox. por m2', 'mensual por m2'];
+
+    for (const words of monthly) {
+      assert.deepEqual(read(`Mantenimiento S/ 250${words}`).maintenance, { amount: 250, currency: 'PEN' }, words);
+    }
+    for (const words of [...other, ...otherMonths]) {
+      assert.equal(read(`Mantenimiento S/ 2,400 ${words}`).maintenance, null, words);
+    }
   });
 
   test(`${name}: never stores or logs the description`, () => {
