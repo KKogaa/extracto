@@ -150,6 +150,20 @@ test('countPages counts expected, failed, and missing pages', () => {
   );
 });
 
+test('countPages counts a page that should have had listings as failed', () => {
+  const noListings = { listings: [], hasNextPage: false };
+
+  assert.equal(countPages([page(1, noListings)]).failed, 1);
+  assert.equal(countPages([page(1), page(2, noListings)]).failed, 1);
+  assert.equal(countPages([page(1), page(2, { listings: [listing(1)], hasNextPage: false })]).failed, 1);
+});
+
+test('countPages does not count page 1 again after the last page of a longer search', () => {
+  const again = page(4, { problem: firstPageAgain(4), listings: [listing(1)], hasNextPage: false });
+
+  assert.equal(countPages([...search(3), again]).failed, 0);
+});
+
 test('hasConfirmedNextLinks recognises configured hosts and their subdomains only', () => {
   const confirmed = ['urbania.pe'];
   assert.equal(hasConfirmedNextLinks('https://urbania.pe/buscar/alquiler', confirmed), true);

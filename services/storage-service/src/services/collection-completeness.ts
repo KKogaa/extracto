@@ -59,9 +59,19 @@ export function whyIncomplete(pages: PageRecord[], hasConfirmedNextLinks: boolea
 }
 
 export function countPages(pages: PageRecord[], missing = 0): PageCounts {
-  const ignored = onePageDistrict(pages) === 'repeat' ? pages[1] : undefined;
-  const failed = pages.filter((page) => page !== ignored && page.problem !== null).length;
+  const withNewListings = pagesWithNewListings(pages);
+  const failed = pages.filter((page, index) => {
+    const previous = pages[index - 1];
+    if (isPastTheEnd(previous) && page.problem === firstPageAgain(page.page)) return false;
+    if (page.problem !== null) return true;
+    const owesListings = previous ? previous.hasNextPage : page.page <= FIRST_PAGE;
+    return owesListings && !withNewListings.has(page);
+  }).length;
   return { expected: pages.length + missing, failed, missing };
+}
+
+function isPastTheEnd(previous: PageRecord | undefined): boolean {
+  return Boolean(previous && previous.problem === null && previous.listings.length > 0 && !previous.hasNextPage);
 }
 
 function isFailed(page: PageRecord): boolean {

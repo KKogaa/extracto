@@ -5,10 +5,13 @@ import { PermissionCheck } from './permissions/permission-check';
 import { createRawPageStore } from './raw-pages/client';
 import type { RawPageStore } from './raw-pages/raw-page-store';
 import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
+import { LogAlertChannel } from './services/alert-channel';
 import { JobOutcomeService } from './services/job-outcome.service';
 import { PageProcessor } from './services/page-processor';
 import { PageRequester } from './services/page-requester';
 import { QueueListenerService } from './services/queue-listener.service';
+import { RealEstateExtractorService } from './services/real-estate-extractor.service';
+import { RunCheck } from './services/run-check';
 import { startLoops } from './start-loops';
 import { createTursoClient } from './turso/client';
 import { TursoCollectionStore } from './turso/collection-store';
@@ -17,6 +20,7 @@ import { assertMigrated } from './turso/migrate';
 import { MIGRATIONS } from './turso/migrations';
 import { TursoPermissionStore } from './turso/permission-store';
 import { TursoProductStore } from './turso/product-store';
+import { TursoRunStore } from './turso/run-store';
 
 const SHUTDOWN_WAIT_MS = 10_000;
 const STATS_INTERVAL_MS = 60 * 60 * 1000;
@@ -26,6 +30,7 @@ interface Running {
   rawPages?: RawPageStore;
   processor?: PageProcessor;
   queueListener?: QueueListenerService;
+  runCheck?: RunCheck;
 }
 
 async function main() {
@@ -96,6 +101,15 @@ async function main() {
     await closeAbandoned();
     setInterval(closeAbandoned, CONFIG.collections.abandonedCheckIntervalMs);
 
+    const sites = new RealEstateExtractorService();
+    running.runCheck = new RunCheck(
+      new TursoRunStore(client),
+      new LogAlertChannel(),
+      (search) => sites.realEstateSiteOf(search),
+      CONFIG.runCheck,
+    );
+    running.runCheck.start();
+
     console.log('Extracto Storage Service is running');
   } catch (error) {
     console.error('Fatal error:', error);
@@ -115,8 +129,8 @@ async function cleanup(client: Client, running: Running): Promise<void> {
   }
 }
 
-async function stop({ permissionCheck, rawPages, processor, queueListener }: Running): Promise<void> {
-  await Promise.all([queueListener?.close(), processor?.stop(), permissionCheck?.stop()]);
+async function stop({ permissionCheck, rawPages, processor, queueListener, runCheck }: Running): Promise<void> {
+  await Promise.all([queueListener?.close(), processor?.stop(), permissionCheck?.stop(), runCheck?.stop()]);
   await rawPages?.close();
 }
 

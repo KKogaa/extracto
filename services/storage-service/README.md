@@ -138,8 +138,9 @@ When a collection is closed, `collections` also records `pages_expected`, `pages
 
 - `pages_expected`: pages the run had to ask for, including the one read past the end (pages 5–10
   of a run that stopped at page 4 are not included; `pages` is only the limit).
-- `pages_failed`: pages with a problem, except a last page that is page 1 again after a page with
-  no next link.
+- `pages_failed`: pages with a problem, and empty or repeated pages where new listings were due
+  (a first page, or one a next link promised). A last page that is page 1 again after a page with
+  no next link does not count.
 - `pages_missing`: `1` when the next page was not accepted or never arrived, otherwise `0`.
 
 ```sql
@@ -189,6 +190,41 @@ read and shows nothing new.
 
 The next-page check was compared by hand with one Urbania search and has never run on a real
 site. If every run of a search is incomplete, its links are never delisted.
+
+## A bad run
+
+A run is everything a site's searches were asked for at one time. Every minute the service looks
+for runs that are over: every district judged and at least 30 minutes old, or started 6 hours ago.
+It keeps one row per run in `run_summaries` and logs it as a `run_summary` line: pages expected,
+read, failed (also a page with a problem) and missing, listings saved, and new homes (homes this
+site was the first to show).
+
+The most common reason is approximate: a district counts all its failed pages under the one reason
+it was closed with.
+
+A run is flagged when:
+
+- half or more of its expected pages failed or are missing, with the most common reason, or
+- the site has at least 3 earlier runs with a median of 10 or more new homes, and this run found
+  less than a fifth of that median.
+
+Empty and repeated pages after a district's last one don't count as failed. An empty first page, or
+one that a next link promised, does.
+
+A flagged run is sent once to the alert channel. The only channel today is the log: one
+`run_alert` line with the site, the run's start, the counts and a short reason from a fixed list.
+Another channel implements `AlertChannel` in `src/services/alert-channel.ts`; its errors are
+logged by name only, and it must end a request that hangs. An alert that can't be sent is tried
+again every minute.
+
+```bash
+sudo kubectl logs -n extracto deployment/extracto-storage-service | grep run_alert
+```
+
+Not noticed: a district whose first page was never recorded has no row, so it is not counted, and a
+run in which nothing was submitted is unknown to this service. Runs that started more than 48 hours
+ago are not summarised. Listings saved are the site's links last seen within the first 6 hours of
+the run, so two runs of one site inside 6 hours count each other's.
 
 ## RoommatesPeru list pages
 
@@ -339,6 +375,9 @@ Copy `.env.example` to `.env` and set:
 | `MONGODB_USER`, `MONGODB_PASSWORD` | none, required | The raw page store's login, a user of its `admin` database |
 | `RAW_PAGES_RETENTION_DAYS` | `14` | Days after it was stored that a raw page is deleted, processed or not |
 | `RAW_PAGES_MAX_GB` | `10` | Compressed size of all raw pages (1 GB = 1,000,000,000 bytes) above which the oldest processed ones are deleted |
+| `RUN_ALERT_FAILED_SHARE` | `0.5` | Share of a run's expected pages that failed or are missing from which the [run is flagged](#a-bad-run) |
+| `RUN_ALERT_NEW_HOMES_SHARE` | `0.2` | A run with fewer new homes than this share of the site's median is flagged |
+| `RUN_ALERT_DEADLINE_HOURS` | `6` | Hours after its start when a run is summarised, finished or not |
 
 The service doesn't start without the `MONGODB_*` variables, and names the one that is missing. It
 also refuses a retention or a limit that is not a positive number. On the Pi the login comes from
@@ -411,6 +450,7 @@ exactly one row, so collecting it again updates that row.
 | `home_sources` | `(domain, listing_id)` | the home it belongs to, link, price, active or delisted, first and last seen |
 | `home_source_searches` | link and search | that the search has shown the link |
 | `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why |
+| `run_summaries` | site and run | page, listing and new home counts, why it was [flagged](#a-bad-run), when the alert was sent |
 | `collection_pages` | page of a run not judged yet | listing ids, problem, whether there is a next page; deleted once judged |
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
 | `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
@@ -526,7 +566,7 @@ See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) 
 
 Besides `job_outcome`, the log shows queue counts every 30s, and every hour the product and home
 counts and how many raw pages have waited for more than a day. It also has one line for each
-collection that was judged.
+collection that was judged, and one for each [run](#a-bad-run).
 
 ## Project Structure
 
