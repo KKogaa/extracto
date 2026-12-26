@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { collectionErrors } from '../src/services/collection-validator';
+import { collectionErrors, nextPagesErrors } from '../src/services/collection-validator';
 
 const URL_OF_PAGE = 'https://listings.test/search?page=2';
 const collection = (facts: object = {}) => ({
@@ -38,4 +38,13 @@ test('refuses a collection that is not an object', () => {
   for (const value of [null, 'search', 1]) {
     assert.deepEqual(collectionErrors(value, URL_OF_PAGE), ['collection must be an object']);
   }
+});
+
+test('refuses nextPages when it is not an array or comes without collection', () => {
+  const next = [{ url: URL_OF_PAGE, collection: collection({ page: 3 }) }];
+  assert.deepEqual(nextPagesErrors(undefined, undefined), []);
+  assert.deepEqual(nextPagesErrors(next, collection()), []);
+  assert.deepEqual(nextPagesErrors([], collection()), []);
+  assert.deepEqual(nextPagesErrors('page-2', collection()), ['nextPages must be an array']);
+  assert.deepEqual(nextPagesErrors(next, undefined), ['nextPages requires collection']);
 });

@@ -3,6 +3,7 @@ import { CONFIG } from './config';
 import { BacklogGate } from './services/backlog-gate';
 import { asJobError, CollectionError } from './services/collection-error';
 import { FetchService } from './services/fetch.service';
+import { buildWorkerOptions } from './services/worker-options';
 import type { FetchJobData, FetchResult } from './types';
 
 const fetchService = new FetchService(CONFIG.permissionRecordsPath);
@@ -35,17 +36,7 @@ async function main() {
   const worker = new Worker<FetchJobData, FetchResult>(
     CONFIG.queue.name,
     processFetchJob,
-    {
-      connection,
-      autorun: false,
-      concurrency: CONFIG.queue.concurrency,
-      removeOnComplete: {
-        count: -1,
-      },
-      removeOnFail: {
-        count: CONFIG.queue.keepFailedJobs,
-      },
-    }
+    buildWorkerOptions(connection, CONFIG.queue)
   );
   const backlogGate = new BacklogGate(worker, queue, {
     maxCompletedJobs: CONFIG.queue.maxCompletedJobs,
