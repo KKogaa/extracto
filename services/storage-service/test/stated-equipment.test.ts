@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readStatedEquipment } from '../src/services/real-estate-strategies/stated-equipment';
+
+const FURNISHED = [
+  'Departamento amoblado',
+  'Departamento totalmente amoblado en zona tranquila.',
+  'Lindo depa amueblado',
+  'Casa amoblada de 3 dormitorios',
+  'Departamento de 2 dormitorios, amoblado, con cochera',
+  'Departamento de 1 dormitorio amoblado en Lince',
+  'Departamento amoblado con cocina amoblada',
+  'Departamento amoblado en edificio de 12 departamentos',
+  'Departamento amoblado, 2 departamentos por piso',
+  'Departamento amoblado. Cerca al par...',
+  'Amoblado, con refrigeradora y conexión para lavadora',
+  'Amoblado:\n- Refrigeradora\n- Lavadora\n- Sofá',
+  'Departamento amoblado (incluye refri, lavadora)',
+  'Departamento amoblado y equipado, listo para mudarse',
+  'Alquilo departamento en Miraflores 2 dormitorios 2 baños amoblado S/ 2500',
+  'Alquiler de departamento amoblado',
+  'Full amoblado y equipado',
+  '100% amoblado',
+  'Sin garantía, amoblado',
+  'No se admiten mascotas. Amoblado.',
+  'No incluye servicios. Amoblado con refrigeradora',
+  'Departamento amoblado, cocina con refrigeradora, lavandería con lavadora',
+  'Departamento amoblado, no incluye lavadora',
+  'Departamento amoblado sin refrigeradora',
+  'Amoblado sí',
+  'Departamento 85 m² total, amoblado. Departamento 80 m² ocupada',
+  'No incluye mantenimiento, con muebles. Amoblado',
+  'No incluye:\nluz\nIncluye:\n- agua\nAmoblado',
+  'Precio S/. 2500 amoblado',
+  'Departamento con 2 dormitorios amoblado',
+  'Con balcón, amoblado',
+  'Departamento con terraza, amoblado',
+];
+
+const NOT_FURNISHED = [
+  'Se alquila departamento sin muebles',
+  'Depa sin amoblar',
+  'Departamento no amoblado',
+  'El departamento no está amoblado',
+  'No incluye muebles',
+  'Sin amoblar, con refrigeradora',
+  'Sin amoblar, solo cocina y refrigeradora',
+  'No incluye muebles ni refrigeradora',
+  'Departamento sin amoblar ni refrigeradora',
+  'Sin muebles, incluye refri y lavadora',
+  'No amoblado, con refrigeradora',
+  'No viene amoblado',
+  'Departamento de 1 dormitorio sin amoblar',
+  'No incluye: muebles',
+  'No incluye cocina, refrigeradora ni muebles',
+  'Muebles no incluidos',
+  'Departamento con sala comedor, sin amoblar',
+];
+
+const NOT_STATED = [
+  'Departamento semi amoblado',
+  'Departamento semiamoblado',
+  'Se alquila con o sin muebles',
+  'Amoblado opcional',
+  'Cocina equipada',
+  'Cocina amoblada',
+  'Muebles de cocina altos y bajos',
+  'Sin muebles de cocina',
+  'Edificio con lobby amoblado',
+  'Lobby amoblado',
+  'Departamento con cocina amoblada',
+  'Dormitorios amoblados',
+  'Amoblado. Se entrega sin muebles',
+  'Alquilo dos departamentos, uno amoblado',
+  'Tenemos departamentos amoblados',
+  'Dpto 101 amoblado. Dpto 201 de estreno',
+  'Departamento amoblado o sin amoblar',
+  '¿Lo quieres amoblado? Escríbenos',
+  'Hermosa vista al parque. Departamento amob...',
+  'Vista al parque. Departamento amoblado con…',
+  'Incluye refrigeradora y lavadora',
+  'Depa con refri',
+  'Equipado con cocina, refrigeradora y lavaseca',
+  'Sin refrigeradora',
+  'No incluye refrigeradora ni lavadora',
+  'Sin línea blanca',
+  'No incluye línea blanca',
+  'Con línea blanca',
+  'Cocina equipada con electrodomésticos',
+  'Incluye frigobar',
+  'Incluye lavavajillas',
+  'Incluye secadora',
+  'Con espacio para lavadora',
+  'Tiene conexión para lavadora',
+  'Cuenta con punto de lavadora',
+  'Incluye lavandería',
+  'Con área de lavado',
+  'Con centro de lavado',
+  'Con espacio para refrigeradora y lavadora',
+  'Con conexiones para lavadora y secadora',
+  'El edificio cuenta con lavadora y secadora',
+  'Con lavadora de uso común',
+  'Incluye lavadora compartida en la azotea',
+  'Áreas comunes: gimnasio, lavadora',
+  'Refrigeradora opcional',
+  'Incluye refrigeradora. Se entrega sin refrigeradora',
+  'Incluye lavadora y refrig...',
+  'No incluye cocina, refrigeradora ni lavadora',
+  'No incluye refrigeradora y lavadora',
+  'Refrigeradora no incluida',
+  'No incluye mantenimiento. Incluye lavadora',
+  'No incluye mantenimiento, incluye lavadora',
+  'No incluye:\n- Refrigeradora\n- Lavadora',
+  'Refrigeradora, cocina y lavadora incluidas',
+  'Lavandería con lavadora',
+  'Lavadora de platos incluida',
+  'Se vende refrigeradora',
+  'Se alquila con muebles',
+  'Traer su refrigeradora',
+  'Incluye lavadora por un costo adicional',
+  'Departamento en edificio nuevo, incluye refrigeradora',
+  'Sala comedor, cocina amoblada, 2 baños',
+  'Mini refrigeradora incluida',
+  'Cocina con muebles altos y bajos, espacio para refrigeradora',
+  'Cocina amplia con refrigeradora y horno',
+  'Zona para lavadora/secadora',
+  'Lavadora-secadora incluida',
+  'Instalación para lavadora',
+  'Área para lavadora y secadora',
+  'Con terma, lavadora y refrigeradora.',
+  'Entrega con cocina empotrada, campana, refrigeradora',
+  'No cuenta con refrigeradora',
+  'No tiene lavadora pero incluye refrigeradora',
+  'No incluye línea blanca pero sí muebles',
+  'Dormitorio principal amoblado',
+  'Terraza amoblada',
+  'Departamento parcialmente amoblado',
+  'Se puede entregar amoblado',
+  'Tiene lavadora y refrigeradora, mascotas a consultar',
+  'El condominio ofrece lavadoras compartidas',
+  'Precio amoblado S/ 3000, sin amoblar S/ 2500',
+  'Refrigeradora: sí',
+  'Refrigeradora: no',
+  'Lavadora no',
+  'Sin refrigeradora, sin lavadora',
+  'Con refrigeradora, sin lavadora',
+  'Departamento amoblado menos la refrigeradora',
+  'Todo incluido excepto lavadora',
+  'Falta refrigeradora',
+  'Estacionamiento cerca de tienda de lavadoras',
+  'Amoblado: no',
+  'Con refrigeradora<br>Sin lavadora',
+  'Con 3 dormitorios, menos ruido',
+  'Dpto. 101 amoblado. Dpto. 201 de estreno',
+  'No está totalmente amoblado',
+  '3 dormitorios, uno amoblado',
+  'Departamento con un dormitorio amoblado',
+  'Cocina sin muebles',
+  'Cocina no amoblada',
+  'Cocina amplia, amoblada',
+  'Departamento con sala, cocina amoblada',
+  'Edificio con lobby, amoblado',
+  'Terraza sin amoblar',
+  'Sin muebles en la sala',
+  'Con muebles S/ 3000, sin muebles S/ 2500',
+  'No incluye:\n- Servicios\n- Muebles',
+  'El edificio cuenta con sala amoblada',
+  'Amoblado…',
+];
+
+const EXPECTED: [furnished: boolean | undefined, texts: string[]][] = [
+  [true, FURNISHED],
+  [false, NOT_FURNISHED],
+  [undefined, NOT_STATED],
+];
+const furnished = (labels: string[], title?: string, description?: string) =>
+  readStatedEquipment({ labels, title, description }).furnished;
+
+for (const [expected, texts] of EXPECTED) {
+  test(`furnished is ${expected ?? 'not stated'} in a title or a description that says so`, () => {
+    for (const text of texts) {
+      assert.equal(furnished([], undefined, text), expected, `description: ${text}`);
+      assert.equal(furnished([], text), expected, `title: ${text}`);
+    }
+  });
+}
+
+test('an advert that says nothing gives an empty answer', () => {
+  assert.deepEqual(readStatedEquipment({ labels: ['2 dorm.', 'Balcón'], title: 'Departamento en Lince' }), {});
+  assert.deepEqual(readStatedEquipment({ labels: [], title: 7, description: null }), {});
+});
+
+test('a label counts when the title and the description do not contradict it', () => {
+  assert.equal(furnished(['Amoblado'], 'Departamento en Lince'), true);
+  assert.equal(furnished(['sin Lavadora', 'Amoblado']), true);
+  assert.equal(furnished(['Sin amoblar'], 'Departamento en Lince', 'Sin muebles'), false);
+  assert.equal(furnished(['Amoblado', 'Sin amoblar']), undefined);
+  assert.equal(furnished(['Amoblado'], undefined, 'Sin muebles'), undefined);
+  assert.equal(furnished(['Amoblado'], undefined, 'Semi amoblado'), undefined);
+});
+
+test('a title and a description that contradict each other state nothing', () => {
+  assert.equal(furnished([], 'Departamento amoblado', 'Dos ambientes, sin amoblar'), undefined);
+});
+
+test('an advert about several homes states nothing, not even by its label', () => {
+  assert.equal(furnished(['Amoblado'], 'Departamento en Lince', 'También tenemos otro departamento'), undefined);
+  assert.equal(furnished(['Amoblado'], 'Dpto 101', 'Dpto 202 de estreno'), undefined);
+});
+
+test('a cut description only loses its last sentence', () => {
+  assert.equal(furnished([], 'Departamento amoblado', 'Vista al parque. Departamento sin mue...'), true);
+  assert.equal(furnished([], undefined, 'Sin muebles. Cerca al par…'), false);
+});
