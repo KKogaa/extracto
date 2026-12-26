@@ -266,9 +266,21 @@ spec:
           value: "0.2"
         - name: RUN_ALERT_DEADLINE_HOURS
           value: "6"
+        - name: RUN_ALERT_TELEGRAM_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: RUN_ALERT_TELEGRAM_BOT_TOKEN
+              name: telegram-alert-secret
+              optional: true
+        - name: RUN_ALERT_TELEGRAM_CHAT_ID
+          valueFrom:
+            secretKeyRef:
+              key: RUN_ALERT_TELEGRAM_CHAT_ID
+              name: telegram-alert-secret
+              optional: true
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:73530c122903
+        image: ghcr.io/kkogaa/extracto/storage-service:91b0d7475ad1
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
