@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, isAxiosError } from 'axios';
 import { CONFIG } from '../config';
 import type { Action, CollectionPage, JobSubmissionResult } from '../types/schedule.types';
 
@@ -19,11 +19,28 @@ export class ApiClientService {
     options: Record<string, any> | undefined,
     collection: CollectionPage
   ): Promise<JobSubmissionResult> {
+    const page = { url, actions, options, collection };
+    for (let attempt = 1; attempt < CONFIG.fetchApi.submitAttempts; attempt++) {
+      const result = await this.submitOnce(page);
+      if (!result.retryable) return result;
+      await new Promise((resolve) => setTimeout(resolve, CONFIG.fetchApi.submitRetryDelayMs));
+    }
+    const last = await this.submitOnce(page);
+    return last.retryable
+      ? { success: false, error: `page lost after ${CONFIG.fetchApi.submitAttempts} submissions: ${last.error}` }
+      : last;
+  }
+
+  private async submitOnce(page: object): Promise<JobSubmissionResult & { retryable?: boolean }> {
     try {
-      const response = await this.client.post(CONFIG.fetchApi.scrapeEndpoint, { url, actions, options, collection });
+      const response = await this.client.post(CONFIG.fetchApi.scrapeEndpoint, page);
       return response.data.jobId ? { success: true, jobId: response.data.jobId } : { success: false, error: 'No jobId' };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+        retryable: isAxiosError(error) && (error.response?.status ?? 500) >= 500,
+      };
     }
   }
 

@@ -12,5 +12,7 @@ export const CONFIG = {
   permissionRecordsPath: process.env.PERMISSION_RECORDS_PATH || '',
   queue: {
     name: 'fetch-queue',
+    pageAttempts: 3,
+    pageRetryDelayMs: 60_000,
   },
 } as const;

@@ -127,6 +127,8 @@ counts as a next page. A page number in the link's **path** is recognised only w
 holds [the path of a page](../scheduler/README.md#-pagination). A run of one page is never
 complete either way, so without pagination nothing the search found is delisted.
 
+A page that times out is tried again by the queue, and only its last failure is recorded.
+
 A page after the first that answers `404` counts as empty, not as failed, so `endPage` can be
 above the last page of the search.
 
