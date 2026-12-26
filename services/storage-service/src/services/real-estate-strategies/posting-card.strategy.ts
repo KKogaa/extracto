@@ -24,11 +24,14 @@ const STUDIO = /^(?:monoambiente|studio)$/i;
 export const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
 const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
-const TOTAL_WITH = String.raw`(?:precio|alquiler|renta)(?: mensual)?(?:\s*[+/]| (?:con|y|e|más|mas))|con|sin|inclu\S*`;
+const TOTAL_WITH = String.raw`(?:precio|alquiler|renta|mensualidad|merced conductiva)(?: (?:mensual|total))*(?:\s*[+/&]| (?:con|y|e|más|mas))|con|sin|incl\S*`;
 const SIGNED = String.raw`(?:${SOLES}|${DOLLARS})\s*${NUMBER}`;
 const MONTHLY = String.raw`(?:\s*(?:soles|aprox\w*(?:\.|(?!\.))|mensual(?:es)?|(?:al|por|x|el|cada|/)\s*mes))*`;
-const OTHER_UNIT = String.raw`(?:(?<!\d\s*|[a-zñ])(?:m2|m²|mts?|metro)|anual|año|\w+mestral|\w*mestre|bimensual|seman|quincen|diari|\bd[ií]as?\b|cada (?:\d|dos|tres|seis)|\d+ meses|persona\b)`;
-const AMOUNT_END = String.raw`(?!(?:aprox\.|[^.;!\n]){0,40}(?:[.;!\n]\s*(?:pago )?)?${OTHER_UNIT})\s*(?:$|[.;!)+\n(,•|-]|(?:y|e|más|mas|con|que|no|inclu\S*|consumo|agua|luz)(?!\S))`;
+const AREA = String.raw`(?:m2|m²|mts?|metro)`;
+const PERIOD = String.raw`(?:anual|\w+mestral|\w*mestre|bimensual|seman|quincen|(?<!limpieza )diari|cada (?:\d|dos|tres|seis)|\(\s*\d+ meses\s*\)|(?:por|al|x|/|cada) (?:d[ií]a|persona|inquilino)\b)`;
+const OTHER_UNIT = String.raw`(?:(?<!\d\s*|[a-zñ])${AREA}|año|${PERIOD})`;
+const NEXT_UNIT = String.raw`[.;!\n]\s*\(?(?:(?:es|se paga|se cobra|pago|monto|precio)\s+)*(?:${PERIOD}|(?:por|al|x|/) (?:${AREA}|año))`;
+const AMOUNT_END = String.raw`(?!(?:aprox\.|[^.;!\n]){0,40}(?:${OTHER_UNIT}|${NEXT_UNIT}))\s*(?:$|[.;!)+\n(,•|-]|(?:y|e|más|mas|con|que|no|inclu\S*|consumo|agua|luz)(?!\S))`;
 const STATED_MAINTENANCE = new RegExp(
   String.raw`(?<!\b(?:${TOTAL_WITH})\s*(?:el )?)\bmantenimiento(?: (?:mensual|es|de|aprox\.?))*\s*:?\s*(${SIGNED}(?:\s*(?:-|–|a)\s*(?:${SIGNED}|${NUMBER}))?)(?![.,]?\d)(?=${MONTHLY}${AMOUNT_END})`,
   'gi',
