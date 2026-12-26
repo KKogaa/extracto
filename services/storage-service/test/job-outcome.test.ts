@@ -27,7 +27,9 @@ function setUp(t: TestContext, storeError?: Error) {
   const log = t.mock.method(console, 'log', () => {});
   const errors = t.mock.method(console, 'error', () => {});
   const products: { ids: string[]; observedAt: string }[] = [];
+  const correctedProducts: { ids: string[]; observedAt: string }[] = [];
   const listings: { ids: string[]; observedAt: string }[] = [];
+  const correctedListings: { ids: string[]; observedAt: string }[] = [];
   const pages: { collection: CollectionPage; reading: PageReading; observedAt: Date }[] = [];
   const outcomes = new JobOutcomeService(
     {
@@ -36,11 +38,21 @@ function setUp(t: TestContext, storeError?: Error) {
         products.push({ ids: saved.map(({ productId }) => productId), observedAt: observedAt.toISOString() });
         return saved.length;
       },
+      correctProducts: async (saved: Product[], observedAt) => {
+        if (storeError) throw storeError;
+        correctedProducts.push({ ids: saved.map(({ productId }) => productId), observedAt: observedAt.toISOString() });
+        return saved.length;
+      },
     },
     {
       saveListings: async (saved: RealEstateListing[], observedAt) => {
         if (storeError) throw storeError;
         listings.push({ ids: saved.map(({ listingId }) => listingId), observedAt: observedAt.toISOString() });
+        return saved.length;
+      },
+      correctListings: async (saved: RealEstateListing[], observedAt) => {
+        if (storeError) throw storeError;
+        correctedListings.push({ ids: saved.map(({ listingId }) => listingId), observedAt: observedAt.toISOString() });
         return saved.length;
       },
     },
@@ -62,7 +74,7 @@ function setUp(t: TestContext, storeError?: Error) {
   const lines = () => log.mock.calls.map(({ arguments: [line] }) => String(line));
   const logged = () => lines().filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
 
-  return { outcomes, fetched, products, listings, pages, errors, lines, logged };
+  return { outcomes, fetched, products, correctedProducts, listings, correctedListings, pages, errors, lines, logged };
 }
 
 const outcomeOf = (url: string, facts: object) => ({
@@ -310,4 +322,30 @@ test('a RoommatesPeru list page is one page, and a short read of it is logged an
   assert.deepEqual(listings, [{ ids: ['ab12', 'cd34', 'ef56', 'gh78', 'ij90'], observedAt: FETCHED_AT }]);
   assert.deepEqual(logged(), [outcomeOf(search, { reason: shortfall, saved: 5 })]);
   assert.deepEqual(pages.map(({ reading }) => [reading.problem, reading.hasNextPage]), [[shortfall, false]]);
+});
+
+test('recordReprocessed uses the correction stores and never calls save or recordPage', async (t) => {
+  const { outcomes, products, correctedProducts, listings, correctedListings, pages } = setUp(t);
+
+  await outcomes.recordReprocessed({
+    jobId: 'job',
+    url: SEARCH,
+    html: CARDS,
+    statusCode: 200,
+    fetchedAt: new Date(FETCHED_AT),
+  });
+  await outcomes.recordReprocessed({
+    jobId: 'job',
+    url: CATEGORY,
+    html: '',
+    extractedData: { productData: JSON.stringify([kettle]) },
+    statusCode: 200,
+    fetchedAt: new Date(FETCHED_AT),
+  });
+
+  assert.deepEqual(listings, []);
+  assert.deepEqual(products, []);
+  assert.deepEqual(pages, []);
+  assert.deepEqual(correctedListings, [{ ids: ['900000001', '900000002'], observedAt: FETCHED_AT }]);
+  assert.deepEqual(correctedProducts, [{ ids: ['900001'], observedAt: FETCHED_AT }]);
 });

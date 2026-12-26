@@ -36,23 +36,29 @@ interface NoRecords extends Pick<JobOutcome, 'state' | 'reason' | 'rejections'> 
 
 type Reading = CleanRecords | NoRecords;
 
+type WriteMode = 'save' | 'correct';
+
 export class JobOutcomeService {
   private productExtractor = new ProductExtractorService();
   private realEstateExtractor = new RealEstateExtractorService();
 
   constructor(
-    private readonly productStore: Pick<TursoProductStore, 'saveProducts'>,
-    private readonly homeStore: Pick<TursoHomeStore, 'saveListings'>,
+    private readonly productStore: Pick<TursoProductStore, 'saveProducts' | 'correctProducts'>,
+    private readonly homeStore: Pick<TursoHomeStore, 'saveListings' | 'correctListings'>,
     private readonly collectionStore: Pick<TursoCollectionStore, 'recordPage'>
   ) {}
 
   async recordFetched(result: FetchResult, collection?: CollectionPage): Promise<PageOutcome> {
-    const reading = this.readRecords(result);
+    const reading = this.readRecords(result, 'save');
     const outcome = await this.storeRecords(result, reading);
     if (collection) {
       await this.recordPage(collection, this.readPage(result, reading, collection), new Date(result.fetchedAt));
     }
     return outcome;
+  }
+
+  async recordReprocessed(result: FetchResult): Promise<PageOutcome> {
+    return this.storeRecords(result, this.readRecords(result, 'correct'));
   }
 
   async recordFailure({ jobId, url, collection }: StoredJob, reason: string, statusCode?: number): Promise<void> {
@@ -97,11 +103,11 @@ export class JobOutcomeService {
     return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pages > 1 ? pageParam : undefined) };
   }
 
-  private readRecords(result: FetchResult): Reading {
+  private readRecords(result: FetchResult, mode: WriteMode): Reading {
     try {
       return this.realEstateExtractor.isRealEstateSite(result.url)
-        ? this.readListings(result)
-        : this.readProducts(result);
+        ? this.readListings(result, mode)
+        : this.readProducts(result, mode);
     } catch (error) {
       console.error(`Failed to extract the records of job ${result.jobId}:`, error);
       const reason = `Step extraction failed: ${messageOf(error)}`;
@@ -109,7 +115,7 @@ export class JobOutcomeService {
     }
   }
 
-  private readProducts({ extractedData, url, jobId }: FetchResult): Reading {
+  private readProducts({ extractedData, url, jobId }: FetchResult, mode: WriteMode): Reading {
     if (!extractedData || Object.keys(extractedData).length === 0) {
       const cause = 'the job saved no data';
       return url.includes('falabella.com')
@@ -128,11 +134,14 @@ export class JobOutcomeService {
           reason: null,
           parserVersion,
           rejections,
-          save: (observedAt) => this.productStore.saveProducts(products, observedAt),
+          save: (observedAt) =>
+            mode === 'correct'
+              ? this.productStore.correctProducts(products, observedAt)
+              : this.productStore.saveProducts(products, observedAt),
         };
   }
 
-  private readListings({ html, url }: FetchResult): Reading {
+  private readListings({ html, url }: FetchResult, mode: WriteMode): Reading {
     const { listings, rejections, unread, metadata } = this.realEstateExtractor.extractListings(html, url);
     const errors = metadata.errors?.join('; ');
     const unidentified = rejections.find(({ reason }) => UNIDENTIFIED_LISTING.has(reason));
@@ -150,7 +159,10 @@ export class JobOutcomeService {
           parserVersion: metadata.parserVersion,
           rejections,
           page,
-          save: (observedAt) => this.homeStore.saveListings(listings, observedAt),
+          save: (observedAt) =>
+            mode === 'correct'
+              ? this.homeStore.correctListings(listings, observedAt)
+              : this.homeStore.saveListings(listings, observedAt),
         };
   }
 

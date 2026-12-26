@@ -86,6 +86,10 @@ export class RealEstateExtractorService {
     return this.strategies.map((s) => s.name);
   }
 
+  siteVersions(): ReadonlyMap<string, number> {
+    return new Map(this.strategies.map(({ domain, version }) => [domain, version]));
+  }
+
   isRealEstateSite(url: string): boolean {
     return this.realEstateSiteOf(url) !== undefined;
   }

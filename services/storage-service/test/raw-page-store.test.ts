@@ -289,6 +289,7 @@ const calls: [string, (store: RawPageStore) => Promise<unknown>][] = [
   ['read', (store) => store.waitingPage('a')],
   ['count', (store) => store.countWaiting(day(1))],
   ['outcome', (store) => store.recordOutcome('a', COMPLETED)],
+  ['reprocess count', (store) => store.previewReprocess('urbania.pe', 1, false)],
   ['expiry', (store) => store.prepare()],
   ['size check', (store) => store.deleteOverLimit()],
 ];
@@ -298,6 +299,7 @@ function storeThat(answer: () => Promise<never>): RawPageStore {
     collectionName: 'raw_pages',
     createIndex: answer,
     updateOne: answer,
+    updateMany: answer,
     find: () => ({ toArray: answer }),
     findOne: answer,
     countDocuments: answer,
@@ -338,3 +340,108 @@ for (const [operation, call] of calls) {
     assert.equal(failure?.message, `Raw page ${operation} failed: no answer in time`);
   });
 }
+
+test('reprocess pages are listed oldest first apart from waiting pages and are not deleted for size', async (t) => {
+  const { store, pages } = newStore();
+  await store.save(page('w', { fetchedAt: day(1) }));
+  await store.save(page('r2', { fetchedAt: day(3) }));
+  await store.save(page('r1', { fetchedAt: day(2) }));
+  await pages.updateOne({ _id: 'r1' }, { $set: { state: 'reprocess' } });
+  await pages.updateOne({ _id: 'r2' }, { $set: { state: 'reprocess' } });
+
+  assert.deepEqual(await store.waitingJobIds(), ['w']);
+  assert.deepEqual(await store.waitingJobIds('reprocess'), ['r1', 'r2']);
+  assert.equal(await store.waitingPage('r1'), null);
+  assert.equal((await store.waitingPage('r1', 'reprocess'))?.job.jobId, 'r1');
+
+  const over = await storeOverLimit(t, ['reprocess', 'reprocess'], 1);
+  assert.equal(await over.store.deleteOverLimit(), 0);
+  assert.deepEqual(over.left(), ['a', 'b']);
+  assert.equal(over.store.isFull, true);
+});
+
+test('markForReprocess matches only the site domain, skips oversized pages without content, and skips updateMany when empty', async () => {
+  const { pages, database } = fakeCollection();
+  const store = new RawPageStore(pages, database, { ...LIMITS, maxContentBytes: 200 });
+  let updateManyCalls = 0;
+  const counted = {
+    ...pages,
+    async updateMany(...args: Parameters<RawPageCollection['updateMany']>) {
+      updateManyCalls++;
+      return pages.updateMany(...args);
+    },
+  };
+  const tracked = new RawPageStore(counted, database, { ...LIMITS, maxContentBytes: 200 });
+
+  await store.save(page('exact', { url: 'https://urbania.pe/1' }));
+  await store.save(page('sub', { url: 'https://www.urbania.pe/2' }));
+  await store.save(page('lookalike', { url: 'https://noturbania.pe/3' }));
+  await store.save(page('evil-host', { url: 'https://urbania.pe.evil.test/4' }));
+  await store.save(page('userinfo', { url: 'https://urbania.pe@evil.test/5' }));
+  await store.save(page('query', { url: 'https://evil.test/?next=https://urbania.pe/6' }));
+  await store.save(page('big', { url: 'https://urbania.pe/big', html: randomBytes(1_000).toString('base64') }));
+  for (const id of ['exact', 'sub', 'lookalike', 'evil-host', 'userinfo', 'query', 'big']) {
+    await pages.updateOne({ _id: id }, { $set: { state: 'completed', parserVersion: 1 } });
+  }
+
+  assert.deepEqual(await tracked.markForReprocess('urbania.pe', 1, false), { counts: [], marked: 0 });
+  assert.equal(updateManyCalls, 0);
+
+  const result = await tracked.markForReprocess('urbania.pe', 2, false);
+  assert.equal(updateManyCalls, 1);
+  assert.deepEqual(result, {
+    counts: [{ state: 'completed', parserVersion: 1, count: 2 }],
+    marked: 2,
+  });
+  assert.deepEqual(
+    (await store.waitingJobIds('reprocess')).sort(),
+    ['exact', 'sub'],
+  );
+});
+
+test('a failed reprocess mark names the kind of error and nothing from its message', async () => {
+  const { pages, database } = fakeCollection();
+  const store = new RawPageStore(
+    { ...pages, updateMany: () => Promise.reject(mongoError('AuthenticationFailed')) },
+    database,
+    LIMITS,
+  );
+  await store.save(page('a', { url: 'https://urbania.pe/1' }));
+  await pages.updateOne({ _id: 'a' }, { $set: { state: 'completed', parserVersion: 1 } });
+
+  await assert.rejects(store.markForReprocess('urbania.pe', 2, false), (error: Error) => {
+    assert.equal(error.message, 'Raw page reprocess mark failed: MongoServerError AuthenticationFailed');
+    assert.equal(error.cause, undefined);
+    assert.doesNotMatch(error.stack ?? '', SECRETS);
+    return true;
+  });
+});
+
+test('a reprocess mark that gets no answer fails before 10 seconds', async (t: TestContext) => {
+  const { pages, database } = fakeCollection();
+  let reached = () => {};
+  const called = new Promise<void>((resolve) => (reached = resolve));
+  const store = new RawPageStore(
+    {
+      ...pages,
+      updateMany: () => {
+        reached();
+        return new Promise<never>(() => {});
+      },
+    },
+    database,
+    LIMITS,
+  );
+  await store.save(page('a', { url: 'https://urbania.pe/1' }));
+  await pages.updateOne({ _id: 'a' }, { $set: { state: 'completed', parserVersion: 1 } });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  let failure: Error | undefined;
+  const pending = store.markForReprocess('urbania.pe', 2, false).catch((error: Error) => (failure = error));
+  await called;
+  t.mock.timers.tick(9_999);
+  await settle();
+  await pending;
+
+  assert.equal(failure?.message, 'Raw page reprocess mark failed: no answer in time');
+});

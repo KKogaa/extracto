@@ -364,8 +364,26 @@ The page's HTML and raw extracted data are kept in MongoDB (`extracto.raw_pages`
 reach Turso or a log. Screenshots, headers and action results are not saved. A page above 15 MiB
 compressed is recorded as `failed` without its content.
 
-Nothing reads a processed page again yet: after a parser is fixed, that is
-[#84](https://github.com/KKogaa/extracto/issues/84).
+After a parser fix, mark stored pages of one site for reprocessing in MongoDB. The running service
+processes them as corrections without making any request to the site:
+
+```bash
+npm run reprocess -- <site> [--all] [--dry-run]
+# in the container:
+node dist/reprocess-cli.js <site> [--all] [--dry-run]
+```
+
+- Without `--all`, only processed pages with an older `parserVersion` (and stored content) are
+  marked. With `--all`, current-version and unversioned processed pages are included too.
+- `--dry-run` prints counts by state and parser version and changes nothing.
+- The CLI only updates MongoDB (`state: 'reprocess'`); the running service performs all Turso
+  writes, processing new `waiting` pages before `reprocess` pages, oldest first.
+- A correction applies only when a listing's `last_seen_at` equals the page's `fetchedAt` (facts
+  and newest price updated in place, with no extra price row). Listings with a newer sighting are
+  untouched, missed listings are added with the page's date as first and last seen, and
+  `active`, `delisted_at`, `last_seen_at`, `home_id`, `address_key` and `collections` are never
+  changed.
+- Pages marked `reprocess` stay marked while Turso is down and are not evicted by the size check.
 
 ## Permitted dates
 
