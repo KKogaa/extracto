@@ -141,9 +141,15 @@ test('the property plans start at page 1 and keep the slowest shipped pace', () 
   }
 });
 
-test('Adondevivir does not wait for the network to be idle, which its pages never are', () => {
-  assert.deepEqual(byId['adondevivir-lima-24h'].actions.slice(0, 2), [
-    { type: 'navigate', url: '{{url}}', waitUntil: 'domcontentloaded', timeout: 30000 },
-    { type: 'waitForTimeout', timeout: 3000 },
-  ]);
+test('Urbania and Adondevivir do not wait for the network to be idle before reading a page', () => {
+  for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h']) {
+    assert.deepEqual(
+      byId[id].actions.slice(0, 2),
+      [
+        { type: 'navigate', url: '{{url}}', waitUntil: 'domcontentloaded', timeout: 30000 },
+        { type: 'waitForTimeout', timeout: 3000 },
+      ],
+      id,
+    );
+  }
 });
