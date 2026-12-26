@@ -502,6 +502,21 @@ node dist/reprocess-cli.js <site> [--all] [--dry-run]
   changed.
 - Pages marked `reprocess` stay marked while Turso is down and are not evicted by the size check.
 
+To inspect where photo addresses live on stored raw pages without changing any data or requesting a
+site:
+
+```bash
+node dist/photo-survey-cli.js <domain> [--pages N]
+```
+
+- Reads up to `N` stored raw pages (default 20, newest first) for one real-estate site.
+- Prints pages and cards read, image counts per place (with minimum, median and maximum per card,
+  or per page for `JSON-LD image` and `script data`), image host names with counts, and size
+  patterns with digits replaced (`/NxN/`, `-NxN.ext`, `?w=N`).
+- Writes nothing and sends no request to a site.
+- Never prints a path, full address, alt text, listing id or page text. Any class or attribute value
+  with `@`, 6 or more digits, or URL/path characters is printed as `(hidden)`.
+
 ## Permitted dates
 
 When the service starts, and every minute after, it reads the

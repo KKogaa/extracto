@@ -456,6 +456,21 @@ Flux 2.10 needs at least 1.35. k3s goes one minor version at a time
    sudo flux check --kubeconfig /etc/rancher/k3s/k3s.yaml
    ```
 
+## Surveying photos on stored pages
+
+To inspect photo gallery places, image hosts and size patterns on raw pages already stored in
+MongoDB (read-only; sends no request to any site):
+
+```bash
+for site in urbania.pe adondevivir.com properati.com.pe roommatesperu.com; do
+  sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/photo-survey-cli.js $site
+done
+```
+
+Pass `--pages N` to change the default limit of 20 newest pages per site. The output holds only
+counts, sanitized class/attribute names, image host names and abstract size patterns — never paths,
+full addresses, alt text, listing ids or page text.
+
 ## Practising
 
 [#23](https://github.com/KKogaa/extracto/issues/23) is a drill: a human releases a broken
