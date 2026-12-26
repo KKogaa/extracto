@@ -37,6 +37,18 @@ spec:
             secretKeyRef:
               name: turso-secret
               key: TURSO_AUTH_TOKEN
+        - name: MONGODB_URL
+          value: "mongodb://mongodb.extracto.svc.cluster.local:27017"
+        - name: MONGODB_USER
+          valueFrom:
+            secretKeyRef:
+              name: mongodb-secret
+              key: MONGO_INITDB_ROOT_USERNAME
+        - name: MONGODB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: mongodb-secret
+              key: MONGO_INITDB_ROOT_PASSWORD
         - name: NODE_ENV
           value: "production"
         - name: PERMISSION_RECORDS_PATH

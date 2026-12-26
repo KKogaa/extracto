@@ -1,8 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@libsql/client';
 import { CONFIG } from './config';
+import { createRawPageStore } from './raw-pages/client';
+import type { RawPageStore } from './raw-pages/raw-page-store';
+import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
 import { JobOutcomeService } from './services/job-outcome.service';
+import { PageProcessor } from './services/page-processor';
 import { QueueListenerService } from './services/queue-listener.service';
+import { startLoops } from './start-loops';
 import { createTursoClient } from './turso/client';
 import { TursoCollectionStore } from './turso/collection-store';
 import { TursoHomeStore } from './turso/home-store';
@@ -13,43 +18,55 @@ import { TursoProductStore } from './turso/product-store';
 const SHUTDOWN_WAIT_MS = 10_000;
 const STATS_INTERVAL_MS = 60 * 60 * 1000;
 
+interface Running {
+  rawPages?: RawPageStore;
+  processor?: PageProcessor;
+  queueListener?: QueueListenerService;
+}
+
 async function main() {
   console.log('Starting Extracto Storage Service...');
   console.log(`Environment: ${CONFIG.nodeEnv}`);
   console.log(`Redis: ${CONFIG.redis.host}:${CONFIG.redis.port}`);
 
   const client = createTursoClient(CONFIG.turso);
-  let queueListener: QueueListenerService | undefined;
+  const running: Running = {};
   let stopping = false;
 
   const shutdown = async (signal: NodeJS.Signals) => {
     stopping = true;
     console.log(`${signal} received, shutting down...`);
-    await cleanup(client, queueListener);
+    await cleanup(client, running);
     process.exit(0);
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 
   try {
+    const rawPages = createRawPageStore(CONFIG.mongodb);
+    running.rawPages = rawPages;
     await assertMigrated(client, MIGRATIONS);
 
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
     const outcomes = new JobOutcomeService(productStore, homeStore, new TursoCollectionStore(client));
-    queueListener = new QueueListenerService(outcomes);
-    await queueListener.start();
+    const processor = new PageProcessor(rawPages, outcomes, () => client.execute('SELECT 1'));
+    const queueListener = new QueueListenerService(outcomes, rawPages, () => processor.request());
+    running.processor = processor;
+    running.queueListener = queueListener;
+    await startLoops(rawPages, CONFIG.mongodb.sizeCheckIntervalMs, processor, queueListener);
     if (stopping) return;
 
     setInterval(async () => {
       try {
-        await queueListener?.getQueueStats();
+        await queueListener.getQueueStats();
       } catch (error) {
         console.error('Failed to get queue stats:', error);
       }
     }, 30000);
 
     const logStoreStats = async () => {
+      await logPagesWaitingOverADay(rawPages);
       try {
         console.log('Turso Stats (Products):', await productStore.getStats());
         console.log('Turso Stats (Homes):', await homeStore.getStats());
@@ -63,20 +80,25 @@ async function main() {
     console.log('Extracto Storage Service is running');
   } catch (error) {
     console.error('Fatal error:', error);
-    await cleanup(client, queueListener);
+    await cleanup(client, running);
     process.exit(1);
   }
 }
 
-async function cleanup(client: Client, queueListener?: QueueListenerService): Promise<void> {
+async function cleanup(client: Client, running: Running): Promise<void> {
   try {
-    await Promise.race([queueListener?.close(), sleep(SHUTDOWN_WAIT_MS)]);
+    await Promise.race([stop(running), sleep(SHUTDOWN_WAIT_MS)]);
   } catch (error) {
     console.error('Error during cleanup:', error);
   } finally {
     client.close();
     console.log('Database client closed');
   }
+}
+
+async function stop({ rawPages, processor, queueListener }: Running): Promise<void> {
+  await Promise.all([queueListener?.close(), processor?.stop()]);
+  await rawPages?.close();
 }
 
 main().catch((error) => {

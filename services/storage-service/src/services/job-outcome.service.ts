@@ -1,3 +1,4 @@
+import type { PageOutcome } from '../raw-pages/raw-page-store';
 import type { PageReading, TursoCollectionStore } from '../turso/collection-store';
 import type { TursoHomeStore } from '../turso/home-store';
 import type { TursoProductStore } from '../turso/product-store';
@@ -21,6 +22,7 @@ const UNIDENTIFIED_LISTING: ReadonlySet<string> = new Set<RejectionReason>(['no 
 interface CleanRecords {
   kind: 'records';
   reason: string | null;
+  parserVersion: number | null;
   rejections: Rejection[];
   save: (observedAt: Date) => Promise<number>;
   page?: PageListings;
@@ -28,6 +30,7 @@ interface CleanRecords {
 
 interface NoRecords extends Pick<JobOutcome, 'state' | 'reason' | 'rejections'> {
   kind: 'none';
+  parserVersion: number | null;
   page?: PageListings;
 }
 
@@ -43,12 +46,13 @@ export class JobOutcomeService {
     private readonly collectionStore: Pick<TursoCollectionStore, 'recordPage'>
   ) {}
 
-  async recordFetched(result: FetchResult, collection?: CollectionPage): Promise<void> {
+  async recordFetched(result: FetchResult, collection?: CollectionPage): Promise<PageOutcome> {
     const reading = this.readRecords(result);
-    await this.storeRecords(result, reading);
+    const outcome = await this.storeRecords(result, reading);
     if (collection) {
       await this.recordPage(collection, this.readPage(result, reading, collection), new Date(result.fetchedAt));
     }
+    return outcome;
   }
 
   async recordFailure({ jobId, url, collection }: StoredJob, reason: string, statusCode?: number): Promise<void> {
@@ -59,18 +63,19 @@ export class JobOutcomeService {
     await this.recordPage(collection, pageWithoutListings(isPastTheLastPage ? null : reason), new Date());
   }
 
-  private async storeRecords(result: FetchResult, reading: Reading): Promise<void> {
-    const { rejections } = reading;
+  private async storeRecords(result: FetchResult, reading: Reading): Promise<PageOutcome> {
+    const { reason, rejections, parserVersion } = reading;
     const job = { jobId: result.jobId, url: result.url, statusCode: result.statusCode ?? null, rejections };
 
     if (reading.kind === 'none') {
-      logJobOutcome({ ...job, state: reading.state, reason: reading.reason, saved: 0 });
-      return;
+      logJobOutcome({ ...job, state: reading.state, reason, saved: 0 });
+      return { state: reading.state, reason, parserVersion };
     }
 
     try {
       const saved = await reading.save(new Date(result.fetchedAt));
-      logJobOutcome({ ...job, state: 'completed', reason: reading.reason, saved });
+      logJobOutcome({ ...job, state: 'completed', reason, saved });
+      return { state: 'completed', reason, parserVersion };
     } catch (error) {
       logJobOutcome({ ...job, state: 'failed', reason: `Step storage failed: ${messageOf(error)}`, saved: 0 });
       throw error;
@@ -100,7 +105,7 @@ export class JobOutcomeService {
     } catch (error) {
       console.error(`Failed to extract the records of job ${result.jobId}:`, error);
       const reason = `Step extraction failed: ${messageOf(error)}`;
-      return { kind: 'none', state: 'failed', reason, rejections: [], page: pageWithoutListings(reason) };
+      return { kind: 'none', state: 'failed', reason, rejections: [], parserVersion: null, page: pageWithoutListings(reason) };
     }
   }
 
@@ -108,18 +113,20 @@ export class JobOutcomeService {
     if (!extractedData || Object.keys(extractedData).length === 0) {
       const cause = 'the job saved no data';
       return url.includes('falabella.com')
-        ? needsReview(cause)
-        : { kind: 'none', state: 'completed', reason: cause, rejections: [] };
+        ? needsReview(cause, null)
+        : { kind: 'none', state: 'completed', reason: cause, rejections: [], parserVersion: null };
     }
 
     const extraction = this.productExtractor.extractProducts(this.prepareDataForExtraction(extractedData), url, jobId);
+    const { errors, parserVersion } = extraction.metadata;
     const { products, rejections } = normalizeProducts(extraction.products);
 
     return products.length === 0
-      ? needsReview(extraction.metadata.errors?.join('; ') ?? 'no products in the saved data', rejections)
+      ? needsReview(errors?.join('; ') ?? 'no products in the saved data', parserVersion, rejections)
       : {
           kind: 'records',
           reason: null,
+          parserVersion,
           rejections,
           save: (observedAt) => this.productStore.saveProducts(products, observedAt),
         };
@@ -136,10 +143,11 @@ export class JobOutcomeService {
     };
 
     return listings.length === 0
-      ? { ...needsReview(errors ?? 'no listings on the page', rejections), page }
+      ? { ...needsReview(errors ?? 'no listings on the page', metadata.parserVersion, rejections), page }
       : {
           kind: 'records',
           reason: errors ?? null,
+          parserVersion: metadata.parserVersion,
           rejections,
           page,
           save: (observedAt) => this.homeStore.saveListings(listings, observedAt),
@@ -175,10 +183,10 @@ export class JobOutcomeService {
   }
 }
 
-function needsReview(emptyCause: string, rejections: Rejection[] = []): NoRecords {
+function needsReview(emptyCause: string, parserVersion: number | null, rejections: Rejection[] = []): NoRecords {
   const rejected = rejections.map(({ reason, count }) => `${count} with ${reason}`).join(', ');
   const cause = rejected ? `every listing was rejected (${rejected})` : emptyCause;
-  return { kind: 'none', state: 'needs_review', reason: `No listings extracted: ${cause}`, rejections };
+  return { kind: 'none', state: 'needs_review', reason: `No listings extracted: ${cause}`, rejections, parserVersion };
 }
 
 function pageWithoutListings(problem: string | null): PageReading {

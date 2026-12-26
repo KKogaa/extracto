@@ -26,10 +26,9 @@ export class RealEstateExtractorService {
 
   extractListings(html: string, url: string): RealEstateExtractionResult {
     const errors: string[] = [];
+    const strategy = this.strategies.find(({ domain }) => isOnDomain(url, domain));
 
     try {
-      const strategy = this.strategies.find(({ domain }) => isOnDomain(url, domain));
-
       if (!strategy) {
         errors.push('No strategy found for this real estate site');
         return {
@@ -40,6 +39,7 @@ export class RealEstateExtractorService {
             totalExtracted: 0,
             source: url,
             extractedAt: new Date(),
+            parserVersion: null,
             errors,
           },
         };
@@ -58,6 +58,7 @@ export class RealEstateExtractorService {
           source: url,
           extractedAt: new Date(),
           strategyUsed: strategy.name,
+          parserVersion: strategy.version,
           ...(errors.length > 0 && { errors }),
         },
       };
@@ -74,6 +75,7 @@ export class RealEstateExtractorService {
           totalExtracted: 0,
           source: url,
           extractedAt: new Date(),
+          parserVersion: strategy?.version ?? null,
           errors,
         },
       };

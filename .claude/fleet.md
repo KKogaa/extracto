@@ -11,11 +11,11 @@ Monorepo `KKogaa/extracto`, base branch `master`. Each service is a standalone n
 | `services/scheduler` | `src/index.ts` | node-cron plans in `src/schedules/*.json` → POST to fetch-api, with pagination |
 | `services/fetch-api` | `src/index.ts` | Fastify; validates actions; `fetchQueue.add` (BullMQ, queue `fetch-queue`) |
 | `services/spider-worker` | `src/worker.ts` | BullMQ Worker; Playwright runs the action list; returns `FetchResult` |
-| `services/storage-service` | `src/index.ts` | Stores completed jobs; product / real-estate extraction strategies; cleans and writes to Turso (`src/turso/`) |
+| `services/storage-service` | `src/index.ts` | Saves completed jobs' pages in MongoDB (`src/raw-pages/`), then processes them; product / real-estate extraction strategies; cleans and writes to Turso (`src/turso/`) |
 
 Other folders: `docs/` (execution flow, extraction notes, `docs/<service>/` extra docs), `fixtures/` (captured pages and payloads), `.github/workflows/ci.yml`.
 
-Job flow: scheduler → fetch-api → Redis → spider-worker → storage-service → Turso.
+Job flow: scheduler → fetch-api → Redis → spider-worker → storage-service → MongoDB (raw page) → storage-service → Turso.
 
 `Action`, `FetchJobData` and `FetchResult` types are **duplicated** in each service's `src/types/`. A change to one of them must be made in every service that has a copy.
 

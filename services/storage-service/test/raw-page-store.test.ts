@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test, TestContext } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
-import { BSON } from 'mongodb';
-import { RawPageCollection, RawPageDatabase, RawPageRecord, RawPageStore } from '../src/raw-pages/raw-page-store';
+import { gzipSync } from 'node:zlib';
+import { Binary } from 'mongodb';
+import { RawPageCollection, RawPageRecord, RawPageStore } from '../src/raw-pages/raw-page-store';
 import type { FetchResult } from '../src/types';
+import { fakeCollection, LIMITS, mongoError } from './fake-raw-pages';
 
 const day = (number: number) => new Date(Date.UTC(2026, 0, number));
-const LIMITS = { deadlineMs: 9_000, maxContentBytes: 15 * 1024 * 1024, retentionDays: 14, maxGb: 10 };
 const BYTES_PER_GB = 1_000_000_000;
 const SECRETS = /invented-host|invented-user|invented-password/;
 
@@ -21,75 +22,9 @@ const page = (jobId: string, facts: Partial<FetchResult> = {}): FetchResult => (
   ...facts,
 });
 
-const mongoError = (codeName: string) =>
-  Object.assign(new Error('invented-user:invented-password@invented-host refused'), {
-    name: 'MongoServerError',
-    codeName,
-  });
-
-/** Keeps each record as the bytes MongoDB would, with its document size limit. */
-function fakeCollection() {
-  const documents = new Map<string, Uint8Array>();
-  const indexes = new Map<string, number | undefined>();
-  const read = (bytes: Uint8Array) => BSON.deserialize(bytes) as RawPageRecord;
-  const write = (record: RawPageRecord) => {
-    const bytes = BSON.serialize(record);
-    assert.ok(bytes.length <= 16 * 1024 * 1024, 'document too large for MongoDB');
-    documents.set(record._id, bytes);
-  };
-  const pages: RawPageCollection = {
-    collectionName: 'raw_pages',
-    async createIndex(keys, options) {
-      const name = Object.keys(keys).join();
-      const expiry = options?.expireAfterSeconds;
-      if (indexes.has(name) && indexes.get(name) !== expiry) throw mongoError('IndexOptionsConflict');
-      indexes.set(name, expiry);
-    },
-    async updateOne({ _id }, update, options) {
-      const stored = documents.get(_id);
-      if ('$set' in update) {
-        if (stored) write({ ...read(stored), ...update.$set });
-      } else if (!stored && options?.upsert) {
-        write(update.$setOnInsert);
-      }
-    },
-    async findOne({ state }) {
-      const matches = [...documents.values()].map(read).filter((record) => record.state === state);
-      return matches.sort((a, b) => a.fetchedAt.getTime() - b.fetchedAt.getTime())[0] ?? null;
-    },
-    async findOneAndDelete({ state, compressedSize }) {
-      const [oldest] = [...documents.values()]
-        .map(read)
-        .filter((record) => state.$in.some((wanted) => wanted === record.state))
-        .filter((record) => record.compressedSize <= compressedSize.$lte)
-        .sort((a, b) => a.storedAt.getTime() - b.storedAt.getTime());
-      if (oldest) documents.delete(oldest._id);
-      return oldest ?? null;
-    },
-    aggregate: ([{ $match: { state, compressedSize } }]) => ({
-      async toArray() {
-        const sizes = [...documents.values()]
-          .map(read)
-          .filter((record) => state.$in.includes(record.state) && record.compressedSize <= compressedSize.$lte)
-          .map((record) => record.compressedSize);
-        return sizes.length ? [{ bytes: sizes.reduce((sum, size) => sum + size) }] : [];
-      },
-    }),
-  };
-  const database: RawPageDatabase = {
-    async command({ collMod, index }) {
-      const name = Object.keys(index.keyPattern).join();
-      assert.equal(collMod, pages.collectionName);
-      assert.ok(indexes.has(name), 'collMod needs an index that exists');
-      indexes.set(name, index.expireAfterSeconds);
-    },
-  };
-  return { pages, database, indexes, records: () => [...documents.values()].map(read) };
-}
-
 function newStore() {
   const { pages, database, records } = fakeCollection();
-  return { store: new RawPageStore(pages, database, LIMITS), records };
+  return { store: new RawPageStore(pages, database, LIMITS), pages, records };
 }
 
 async function storeOverLimit(t: TestContext, states: readonly RawPageRecord['state'][], pagesThatFit: number) {
@@ -140,12 +75,13 @@ test('screenshots, headers and action results are not saved', async () => {
       actionResults: [{ success: true, action: { type: 'click' }, data: 'invented-result', duration: 1 }],
     })
   );
-  const waiting = await store.nextWaiting();
+  const waiting = await store.waitingPage('a');
+  assert.ok(waiting?.kind === 'readable');
 
   assert.deepEqual(Object.keys(records()[0]).sort(), [
     '_id', 'collection', 'compressedSize', 'content', 'fetchedAt', 'state', 'statusCode', 'storedAt', 'url',
   ]);
-  assert.deepEqual(waiting?.result, page('a'));
+  assert.deepEqual(waiting.result, page('a'));
 });
 
 test('saving a job again keeps one record and its state', async () => {
@@ -157,22 +93,47 @@ test('saving a job again keeps one record and its state', async () => {
 
   assert.equal(records().length, 1);
   assert.equal(records()[0].state, 'completed');
-  assert.equal(await store.nextWaiting(), null);
+  assert.deepEqual(await store.waitingJobIds(), []);
+  assert.equal(await store.waitingPage('a'), null);
 });
 
-test('waiting pages are read oldest fetchedAt first, as they were saved', async () => {
+test('waiting pages are listed oldest fetchedAt first and read as they were saved', async () => {
   const { store } = newStore();
   const newer = page('newer', { fetchedAt: day(3) });
   const older = page('older', { fetchedAt: day(2), statusCode: undefined, extractedData: undefined });
   await store.save(newer);
   await store.save(older);
 
-  const first = await store.nextWaiting();
-  await store.recordOutcome('older', COMPLETED);
-  const second = await store.nextWaiting();
+  assert.deepEqual(await store.waitingJobIds(), ['older', 'newer']);
+  const first = await store.waitingPage('older');
+  const second = await store.waitingPage('newer');
 
-  assert.deepEqual(first, { result: older, collection: undefined });
-  assert.deepEqual(second?.result, newer);
+  const { url } = older;
+  assert.deepEqual(first, { kind: 'readable', job: { jobId: 'older', url, collection: undefined }, result: older });
+  assert.ok(second?.kind === 'readable');
+  assert.deepEqual(second.result, newer);
+});
+
+test('a waiting page that cannot be read says why, without its content', async () => {
+  const { store, pages } = newStore();
+  const collection = { search: 'https://pages.invalid/search', startedAt: day(1).toISOString(), page: 1, pages: 2 };
+  const unreadable = { kind: 'unreadable', job: { jobId: 'a', url: 'https://pages.invalid/a', collection }, statusCode: 200 };
+  await store.save(page('a'), collection);
+
+  for (const [content, kind] of [[Buffer.from('invented text'), 'Error'], [gzipSync('<p>invented'), 'SyntaxError']] as const) {
+    await pages.updateOne({ _id: 'a' }, { $set: { content: new Binary(content) } });
+    assert.deepEqual(await store.waitingPage('a'), { ...unreadable, reason: `The stored page can't be read: ${kind}` });
+  }
+});
+
+test('only pages still waiting and fetched before the given time are counted', async () => {
+  const { store } = newStore();
+  await store.save(page('old', { fetchedAt: day(1) }));
+  await store.save(page('done', { fetchedAt: day(1) }));
+  await store.save(page('new', { fetchedAt: day(3) }));
+  await store.recordOutcome('done', COMPLETED);
+
+  assert.equal(await store.countWaiting(day(3)), 1);
 });
 
 test('a date that arrives as text from the queue is stored as a date', async () => {
@@ -198,7 +159,7 @@ test('an outcome records the state, the reason, the parser version and the time'
   );
 });
 
-test('a page too large for one document is kept without its content, as failed', async () => {
+test('a page too large for one document waits without its content, and says why it cannot be read', async () => {
   const { store, records } = newStore();
   const incompressible = randomBytes(22 * 1024 * 1024).toString('base64');
 
@@ -206,11 +167,14 @@ test('a page too large for one document is kept without its content, as failed',
 
   const [record] = records();
   assert.equal(record.content, undefined);
-  assert.equal(record.state, 'failed');
+  assert.equal(record.state, 'waiting');
   assert.ok(record.compressedSize > 16 * 1024 * 1024);
-  assert.equal(record.reason, `The page is too large to store: ${record.compressedSize} bytes compressed`);
-  assert.equal(record.url, 'https://pages.invalid/big');
-  assert.equal(await store.nextWaiting(), null);
+  assert.deepEqual(await store.waitingPage('big'), {
+    kind: 'unreadable',
+    job: { jobId: 'big', url: 'https://pages.invalid/big', collection: undefined },
+    statusCode: 200,
+    reason: `The page is too large to store: ${record.compressedSize} bytes compressed`,
+  });
 });
 
 test('every page expires 14 days after it was stored, whatever its state', async () => {
@@ -321,7 +285,9 @@ test('a page kept without its content does not count towards the limit and is no
 
 const calls: [string, (store: RawPageStore) => Promise<unknown>][] = [
   ['save', (store) => store.save(page('a'))],
-  ['read', (store) => store.nextWaiting()],
+  ['list', (store) => store.waitingJobIds()],
+  ['read', (store) => store.waitingPage('a')],
+  ['count', (store) => store.countWaiting(day(1))],
   ['outcome', (store) => store.recordOutcome('a', COMPLETED)],
   ['expiry', (store) => store.prepare()],
   ['size check', (store) => store.deleteOverLimit()],
@@ -332,7 +298,9 @@ function storeThat(answer: () => Promise<never>): RawPageStore {
     collectionName: 'raw_pages',
     createIndex: answer,
     updateOne: answer,
+    find: () => ({ toArray: answer }),
     findOne: answer,
+    countDocuments: answer,
     findOneAndDelete: answer,
     aggregate: () => ({ toArray: answer }),
   };

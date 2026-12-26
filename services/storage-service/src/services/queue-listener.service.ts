@@ -1,5 +1,6 @@
 import { Queue, QueueEvents } from 'bullmq';
 import { CONFIG } from '../config';
+import type { RawPageStore } from '../raw-pages/raw-page-store';
 import type { JobOutcomeService } from './job-outcome.service';
 import { QueueDrainer } from './queue-drainer';
 
@@ -10,7 +11,11 @@ export class QueueListenerService {
   private queueEvents: QueueEvents;
   private readonly drainer: QueueDrainer;
 
-  constructor(private readonly outcomes: JobOutcomeService) {
+  constructor(
+    private readonly outcomes: JobOutcomeService,
+    pages: Pick<RawPageStore, 'save' | 'isFull'>,
+    onPageSaved: () => void
+  ) {
     this.queue = new Queue(CONFIG.queue.name, {
       connection: {
         host: CONFIG.redis.host,
@@ -18,7 +23,7 @@ export class QueueListenerService {
       },
       streams: { events: { maxLen: MAX_QUEUE_EVENTS } },
     });
-    this.drainer = new QueueDrainer(this.queue, outcomes);
+    this.drainer = new QueueDrainer(this.queue, pages, outcomes, onPageSaved);
 
     this.queueEvents = new QueueEvents(CONFIG.queue.name, {
       connection: {
@@ -31,7 +36,7 @@ export class QueueListenerService {
   async start(): Promise<void> {
     console.log(`Queue listener started for: ${CONFIG.queue.name}`);
 
-    this.queueEvents.on('completed', () => this.drainer.requestDrain());
+    this.queueEvents.on('completed', () => this.drainer.request());
 
     this.queueEvents.on('failed', async ({ jobId, failedReason }) => {
       try {
