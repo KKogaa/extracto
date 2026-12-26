@@ -120,6 +120,35 @@ for (const { name, domain } of SITES) {
     assert.equal(listing.maintenance, 'included');
   });
 
+  const home = { '@type': 'Apartment', identifier: 7, url: '/inmueble/alquiler-invented', numberOfBedrooms: 1 };
+
+  test(`${name}: reads if a rental is furnished from its title, description and amenities`, () => {
+    const furnishedOf = (facts: object) => extract(jsonLd({ ...home, ...facts })).listings[0].furnished;
+
+    assert.equal(furnishedOf({ name: 'Departamento amoblado' }), true);
+    assert.equal(furnishedOf({ description: 'Vista al parque.\nSin muebles' }), false);
+    assert.equal(furnishedOf({ description: 'Vista al parque. Departamento amoblado con...' }), null);
+    assert.equal(furnishedOf({ amenityFeature: [{ name: 'Amoblado', value: false }] }), false);
+    assert.equal(furnishedOf({ amenityFeature: ['Amoblado'], description: 'Sin muebles' }), null);
+  });
+
+  test(`${name}: a home for sale is furnished only when a label says so`, () => {
+    const sale = { ...home, url: '/inmueble/venta-invented', description: 'Sin muebles' };
+
+    assert.equal(extract(jsonLd(sale)).listings[0].furnished, null);
+    assert.equal(extract(jsonLd({ ...sale, amenityFeature: ['Amoblado'] })).listings[0].furnished, true);
+  });
+
+  test(`${name}: never stores or logs the title or the description`, () => {
+    const log = mock.method(console, 'log', () => {});
+
+    const result = extract(jsonLd({ ...home, name: 'Titulillo', description: 'Amoblado. Textillo inventado' }));
+
+    assert.equal(result.listings[0].furnished, true);
+    const output = JSON.stringify([result, log.mock.calls.map((call) => call.arguments)]);
+    assert.doesNotMatch(output, /Titulillo|Textillo|amoblado/i);
+  });
+
   test(`${name}: reports a block that is not valid JSON next to readable listings`, () => {
     const { listings, rejections } = extract(`${PAGE}<script type="application/ld+json">{ not json</script>`);
 
@@ -152,5 +181,5 @@ for (const { name, domain } of SITES) {
 }
 
 test('each structured data site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 2);
+  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 3);
 });

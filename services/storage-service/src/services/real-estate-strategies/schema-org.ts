@@ -4,6 +4,7 @@ import { joinStatements, readFeatureLabel, type FeatureStatement, type Features 
 export type JsonObject = Record<string, unknown>;
 
 const SQUARE_METRES = /^(?:MTK|m2|m²)$/i;
+const DENIAL = /^\s*(?:sin|no)\b/i;
 
 export function readSchemaOrgListing(entity: JsonObject): ListingCandidate {
   const features = readAmenities(entity.amenityFeature);
@@ -17,6 +18,15 @@ export function readSchemaOrgListing(entity: JsonObject): ListingCandidate {
     address: isJsonObject(entity.address) ? entity.address.streetAddress : undefined,
   };
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
+}
+
+export function amenityLabels(amenities: unknown): string[] {
+  return [amenities].flat().flatMap((amenity) => {
+    const { name, value = true } = isJsonObject(amenity) ? amenity : { name: amenity };
+    if (typeof name !== 'string') return [];
+    if (value === true || (typeof value === 'number' && value > 0)) return [name];
+    return (value === false || value === 0) && !DENIAL.test(name) ? [`sin ${name}`] : [];
+  });
 }
 
 export function isJsonObject(value: unknown): value is JsonObject {

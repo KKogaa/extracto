@@ -247,7 +247,7 @@ test('recognises a property site by its host name', () => {
   assert.equal(extractor.isRealEstateSite('not a link'), false);
 });
 
-test('reads balcony, pets and furnished from card labels only', () => {
+test('reads balcony and pets from card labels only, and furnished from the description too', () => {
   const stated = read({ features: ['Balcón', 'Sin amoblar', 'No acepta mascotas', 'Cochera'] });
   const [described] = extract(
     card({}).replace('</div>', '</div><div data-qa="POSTING_CARD_DESCRIPTION">Con balcón, amoblado</div>'),
@@ -257,7 +257,7 @@ test('reads balcony, pets and furnished from card labels only', () => {
     [stated.balcony, stated.furnished, stated.petsAllowed, stated.parking],
     [true, false, false, true],
   );
-  assert.deepEqual([described.balcony, described.furnished], [null, null]);
+  assert.deepEqual([described.balcony, described.furnished], [null, true]);
 });
 
 test('fills the facts a card lacks from its structured data', () => {

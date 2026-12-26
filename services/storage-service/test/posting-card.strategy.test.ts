@@ -193,8 +193,61 @@ for (const { name, domain } of SITES) {
     const output = JSON.stringify([listing, log.mock.calls.map((call) => call.arguments)]);
     assert.doesNotMatch(output, /Contacto|900 000 000/);
   });
+
+  const RENTALS = `https://${domain}/buscar/alquiler-de-departamentos-en-valle-inventado`;
+  const structured = (entity: object) => {
+    const mainEntity = [{ url: '/inmueble/invented-900000001', numberOfBedrooms: 1, ...entity }];
+    return `<script type="application/ld+json">${JSON.stringify({ '@type': 'RealEstateListing', mainEntity })}</script>`;
+  };
+  const furnishedOf = (html: string, search = RENTALS) =>
+    new RealEstateExtractorService().extractListings(html, search).listings[0].furnished;
+
+  test(`${name}: reads if a rental is furnished from the description of its card`, () => {
+    assert.equal(read('Departamento amoblado<br>Cerca al parque').furnished, true);
+    assert.equal(read('Vista al parque<br>Sin muebles').furnished, false);
+    assert.equal(read('Vista al parque. Departamento amoblado con…').furnished, null);
+    assert.equal(read('Cocina amoblada').furnished, null);
+  });
+
+  test(`${name}: reads if a rental is furnished from the title and amenities of its structured data`, () => {
+    const card = postingCard('/inmueble/invented-900000001');
+    const label = (value: unknown) => ({ amenityFeature: [{ name: 'Amoblado', value }] });
+
+    for (const html of [card, '']) {
+      assert.equal(furnishedOf(structured({ name: 'Departamento amoblado' }) + html), true);
+      assert.equal(furnishedOf(structured(label(true)) + html), true);
+      assert.equal(furnishedOf(structured(label(false)) + html), false);
+      assert.equal(furnishedOf(structured({ ...label(true), name: 'Departamento sin amoblar' }) + html), null);
+    }
+    assert.equal(furnishedOf(structured({ description: 'Departamento amoblado' })), true);
+  });
+
+  test(`${name}: a home for sale is furnished only when a label says so`, () => {
+    const sales = RENTALS.replace('alquiler', 'venta');
+    const described = { name: 'Departamento amoblado', description: 'Departamento amoblado' };
+    const labelled = { ...described, description: 'Sin muebles', amenityFeature: ['Amoblado'] };
+    const card = postingCard('/inmueble/invented-900000001').replace('Aviso inventado', 'Departamento amoblado');
+
+    for (const html of [card, '']) {
+      assert.equal(furnishedOf(structured(described) + html, sales), null);
+      assert.equal(furnishedOf(structured(labelled) + html, sales), true);
+    }
+  });
+
+  test(`${name}: never stores or logs the title or the description that says it is furnished`, () => {
+    const log = mock.method(console, 'log', () => {});
+    const texts = { name: 'Departamento amoblado Titulillo', description: 'Amoblado. Textillo inventado' };
+    const card = postingCard('/inmueble/invented-900000001').replace('Aviso inventado', texts.description);
+
+    const pages = [structured(texts) + card, structured(texts)];
+    const results = pages.map((html) => new RealEstateExtractorService().extractListings(html, RENTALS));
+
+    assert.deepEqual(results.map(({ listings }) => listings[0].furnished), [true, true]);
+    const output = JSON.stringify([results, log.mock.calls.map((call) => call.arguments)]);
+    assert.doesNotMatch(output, /Titulillo|Textillo|amoblado/i);
+  });
 }
 
 test('each posting card site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 3);
+  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 4);
 });

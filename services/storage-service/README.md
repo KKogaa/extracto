@@ -289,6 +289,31 @@ incluidos" or "mantenimiento S/ 250 mensual":
 - The three utilities facts always come from the same advert. A source that says nothing about them
   keeps what another source of the same home said.
 
+## How furnished is read
+
+Only for homes for rent. A home for sale is furnished only when the structured data or a feature of its
+card says so, and never on Properati.
+
+| Site | Labels | Title | Description |
+|---|---|---|---|
+| Urbania, Adondevivir | The card's features and the amenities of the structured data | The structured data's | The card's; the structured data's when the page has no cards |
+| Nexoinmobiliario | The amenities of the structured data | The structured data's | The structured data's |
+| Properati | The card's amenities | The card's | Not on its cards |
+
+The title and the description are never saved or logged. `stated-equipment.ts` reads the three texts
+together, sentence by sentence:
+
+- "Amoblado", "totalmente amoblado" and "amueblado" give 1. "Sin muebles", "sin amoblar" and "no
+  amoblado" give 0.
+- A partial, optional or unclear offer gives null: "semi amoblado", "con o sin muebles", "amoblado
+  opcional", "consultar".
+- Words about one room or a shared space say nothing about the home: "cocina amoblada", "muebles de
+  cocina", "lobby amoblado". Neither does "cocina equipada".
+- Texts that contradict each other, or that offer more than one home, give null.
+- The last sentence of a text that ends in "…" was cut by the site and is not read.
+- If a form turns out to be read wrongly, remove it instead of adding an exception. Add the text to
+  `stated-equipment.test.ts`, rewritten so that it isn't a real advert.
+
 ## Roomver needs written permission
 
 `roomver.com` has no permission record, and its terms forbid copying its content without
@@ -320,6 +345,8 @@ masked.
 
 Still unproven:
 
+- **Furnished:** the words were tried on invented texts only, never on real adverts. A description that a
+  site cuts without "…" can't be told from a whole one, so its last words are read as they are.
 - **Photos, all sites:** no gallery was seen on a real page. Where each reader looks for the photos of a
   card is a guess, and `CONFIG.photos.hosts` is empty, so **no photo is stored yet**: every one is
   dropped as `host not expected`. Fill both in from the [photo survey](#raw-pages), never from a guess.
@@ -600,6 +627,16 @@ A home is in the view only when all of this is true at the moment it is read:
 The 7 days count for the home, not for each link: `url` and the rent can come from the first site while
 only another site still shows the home.
 
+To see how often adverts say if a home is furnished, a person with access to the database runs:
+
+```sql
+SELECT count(*) AS homes,
+  count(*) FILTER (WHERE furnished = 1) AS furnished_yes,
+  count(*) FILTER (WHERE furnished = 0) AS furnished_no,
+  count(*) FILTER (WHERE furnished IS NULL) AS furnished_not_stated
+FROM encaja_homes_v1;
+```
+
 A null in the utilities columns never means that they are paid separately. [How they are
 read](#how-maintenance-and-utilities-are-read) says which sites state them.
 
@@ -680,7 +717,8 @@ node dist/photo-takedown-cli.js <home code> [position] [--dry-run]
 3. Register it with the corresponding extractor service.
 4. Give it a `version` of 1. A raw page records the version that read it, so whoever changes
    what a parser reads raises it, also when the change is in a shared reader or normalizer.
-
+   For a property site, read [furnished](#how-furnished-is-read) of rentals with `readStatedEquipment`,
+   and add its row to that table.
 5. For a property site, give the photos of each card with `readGallery` or `readStructuredImages`
    (`src/services/photo-candidates.ts`), from the listing's own gallery only, and add the site's image
    hosts to `CONFIG.photos.hosts`. Without hosts no photo is kept.

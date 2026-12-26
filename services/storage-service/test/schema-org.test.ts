@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readSchemaOrgListing } from '../src/services/real-estate-strategies/schema-org';
+import { amenityLabels, readSchemaOrgListing } from '../src/services/real-estate-strategies/schema-org';
 
 test('reads the facts under their schema.org names', () => {
   const listing = readSchemaOrgListing({
@@ -32,6 +32,23 @@ test('reads nothing that is not stated', () => {
 
 test('skips an area that is not in square metres', () => {
   assert.deepEqual(readSchemaOrgListing({ floorSize: { value: 700, unitCode: 'FTK' } }), {});
+});
+
+test('gives the amenities as labels, and denies the ones the home does not have', () => {
+  const amenities = [
+    { name: 'Amoblado', value: true },
+    { name: 'Balcón' },
+    { name: 'Cochera', value: 2 },
+    { name: 'Terraza', value: false },
+    { name: 'Piscina', value: 0 },
+    { name: 'Sin amoblar', value: false },
+    { name: 'Ascensor', value: 'consultar' },
+    { value: true },
+    'Lavandería',
+  ];
+
+  assert.deepEqual(amenityLabels(amenities), ['Amoblado', 'Balcón', 'Cochera', 'sin Terraza', 'sin Piscina', 'Lavandería']);
+  assert.deepEqual([amenityLabels(undefined), amenityLabels({ name: 'Amoblado', value: false })], [[], ['sin Amoblado']]);
 });
 
 test('reads pets from a text or from an amenity', () => {
