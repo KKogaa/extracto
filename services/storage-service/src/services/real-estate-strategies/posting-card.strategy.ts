@@ -2,6 +2,7 @@ import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
 import { readFeatureLabels } from './feature-labels';
 import { isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
+import { readStatedCosts } from './stated-costs';
 type Card = ReturnType<CheerioAPI>;
 type WordTable<T> = [words: RegExp, value: T][];
 
@@ -89,7 +90,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 1;
+  readonly version = 2;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -128,6 +129,9 @@ export class PostingCardStrategy implements ExtractionStrategy {
 
     const structured = entity ? readSchemaOrgListing(entity) : {};
     const features = readFeatureLabels(labels);
+    const description = card.find('[data-qa="POSTING_CARD_DESCRIPTION"]').first().clone();
+    description.find('br').replaceWith('\n');
+    const { maintenance: statedMaintenance, ...bills } = readStatedCosts(description.text());
 
     return {
       listingId,
@@ -136,7 +140,8 @@ export class PostingCardStrategy implements ExtractionStrategy {
       operation: findWord(OPERATION_WORDS, [search.category, url]),
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url]),
       price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]')),
-      maintenance: readMaintenance(textOf('[data-qa="expensas"]')),
+      maintenance: readMaintenance(textOf('[data-qa="expensas"]')) ?? readMaintenance(statedMaintenance ?? ''),
+      ...bills,
       areaM2: readLabel(labels, TOTAL_AREA) ?? readLabel(labels, BUILT_AREA) ?? structured.areaM2,
       bedrooms:
         readLabel(labels, BEDROOMS) ?? (labels.some((label) => STUDIO.test(label)) ? 0 : structured.bedrooms),

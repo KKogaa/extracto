@@ -164,11 +164,27 @@ Its WhatsApp button needs a login and has a bot check: never log in or pass it.
 
 | Site | Maintenance | Utilities |
 |---|---|---|
-| Urbania, Adondevivir | The card's own field | Not read: only the description states them |
+| Urbania, Adondevivir | The card's own field; without it, the description ("Mantenimiento: S/ 999", "incluye mantenimiento") | The description |
 | RoommatesPeru | The listing's own page | The card; the listing's own page says only all, some or none |
 | Properati | Not on its cards | Not on its cards |
 
-- `all` needs water and electricity to be covered; any other covered utility is `some`.
+The description is never saved or logged. It is read against a short list of accepted sentences in
+`stated-costs.ts`, such as "el precio incluye agua y luz", "agua y luz incluidas", "servicios no
+incluidos" or "mantenimiento S/ 250 mensual":
+
+- A sentence counts only when all of it matches. One extra word ("agua y luz incluidas hasta S/ 100")
+  makes it unknown.
+- One unknown sentence anywhere gives null for every fact of that description. Only one sentence
+  about one home ("departamento en Lince, 90 m2, 2 dormitorios") and the deposit are known to
+  change nothing. A rent amount is unknown, as it may not be the card's price.
+- Statements that contradict each other, two maintenance amounts or two homes also
+  give null. So does "incluye agua" with no subject beside another sentence about the maintenance.
+- Of the maintenance only water and gas are read: its "luz" is usually that of the common areas.
+- `all`: the advert says every utility is covered, or names water and electricity as covered and none
+  as separate. `some`: any other covered utility. `none`: the services, or both water and electricity, are
+  separate and none is covered.
+- Most adverts give null, on purpose: a wrong value is worse than an empty one. If an accepted form turns
+  out to be read wrongly, remove the form instead of adding an exception.
 - The three utilities facts always come from the same advert. A source that says nothing about them
   keeps what another source of the same home said.
 
