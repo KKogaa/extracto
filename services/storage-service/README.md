@@ -243,7 +243,8 @@ Failures are not stored in Turso. There are three places.
 
 **The log.** Each job ends in one `job_outcome` JSON line with its `state` (`completed`,
 `failed` or `needs_review`), `reason`, `statusCode`, `saved` and `rejections`.
-`needs_review` is a page that should have listings and yielded none. The log lasts as long as
+`needs_review` is a page that should have listings and yielded none, or a later page that ended at
+page 1. The log lasts as long as
 the pod's logs.
 
 ```bash
