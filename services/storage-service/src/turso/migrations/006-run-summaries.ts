@@ -15,5 +15,6 @@ export const runSummaries: Migration = {
   flags TEXT, alert_sent_at TEXT,
   UNIQUE (site, started_at)
 ) STRICT`,
+    'CREATE INDEX collections_started_at ON collections (started_at, search)',
   ],
 };

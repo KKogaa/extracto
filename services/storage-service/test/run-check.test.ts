@@ -50,6 +50,12 @@ function setUp(t: TestContext, districts: DistrictRun[], channel?: AlertChannel)
   return { saved, sent, logged, errors, check };
 }
 
+test('a setting that is not a positive number stops the start', () => {
+  const settings = { ...SETTINGS, deadlineMs: Number('6h') };
+
+  assert.throws(() => new RunCheck({} as never, {} as never, () => undefined, settings), /RUN_ALERT/);
+});
+
 test('a judged run is summarized after it has settled, and alerts once', async (t) => {
   const { saved, sent, check } = setUp(t, [district('a', 2), district('b', 0)]);
 

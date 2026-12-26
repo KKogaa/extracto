@@ -31,6 +31,10 @@ export class RunCheck extends PassLoop {
     private readonly now: () => Date = () => new Date(),
   ) {
     super('The runs are checked again within a minute');
+    const { failedShare, newHomesShare, deadlineMs } = settings;
+    if (![failedShare, newHomesShare, deadlineMs].every((value) => value > 0)) {
+      throw new Error('A RUN_ALERT_* setting is not a positive number');
+    }
   }
 
   start(): void {
@@ -39,7 +43,15 @@ export class RunCheck extends PassLoop {
   }
 
   protected async pass(): Promise<void> {
+    await this.summarizeFinishedRuns();
+    await this.sendUnsentAlerts();
+  }
+
+  private async summarizeFinishedRuns(): Promise<void> {
     for (const run of await this.runsToSummarizeOldestFirst()) await this.summarize(run);
+  }
+
+  private async sendUnsentAlerts(): Promise<void> {
     for (const alert of await this.runs.unsentAlerts()) await this.send(alert);
   }
 

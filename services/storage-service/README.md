@@ -138,8 +138,9 @@ When a collection is closed, `collections` also records `pages_expected`, `pages
 
 - `pages_expected`: pages the run had to ask for, including the one read past the end (pages 5–10
   of a run that stopped at page 4 are not included; `pages` is only the limit).
-- `pages_failed`: pages with a problem, except a last page that is page 1 again after a page with
-  no next link.
+- `pages_failed`: pages with a problem, and empty or repeated pages where new listings were due
+  (a first page, or one a next link promised). A last page that is page 1 again after a page with
+  no next link does not count.
 - `pages_missing`: `1` when the next page was not accepted or never arrived, otherwise `0`.
 
 ```sql
@@ -197,6 +198,9 @@ for runs that are over: every district judged and at least 30 minutes old, or st
 It keeps one row per run in `run_summaries` and logs it as a `run_summary` line: pages expected,
 read, failed (also a page with a problem) and missing, listings saved, and new homes (homes this
 site was the first to show).
+
+The most common reason is approximate: a district counts all its failed pages under the one reason
+it was closed with.
 
 A run is flagged when:
 
