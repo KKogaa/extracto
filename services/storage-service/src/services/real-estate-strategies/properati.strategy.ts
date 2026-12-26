@@ -19,6 +19,7 @@ const KIND_IN_TITLE = /^(\p{L}+(?: \p{L}+)?) en\b/iu;
 const BEDROOMS = /^(\d+) dormitorios?$/i;
 const PROJECT = /^proyecto$/i;
 const PROJECT_TITLE = /^lima,/i;
+export const PROPERATI_CARD_SELECTOR = 'article.snippet';
 const LIMA_DISTRICTS = new Set(
   [
     'Ancón', 'Ate', 'Ate Vitarte', 'Barranco', 'Breña', 'Carabayllo', 'Chaclacayo', 'Chorrillos', 'Cieneguilla', 'Comas',
@@ -38,7 +39,7 @@ export class ProperatiStrategy implements ExtractionStrategy {
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
-    return $('article.snippet')
+    return $(PROPERATI_CARD_SELECTOR)
       .toArray()
       .map((element) => this.readCard($, $(element), url));
   }

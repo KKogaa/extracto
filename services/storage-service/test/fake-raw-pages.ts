@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { BSON } from 'mongodb';
 import type {
+  NewestFilter,
+  PendingState,
   ProcessedState,
   RawPageCollection,
   RawPageDatabase,
@@ -50,14 +52,29 @@ export function fakeCollection() {
       }
       return { modifiedCount };
     },
-    find: ({ state }) => ({
-      async toArray() {
-        const matches = [...documents.values()].map(read).filter((record) => record.state === state);
-        return matches
-          .sort((a, b) => a.fetchedAt.getTime() - b.fetchedAt.getTime() || a._id.localeCompare(b._id))
-          .map(({ _id }) => ({ _id }));
-      },
-    }),
+    find(
+      filter: { state: PendingState } | NewestFilter,
+      options:
+        | { sort: { fetchedAt: 1; _id: 1 }; projection: { _id: 1 } }
+        | { sort: { fetchedAt: -1; _id: -1 }; limit: number }
+    ) {
+      return {
+        async toArray() {
+          const all = [...documents.values()].map(read);
+          if ('url' in filter) {
+            const limit = (options as { limit: number }).limit;
+            return all
+              .filter((record) => matchesNewest(record, filter))
+              .sort((a, b) => b.fetchedAt.getTime() - a.fetchedAt.getTime() || b._id.localeCompare(a._id))
+              .slice(0, limit);
+          }
+          return all
+            .filter((record) => record.state === filter.state)
+            .sort((a, b) => a.fetchedAt.getTime() - b.fetchedAt.getTime() || a._id.localeCompare(b._id))
+            .map(({ _id }) => ({ _id }));
+        },
+      } as { toArray(): Promise<RawPageRecord[]> };
+    },
     async findOne({ _id, state }) {
       const stored = documents.get(_id);
       const record = stored && read(stored);
@@ -123,6 +140,12 @@ export function fakeCollection() {
     },
   };
   return { pages, database, indexes, records: () => [...documents.values()].map(read) };
+}
+
+function matchesNewest(record: RawPageRecord, filter: NewestFilter): boolean {
+  if (!new RegExp(filter.url.$regex, filter.url.$options).test(record.url)) return false;
+  if (!filter.state.$in.some((state) => state === record.state)) return false;
+  return record.compressedSize <= filter.compressedSize.$lte;
 }
 
 function matchesReprocess(record: RawPageRecord, filter: ReprocessFilter): boolean {

@@ -493,3 +493,24 @@ test('saveFailure stores an unreadable waiting record with nextPages that is ski
   assert.equal(await store.hasPageOf(collection), true);
   assert.deepEqual(await store.previewReprocess('pages.invalid', 99, true), []);
 });
+
+test('newest returns readable pages newest first for one domain, skipping oversized records and honoring limit', async () => {
+  const { store } = newStore();
+  await store.save(page('old', { url: 'https://pages.invalid/old', fetchedAt: day(1) }));
+  await store.save(page('mid', { url: 'https://www.pages.invalid/mid', fetchedAt: day(2) }));
+  await store.save(page('new', { url: 'https://pages.invalid/new', fetchedAt: day(3) }));
+  await store.save(page('other', { url: 'https://other.invalid/x', fetchedAt: day(4) }));
+  await store.saveFailure({ jobId: 'too-big', url: 'https://pages.invalid/big' }, 'too large');
+  await store.recordOutcome('mid', COMPLETED);
+
+  assert.deepEqual(await store.newest('pages.invalid', 0), []);
+  assert.deepEqual(await store.newest('pages.invalid', -1), []);
+
+  const topTwo = await store.newest('pages.invalid', 2);
+  assert.deepEqual(
+    topTwo.map((entry) => entry.job.jobId),
+    ['new', 'mid'],
+  );
+  assert.equal(topTwo[0].kind, 'readable');
+  assert.equal(topTwo[1].kind, 'readable');
+});
