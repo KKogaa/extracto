@@ -51,6 +51,11 @@ const FURNISHED = [
   'Mini departamento amoblado',
   '<b>Amoblado:</b> Sí',
   'Amoblado\nNo se aceptan mascotas',
+  'Alquilo departamento amoblado, coordinar visitas',
+  'Departamento amoblado, visitas previa cita',
+  'Departamento amoblado, mantenimiento bajo',
+  'Departamento amoblado, solo parejas',
+  'Departamento amoblado. No se aceptan mascotas.',
 ];
 
 const NOT_FURNISHED = [
@@ -80,6 +85,8 @@ const NOT_FURNISHED = [
   'Casa sin amoblar en alquiler',
   'Departamento sin amoblar con cochera',
   'Departamento sin muebles y sin electrodomésticos',
+  'Características:\nNo amoblado',
+  'Detalles:\nNo incluye muebles',
 ];
 
 const NOT_STATED = [
@@ -254,6 +261,18 @@ const NOT_STATED = [
   'Departamento amoblado, según contrato',
   'Departamento amoblado, solo cocina',
   'Amoblado:\n- No',
+  'Amoblado:\n• No',
+  'Amoblado:\nOpcional',
+  'Amoblado:\nParcial',
+  'Amoblado:\nConsultar',
+  'Amoblado:\nSolo cocina',
+  'Amoblado:\nSegún contrato',
+  'Amoblado\n• No',
+  'Amoblado\nOpcional',
+  'Amoblado. Opcional.',
+  'Amoblado | No',
+  'Departamento amoblado, a requerimiento',
+  'Departamento amoblado, solamente cocina',
 ];
 
 const EXPECTED: [furnished: boolean | undefined, texts: string[]][] = [
