@@ -18,7 +18,7 @@ test('reads the cards and not the structured data', () => {
   const [house, apartment] = listings;
 
   assert.equal(metadata.strategyUsed, 'Properati');
-  assert.equal(metadata.parserVersion, 4);
+  assert.equal(metadata.parserVersion, 5);
   assert.equal(listings.length, 2);
   assert.deepEqual(
     [house.listingId, house.domain, house.url],
@@ -66,6 +66,31 @@ test('reads the type of a home from the start of its title', () => {
     ['Departamento amoblado en Alquiler', 'Oficina en Alquiler', 'Local Comercial'].map(typeOf),
     ['apartment', 'office', 'commercial'],
   );
+});
+
+test('reads if a rental is furnished from its amenities and its title', () => {
+  const furnishedOf = (title: string, amenity: string, search = SEARCH) => {
+    const page = PAGE.replace('Casa en Alquiler en Zona Azul', title).replace('>Cochera<', `>${amenity}<`);
+    return new RealEstateExtractorService().extractListings(page, search).listings[0].furnished;
+  };
+
+  assert.equal(furnishedOf('Casa en Alquiler', 'Amoblado'), true);
+  assert.equal(furnishedOf('Casa amoblada en Alquiler', 'Cochera'), true);
+  assert.equal(furnishedOf('Casa sin amoblar en Alquiler', 'Cochera'), false);
+  assert.equal(furnishedOf('Casa sin amoblar en Alquiler', 'Amoblado'), null);
+  assert.equal(furnishedOf('Casa amoblada en Alqui...', 'Cochera'), null);
+  assert.equal(furnishedOf('Casa en Alquiler', 'Cochera'), null);
+  assert.equal(furnishedOf('Casa amoblada en Venta', 'Amoblado', SEARCH.replace('alquiler', 'venta')), null);
+});
+
+test('never stores or logs the title', () => {
+  const log = mock.method(console, 'log', () => {});
+
+  const result = extract(PAGE.replace('Casa en Alquiler', 'Casa amoblada en Alquiler, Titulillo'));
+
+  assert.equal(result.listings[0].furnished, true);
+  const output = JSON.stringify([result, log.mock.calls.map((call) => call.arguments)]);
+  assert.doesNotMatch(output, /Titulillo|amoblada/i);
 });
 
 test('keeps a home whose price is on request, without a price', () => {
@@ -146,7 +171,7 @@ test('a page without cards has no listings and no error', () => {
 });
 
 test('the parser has a version', () => {
-  assert.equal(new ProperatiStrategy().version, 4);
+  assert.equal(new ProperatiStrategy().version, 5);
 });
 
 test('takes the photos of the image place of the card, in order, and no other picture', () => {

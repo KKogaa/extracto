@@ -9,7 +9,8 @@ import {
   PROPERTY_TYPE_WORDS,
   readOffer,
 } from './posting-card.strategy';
-import { isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
+import { amenityLabels, isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
+import { readStatedEquipment } from './stated-equipment';
 
 const LISTING_TYPES = new Set([
   'RealEstateListing',
@@ -29,7 +30,7 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 2;
+  readonly version = 3;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -48,15 +49,20 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
     const type = typesOf(entity).join(' ');
     const title = typeof entity.name === 'string' ? entity.name : undefined;
 
+    const structured = readSchemaOrgListing(entity);
+    const operation = findWord(OPERATION_WORDS, [link, title]);
+    const equipment = { labels: amenityLabels(entity.amenityFeature), title, description: entity.description };
+
     return {
-      ...readSchemaOrgListing(entity),
+      ...structured,
       listingId: readIdentifier(entity.identifier),
       domain: this.domain,
       url: link,
-      operation: findWord(OPERATION_WORDS, [link, title]),
+      operation,
       propertyType: findWord(PROPERTY_TYPE_WORDS, [type.replace('SingleFamilyResidence', 'House'), title, link]),
       price: readOffer(onlyOne(entity.offers)),
       maintenance: readMaintenance(entity.additionalProperty),
+      furnished: operation === 'rent' ? readStatedEquipment(equipment).furnished : structured.furnished,
       district: readDistrict(entity),
       category: type,
       title,

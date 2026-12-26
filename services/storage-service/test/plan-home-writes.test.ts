@@ -94,6 +94,21 @@ test('in a shared home the lead updates what it states and the others only fill 
   assert.equal(again.petsAllowed, false);
 });
 
+test('two sites that disagree about furniture stay one home, which says what the first one says', () => {
+  const [home] = sharedHome();
+
+  const [silentLead] = homesAfter(plan([home], 3, elsewhere({ furnished: false })));
+  assert.equal(silentLead.furnished, false);
+
+  const [led] = homesAfter(plan([silentLead], 4, listing({ furnished: true })));
+  const later = plan([led], 5, elsewhere({ furnished: false }));
+  const [again] = homesAfter(later);
+  assert.deepEqual([again.furnished, linkIds(again), later.newHomes], [true, ['900000001', '800000001'], []]);
+
+  const [silent] = homesAfter(plan([again], 6, listing({ furnished: null }), elsewhere({ furnished: null })));
+  assert.equal(silent.furnished, true);
+});
+
 test('a card from a list page keeps what the listing page said and updates the price', () => {
   const [home] = homesAfter(
     plan([], 1, listing({ rentalUnit: 'shared_room', roommateOption: true, petsAllowed: true, ...asking(700) })),

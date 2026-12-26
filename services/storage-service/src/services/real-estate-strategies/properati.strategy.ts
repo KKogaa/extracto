@@ -14,6 +14,7 @@ import {
   readMoney,
   TOTAL_AREA,
 } from './posting-card.strategy';
+import { readStatedEquipment } from './stated-equipment';
 
 type Card = ReturnType<CheerioAPI>;
 
@@ -54,7 +55,7 @@ const DISTRICTS_IN_LIMA = new Map<string, ReadonlySet<string>>([
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
   readonly domain = 'properati.com.pe';
-  readonly version = 4;
+  readonly version = 5;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -83,11 +84,13 @@ export class ProperatiStrategy implements ExtractionStrategy {
     if (isProject || PROJECT_TITLE.test(title) || OPEN_ENDED_PRICE.test(price)) return source;
 
     const kind = title.match(KIND_IN_TITLE)?.[1];
-    const { balcony, parking } = readFeatureLabels(textsOf('[data-test="principal-amenity-value"]'));
+    const labels = textsOf('[data-test="principal-amenity-value"]');
+    const { balcony, parking } = readFeatureLabels(labels);
+    const operation = findWord(OPERATION_WORDS, [title, new URL(pageUrl).pathname]);
 
     return {
       ...source,
-      operation: findWord(OPERATION_WORDS, [title, new URL(pageUrl).pathname]),
+      operation,
       propertyType: findWord(PROPERTY_TYPE_WORDS, [kind]),
       price: readMoney(price),
       bedrooms: factOf('bedrooms-value').match(BEDROOMS)?.[1],
@@ -95,6 +98,7 @@ export class ProperatiStrategy implements ExtractionStrategy {
       areaM2: readLabel([factOf('area-value')], TOTAL_AREA),
       parking,
       balcony,
+      furnished: operation === 'rent' ? readStatedEquipment({ labels, title }).furnished : undefined,
       district: districtOf(factOf('snippet__location')),
       category: kind,
       title,

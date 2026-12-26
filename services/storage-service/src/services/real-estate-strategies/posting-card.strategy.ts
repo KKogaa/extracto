@@ -2,8 +2,9 @@ import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
 import { readGallery, readStructuredImages } from '../photo-candidates';
 import { readFeatureLabels } from './feature-labels';
-import { isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
+import { amenityLabels, isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
 import { readStatedCosts } from './stated-costs';
+import { readStatedEquipment } from './stated-equipment';
 type Card = ReturnType<CheerioAPI>;
 type WordTable<T> = [words: RegExp, value: T][];
 
@@ -94,7 +95,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 3;
+  readonly version = 4;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -136,12 +137,18 @@ export class PostingCardStrategy implements ExtractionStrategy {
     const description = card.find('[data-qa="POSTING_CARD_DESCRIPTION"]').first().clone();
     description.find('br').replaceWith('\n');
     const { maintenance: statedMaintenance, ...bills } = readStatedCosts(description.text());
+    const operation = findWord(OPERATION_WORDS, [search.category, url]);
+    const equipment = {
+      labels: [...labels, ...amenityLabels(entity?.amenityFeature)],
+      title: entity?.name,
+      description: description.text(),
+    };
 
     return {
       listingId,
       domain: this.domain,
       url,
-      operation: findWord(OPERATION_WORDS, [search.category, url]),
+      operation,
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url]),
       price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]')),
       maintenance: readMaintenance(textOf('[data-qa="expensas"]')) ?? readMaintenance(statedMaintenance ?? ''),
@@ -153,7 +160,8 @@ export class PostingCardStrategy implements ExtractionStrategy {
       parking: readLabel(labels, PARKING) ?? features.parking ?? structured.parking,
       balcony: features.balcony ?? structured.balcony,
       petsAllowed: features.petsAllowed ?? structured.petsAllowed,
-      furnished: features.furnished ?? structured.furnished,
+      furnished:
+        operation === 'rent' ? readStatedEquipment(equipment).furnished : (features.furnished ?? structured.furnished),
       district: ownDistrict(textOf('[data-qa="POSTING_CARD_LOCATION"]'), search.widerPlaces),
       publishedAt: isoDate(entity?.datePosted) ?? structured.publishedAt,
       address: textOf('[class*="location-address"]') || structured.address,
@@ -173,14 +181,17 @@ export class PostingCardStrategy implements ExtractionStrategy {
     const location = isJsonObject(entity.contentLocation) ? entity.contentLocation.name : undefined;
 
     const structured = readSchemaOrgListing(entity);
+    const operation = findWord(OPERATION_WORDS, [search.category, url]);
+    const equipment = { labels: amenityLabels(entity.amenityFeature), title: name, description: entity.description };
 
     return {
       ...structured,
       listingId: idFromLink(url),
       domain: this.domain,
       url,
-      operation: findWord(OPERATION_WORDS, [search.category, url]),
+      operation,
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url, name]),
+      furnished: operation === 'rent' ? readStatedEquipment(equipment).furnished : structured.furnished,
       price: readOffer(entity.offers),
       district: typeof location === 'string' ? ownDistrict(location, search.widerPlaces) : undefined,
       publishedAt: isoDate(entity.datePosted) ?? structured.publishedAt,
