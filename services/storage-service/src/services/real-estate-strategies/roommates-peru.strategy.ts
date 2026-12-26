@@ -1,5 +1,6 @@
 import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
+import { readGallery } from '../photo-candidates';
 import { plain, readLabelledFacts, toRoomCandidate } from './labelled-facts';
 
 type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyType'> & { bedrooms?: number };
@@ -34,7 +35,7 @@ const UNKNOWN_KIND: Kind = { rentalUnit: 'unknown', roommateOption: null, proper
 export class RoommatesPeruStrategy implements ExtractionStrategy {
   readonly name = 'RoommatesPeru';
   readonly domain = 'roommatesperu.com';
-  readonly version = 2;
+  readonly version = 3;
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
@@ -103,6 +104,7 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
             url: `${origin}${pathname}`,
             operation: 'rent',
             cardOnly: true,
+            photos: readGallery($, $(card).find('img').not('.bd img'), pageUrl),
             ...(billsCovered.length > 0 && {
               billsIncluded: billsCovered.includes('electricity') ? 'all' : 'some',
               billsCovered,

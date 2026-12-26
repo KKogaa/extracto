@@ -18,7 +18,7 @@ test('reads the cards and not the structured data', () => {
   const [house, apartment] = listings;
 
   assert.equal(metadata.strategyUsed, 'Properati');
-  assert.equal(metadata.parserVersion, 2);
+  assert.equal(metadata.parserVersion, 3);
   assert.equal(listings.length, 2);
   assert.deepEqual(
     [house.listingId, house.domain, house.url],
@@ -119,5 +119,24 @@ test('a page without cards has no listings and no error', () => {
 });
 
 test('the parser has a version', () => {
-  assert.equal(new ProperatiStrategy().version, 2);
+  assert.equal(new ProperatiStrategy().version, 3);
+});
+
+test('takes the photos of the image place of the card, in order, and no other picture', () => {
+  const page = PAGE.replace(
+    '<a data-test="snippet__title">Casa',
+    `<div data-test="snippet__image"><img src="/fotos/1.jpg"><img src="/loading.gif" data-src="/fotos/2.jpg"></div>
+     <img src="/agencias/logo.jpg"><img src="/mapa.png"><a data-test="snippet__title">Casa`,
+  );
+
+  assert.deepEqual(extract(page).galleries, [
+    {
+      listing: ['properati.com.pe', 'inv-1'],
+      images: [
+        { sizes: [{ url: 'https://www.properati.com.pe/fotos/1.jpg' }] },
+        { sizes: [{ url: 'https://www.properati.com.pe/fotos/2.jpg' }] },
+      ],
+    },
+    { listing: ['properati.com.pe', 'inv-2'], images: [] },
+  ]);
 });

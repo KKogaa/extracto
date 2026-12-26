@@ -1,3 +1,4 @@
+import type { ListingGallery, PhotoCandidate } from '../types/listing-photos.types';
 import type { ListingCandidate, ListingKey, Money, RealEstateListing } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import { addressKey } from './address-key';
@@ -63,9 +64,11 @@ export function normalizeListings(candidates: ListingCandidate[]): {
   listings: RealEstateListing[];
   rejections: Rejection[];
   unread: ListingKey[];
+  galleries: ListingGallery[];
 } {
   const factsById = new Map<string, ListingFacts>();
   const rejected = new Map<RejectionReason, number>();
+  const imagesById = new Map<string, PhotoCandidate[]>();
 
   for (const candidate of candidates) {
     const facts = readFacts(candidate);
@@ -75,6 +78,7 @@ export function normalizeListings(candidates: ListingCandidate[]): {
     }
     const earlier = factsById.get(facts.listingId);
     factsById.set(facts.listingId, earlier ? fillMissing(facts, earlier) : facts);
+    if (candidate.photos?.length) imagesById.set(facts.listingId, candidate.photos);
   }
 
   const joined = [...factsById.values()].map(fillRental).map(fillAddressKey).map(applyRoomRule);
@@ -88,6 +92,10 @@ export function normalizeListings(candidates: ListingCandidate[]): {
     listings,
     rejections: [...rejected].map(([reason, count]) => ({ reason, count })),
     unread,
+    galleries: listings.map(({ domain, listingId }) => ({
+      listing: [domain, listingId],
+      images: imagesById.get(listingId) ?? [],
+    })),
   };
 }
 

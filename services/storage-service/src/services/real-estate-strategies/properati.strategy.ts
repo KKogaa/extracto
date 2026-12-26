@@ -1,5 +1,6 @@
 import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate } from '../../types/real-estate.types';
+import { readGallery } from '../photo-candidates';
 import { readFeatureLabels } from './feature-labels';
 import {
   BATHROOMS,
@@ -20,6 +21,7 @@ const BEDROOMS = /^(\d+) dormitorios?$/i;
 const PROJECT = /^proyecto$/i;
 const PROJECT_TITLE = /^lima,/i;
 export const PROPERATI_CARD_SELECTOR = 'article.snippet';
+const GALLERY_SELECTOR = '[data-test="snippet__image"] img, img[data-test="snippet__image"]';
 const LIMA_DISTRICTS = new Set(
   [
     'Ancón', 'Ate', 'Ate Vitarte', 'Barranco', 'Breña', 'Carabayllo', 'Chaclacayo', 'Chorrillos', 'Cieneguilla', 'Comas',
@@ -35,7 +37,7 @@ const LIMA_DISTRICTS = new Set(
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
   readonly domain = 'properati.com.pe';
-  readonly version = 2;
+  readonly version = 3;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -79,6 +81,7 @@ export class ProperatiStrategy implements ExtractionStrategy {
       district: districtOf(factOf('snippet__location')),
       category: kind,
       title,
+      photos: readGallery($, card.find(GALLERY_SELECTOR), pageUrl),
     };
   }
 }

@@ -46,6 +46,24 @@ for (const { name, domain, fixture } of SITES) {
     assert.equal(candidate.description, 'Departamento ficticio creado para pruebas.');
   });
 
+  test(`${name}: takes the photos of the card's gallery, then those of its structured data, and no logo`, () => {
+    const withPhotos = html
+      .replace('"datePosted"', '"image": ["/avisos/3.jpg"], "datePosted"')
+      .replace(
+        '<div data-qa="POSTING_CARD_PRICE">',
+        '<div data-qa="POSTING_CARD_GALLERY"><img src="/avisos/1.jpg"><img data-src="/avisos/2.jpg"></div>$&',
+      );
+    const { galleries } = new RealEstateExtractorService().extractListings(withPhotos, search);
+
+    assert.deepEqual(galleries, [
+      {
+        listing: [domain, '900000001'],
+        images: [1, 2, 3].map((photo) => ({ sizes: [{ url: `https://www.${domain}/avisos/${photo}.jpg` }] })),
+      },
+      { listing: [domain, '900000002'], images: [] },
+    ]);
+  });
+
   test(`${name}: leaves a building with many units out without failing the page`, () => {
     const building = `<div data-id="900000003" data-posting-type="DEVELOPMENT" data-to-posting="/inmueble/invented-900000003">
       <span>Departamentos desde</span>
@@ -177,5 +195,5 @@ for (const { name, domain } of SITES) {
 }
 
 test('each posting card site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 2);
+  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 3);
 });

@@ -54,6 +54,25 @@ for (const { name, domain } of SITES) {
     );
   });
 
+  test(`${name}: takes the images of the listing in order and no logo`, () => {
+    const listing = {
+      '@type': 'Apartment',
+      identifier: 7,
+      url: '/inmueble/invented',
+      numberOfBedrooms: 1,
+      image: ['/fotos/1.jpg', { '@type': 'ImageObject', contentUrl: '/fotos/2.jpg' }],
+      logo: '/logo.jpg',
+      seller: { image: '/persona.jpg' },
+    };
+
+    assert.deepEqual(extract(jsonLd(listing)).galleries, [
+      {
+        listing: [domain, '7'],
+        images: [1, 2].map((photo) => ({ sizes: [{ url: `https://www.${domain}/fotos/${photo}.jpg` }] })),
+      },
+    ]);
+  });
+
   test(`${name}: reads the listings of an item list`, () => {
     const item = { '@type': 'Apartment', identifier: 7, url: '/inmueble/invented', numberOfBedrooms: 1 };
     const { listings } = extract(jsonLd({ '@type': 'ItemList', itemListElement: [{ '@type': 'ListItem', item }] }));
@@ -132,5 +151,5 @@ for (const { name, domain } of SITES) {
 }
 
 test('each structured data site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 1);
+  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 2);
 });
