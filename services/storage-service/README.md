@@ -95,7 +95,20 @@ latest **complete** collections of a search it was found in, unless another sear
 found in had a run in that time that is not complete: the link may be on a page that run did
 not read. It becomes active again, with its history, as soon as it is stored again.
 
-A collection is judged once, when all its pages have arrived. It is complete only when:
+A collection is judged once, when its run reaches its end (or when all pages of a legacy job
+without `nextPages` have arrived). For sequential runs, storage-service records each page and
+asks fetch-api for the next page in `nextPages` only while the run should continue. It stops at
+once when:
+
+- a page returns an empty result or only repeats listings already seen in the run;
+- a page after the first ended at page 1;
+- a site answers with a 4xx status (except 404 after page 1, which counts as empty);
+- two pages in a row fail with a problem and no listings (a single failed page is skipped and the
+  run asks for the next page);
+- the next page is refused by fetch-api (`page N was not accepted: ...`);
+- the run reaches its last queued page (`pages`).
+
+It is complete only when:
 
 - no page failed, was unreadable, was redirected away from the search, or held a listing
   without an id or link, or a structured data block that is not valid JSON;
@@ -104,24 +117,49 @@ A collection is judged once, when all its pages have arrived. It is complete onl
   after that one, which shows nothing new;
 - every page up to that one shows some new listing, and no later page does.
 
+**One-page districts:** when page 1 (or 0) has listings, no problem and no next link, and page 2
+has no next link:
+
+- if page 2 is empty with no problem, the collection is `complete` on any site;
+- if page 2 only repeats page 1 (with no problem other than `page 2 ended at page 1`), it is
+  `complete` on Urbania (`urbania.pe` and its subdomains) only, and `incomplete` on other sites
+  with `page 2 is page 1 again, and the next links of this site are not confirmed`.
+
 Anything else is `incomplete`, with the reason. A run whose pages don't all arrive stays
-`open`. Neither one delists anything, counts as a miss or resets the count. A page submitted
-without a collection still saves its listings, but never counts.
+`open` until 24 hours after it started; an hourly sweep then closes it as `incomplete` with
+`the run did not finish within 24 hours; last page recorded: N` (`none` without rows), deletes
+closed runs' page rows and never delists. Neither `incomplete` nor `open` delists anything, counts
+as a miss or resets the count. A page submitted without a collection still saves its listings, but
+never counts.
+
+When a collection is closed, `collections` also records `pages_expected`, `pages_failed` and
+`pages_missing` (all `NULL` while open and for runs judged before migration
+`005-collection-page-counts`):
+
+- `pages_expected`: pages the run had to ask for, including the one read past the end (pages 5–10
+  of a run that stopped at page 4 are not included; `pages` is only the limit).
+- `pages_failed`: pages with a problem, except a last page that is page 1 again after a page with
+  no next link.
+- `pages_missing`: `1` when the next page was not accepted or never arrived, otherwise `0`.
 
 ```sql
-SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORDER BY started_at DESC;
+SELECT started_at, state, reason, pages_expected, pages_failed, pages_missing
+FROM collections WHERE search = '<baseUrl>' ORDER BY started_at DESC;
 ```
 
 | `reason` | Usual cause |
 |---|---|
 | `page N: …` | The page failed; the text says why |
 | `page N: page N ended at page 1` | The site does not serve page N at the address asked for, or sends a page past the end to page 1 |
+| `page N is page 1 again, and the next links of this site are not confirmed` | One-page district whose page 2 repeated page 1 on a site other than Urbania |
+| `page N was not accepted: …` | fetch-api refused the next page with a 4xx answer |
+| `the run did not finish within 24 hours; last page recorded: N` | A failure event or next page never arrived within 24 hours |
 | `starts at page N` | `startPage` is above 1 |
 | `page N links to a next page` | The search has more pages than `endPage`, or a one-page run has a filter link with a number |
 | `page N: 1 listings with no stable id` | A listing without an id, or a structured data block that is not valid JSON |
 | `the run stops at page N, so the search may have more` | The search ends on the last page the run may read, or the run has one page |
 | `page 1 shows no next page` | The site's next links are not recognised, or the search now fits on one page |
-| `page N shows no new listings` | A block page, or the site ignores `pageParam` |
+| `page N shows no new listings` | A block page, an empty page while the previous page linked to a next one, or the site ignores `pageParam` |
 | `page N shows new listings after the last page, M` | Page M was cut short, or its next link was missed |
 
 For a run of one page, any link of the same search with a higher whole number in its query
@@ -132,7 +170,7 @@ complete either way, so without pagination nothing the search found is delisted.
 A page after the first that ends at the search's own address, or at its page 1, was not read.
 Its listings are saved, but its record says `needs_review`, and so does the same page when it is
 reprocessed. On a site that sends pages past the end to page 1, a search that fits on one page
-is incomplete.
+is incomplete unless the site's next links are confirmed (Urbania).
 
 A page that times out is tried again by the queue, and only its last failure is recorded.
 
@@ -140,9 +178,10 @@ A page after the first that answers `404` counts as empty, not as failed, so `en
 above the last page of the search.
 
 **The shipped plans read at most 10 pages of a search**, so a search with 10 pages or more is
-never complete. Neither is one that fits on a single page, nor any search of a one-page plan
-(RoommatesPeru and Nexo Inmobiliario). Links found only by those searches stay active, also
-after the advert is gone; `last_seen_at` says when each was last seen.
+never complete. Neither is any search of a one-page plan (RoommatesPeru and Nexo Inmobiliario).
+A district that fits on a single page can be complete when page 2 is empty (or, on Urbania, when
+page 2 is page 1 again). Links found only by incomplete searches stay active, also after the
+advert is gone; `last_seen_at` says when each was last seen.
 
 Urbania's pager links have no page number, so they are recognised by `data-qa` (`PAGING_2`,
 `PAGING_NEXT`). A page past the end redirects to the last page: it repeats its cards, so it counts as

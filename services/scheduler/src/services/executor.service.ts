@@ -1,4 +1,4 @@
-import type { ScrapeSchedule, ScrapeConfig, CollectionPage } from '../types/schedule.types';
+import type { ScrapeSchedule, ScrapeConfig, PageRequest } from '../types/schedule.types';
 import { ApiClientService } from './api-client.service';
 
 const DEFAULT_PAGE_PARAM = 'page';
@@ -6,9 +6,9 @@ const PAGE_SLOT = '{{page}}';
 const SEARCH_SLOT = '{{search}}';
 const FIRST_PAGE = 1;
 
-interface Submission {
-  url: string;
-  collection: CollectionPage;
+interface SearchSubmission {
+  first: PageRequest;
+  nextPages: PageRequest[];
 }
 
 export class ExecutorService {
@@ -28,8 +28,8 @@ export class ExecutorService {
       
       const duration = Date.now() - startTime;
       console.log(`✅ Completed in ${(duration / 1000).toFixed(2)}s`);
-      console.log(`   Pages submitted: ${submitted}`);
-      console.log(`   Pages failed: ${failed}`);
+      console.log(`   Searches submitted: ${submitted}`);
+      console.log(`   Searches failed: ${failed}`);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.error(`❌ Failed: ${msg}`);
@@ -46,7 +46,7 @@ export class ExecutorService {
       const batch = submissions.slice(i, i + batchSize);
       console.log(`   Batch ${i / batchSize + 1} of ${Math.ceil(submissions.length / batchSize)}`);
       
-      const accepted = await Promise.all(batch.map(submission => this.submitPage(config, submission)));
+      const accepted = await Promise.all(batch.map(submission => this.submitSearch(submission)));
       submitted += accepted.filter(Boolean).length;
       
       if (i + batchSize < submissions.length) {
@@ -57,15 +57,20 @@ export class ExecutorService {
     return { submitted, failed: submissions.length - submitted };
   }
 
-  private async submitPage({ actions, options }: ScrapeConfig, { url, collection }: Submission): Promise<boolean> {
-    const processedActions = actions.map(a => (a.url ? { ...a, url: a.url.replace(/{{url}}/g, url) } : a));
-    const { success, jobId, error } = await this.apiClient.submitScrapeJob(url, processedActions, options, collection);
+  private async submitSearch({ first, nextPages }: SearchSubmission): Promise<boolean> {
+    const { success, jobId, error } = await this.apiClient.submitScrapeJob(
+      first.url,
+      first.actions ?? [],
+      first.options,
+      first.collection,
+      nextPages.length > 0 ? nextPages : undefined
+    );
     
     if (success && jobId) {
-      console.log(`     ✅ ${url}: ${jobId}`);
+      console.log(`     ✅ ${first.url}: ${jobId}`);
       return true;
     }
-    console.error(`     ❌ ${url}: ${error}`);
+    console.error(`     ❌ ${first.url}: ${error}`);
     return false;
   }
 
@@ -74,15 +79,24 @@ export class ExecutorService {
   }
 }
 
-function submissionsOf(config: ScrapeConfig, startedAt: string): Submission[] {
+function submissionsOf(config: ScrapeConfig, startedAt: string): SearchSubmission[] {
   const { searches = [''] } = config;
-  return searches.flatMap(name => pagesOfSearch(config, name, startedAt));
+  return searches.map(name => {
+    const [first, ...nextPages] = pagesOfSearch(config, name, startedAt);
+    return { first, nextPages };
+  });
 }
 
-function pagesOfSearch({ baseUrl, pagination }: ScrapeConfig, name: string, startedAt: string): Submission[] {
+function pagesOfSearch({ baseUrl, pagination, actions, options }: ScrapeConfig, name: string, startedAt: string): PageRequest[] {
   const search = baseUrl.replace(SEARCH_SLOT, name);
+  const toRequest = (url: string, collection: PageRequest['collection']): PageRequest => ({
+    url,
+    actions: actions.map(a => (a.url ? { ...a, url: a.url.replace(/{{url}}/g, url) } : a)),
+    ...(options !== undefined ? { options } : {}),
+    collection,
+  });
   if (!pagination?.enabled) {
-    return [{ url: search, collection: { search, startedAt, page: FIRST_PAGE, pages: 1 } }];
+    return [toRequest(search, { search, startedAt, page: FIRST_PAGE, pages: 1 })];
   }
 
   const { startPage, endPage } = pagination;
@@ -91,10 +105,13 @@ function pagesOfSearch({ baseUrl, pagination }: ScrapeConfig, name: string, star
   return Array.from({ length: pages }, (_, i) => {
     const page = startPage + i;
     const isBareSearch = i === 0 && startPage <= FIRST_PAGE;
-    return {
-      url: isBareSearch ? search : pageUrl(search, pageParam, page),
-      collection: { search, startedAt, page, pages, pageParam },
-    };
+    return toRequest(isBareSearch ? search : pageUrl(search, pageParam, page), {
+      search,
+      startedAt,
+      page,
+      pages,
+      pageParam,
+    });
   });
 }
 

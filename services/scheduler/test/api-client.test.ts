@@ -60,3 +60,21 @@ test('a page that fails three times is reported lost, with the last error', asyn
   assert.deepEqual(result, { success: false, error: 'page lost after 3 submissions: ECONNREFUSED' });
   assert.equal(sent.length, 3);
 });
+
+test('sends nextPages when present and omits it when absent or empty', async (t) => {
+  const sent: unknown[] = [];
+  const adapter = axios.defaults.adapter;
+  t.after(() => (axios.defaults.adapter = adapter));
+  axios.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+    sent.push(config.data);
+    return { data: { jobId: 'job-test' }, status: 200, statusText: '', headers: {}, config };
+  };
+  const nextPages = [{ url: 'https://listings.test/search?page=2', collection: { ...collection, page: 2, pages: 2 } }];
+  const client = new ApiClientService();
+
+  await client.submitScrapeJob(collection.search, [], undefined, collection, nextPages);
+  await client.submitScrapeJob(collection.search, [], undefined, collection, []);
+
+  assert.deepEqual(JSON.parse(String(sent[0])).nextPages, nextPages);
+  assert.equal('nextPages' in JSON.parse(String(sent[1])), false);
+});
