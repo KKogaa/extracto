@@ -33,13 +33,13 @@ const ACCEPTED: [text: string, costs: StatedCosts][] = [
   ['Mantenimiento: S/. 250', { maintenance: 's/ 250' }],
   ['Mantenimiento S/ 250 (mensual)', { maintenance: 's/ 250' }],
   ['Servicios no incluidos', none],
-  ['No incluye servicios', none],
+  ['El precio no incluye servicios', none],
   ['El precio no incluye agua ni luz', none],
   ['Agua y luz aparte', none],
 ];
 
 const WITH_HARMLESS_SENTENCES: [text: string, costs: StatedCosts][] = [
-  ['Hermoso departamento en Lince, 90 m2, 2 dormitorios, 1 baño y cocina equipada. ¡Incluye agua y luz!', bills('all', waterAndLight)],
+  ['Hermoso departamento en Lince, 90 m2, 2 dormitorios y 1 baño. ¡Incluye agua y luz!', bills('all', waterAndLight)],
   ['Casa en Surco\n- Mantenimiento S/ 250\n- 2 meses de garantía y 1 de adelanto', { maintenance: 's/ 250' }],
   ['Agua y luz aparte. Mantenimiento incluido', { ...none, ...included }],
   ['El precio incluye internet. El mantenimiento incluye agua', bills('some', ['internet', 'water'])],
@@ -231,6 +231,16 @@ const REJECTED: [start: string, ends: string[]][] = [
     'Precio S/ 1,700 incluye agua y luz',
     'Departamento en Lince, 2 dormitorios. Cochera. Alquiler S/ 200, incluye mantenimiento',
     'Cochera. Mantenimiento S/ 50',
+    'Mantenimiento aparte. Incluye agua y luz',
+    'Mantenimiento no incluido. Incluye agua y luz',
+    'Mantenimiento por separado. Agua y luz incluidas',
+    'Mantenimiento aparte. Incluye luz',
+    'Mantenimiento incluido. Incluye agua y luz',
+    'Mantenimiento S/ 250. No incluye agua ni luz',
+    'Departamento de 1 dormitorio y de 2 dormitorios. Mantenimiento S/ 200',
+    'Departamento en Lince y en Surco. Mantenimiento S/ 200',
+    'Departamento de 45 m2 y 60 m2. Mantenimiento S/ 200',
+    'Departamento de 1 dormitorio y 2 dormitorios. El precio incluye agua y luz',
     'Casa en Surco. Incluye agua y luz. Departamento en Lince. Mantenimiento S/ 250',
     'Departamento de 1 dormitorio. Mantenimiento S/ 200. Departamento de 2 dormitorios',
     'Casa en Surco, departamento en Lince. Mantenimiento S/ 250',
@@ -247,8 +257,6 @@ const REJECTED: [start: string, ends: string[]][] = [
 ];
 
 const UNKNOWN = ['palabra', 'no', 'aparte', 'hasta S/ 100', 'a cargo del inquilino', 'gastos del ocupante', 'solo en verano', 'luz común', 'anual', 'por m2'];
-const READ_AS_NOT_INCLUDED = 'no Incluye agua y luz';
-
 test('reads the statements that match a known form as a whole', () => {
   for (const [text, costs] of [...ACCEPTED, ...WITH_HARMLESS_SENTENCES]) assert.deepEqual(read(text), expected(costs), text);
 });
@@ -264,7 +272,7 @@ test('gives nothing when anything unknown stands around an accepted statement', 
       const prefixes = [`${words} `, `${words}, `, `(${words}) `, `${words}: `, `${words}. `, `${words}\n`];
       const homes = [`. Departamento ${words}`, `. Cocina con ${words}`];
       const adverts = [...endings.map((end) => text + end), ...homes.map((end) => text + end), ...prefixes.map((start) => start + text)];
-      for (const advert of adverts) assert.deepEqual(read(advert), advert === READ_AS_NOT_INCLUDED ? none : {}, advert);
+      for (const advert of adverts) assert.deepEqual(read(advert), {}, advert);
     }
   }
 });

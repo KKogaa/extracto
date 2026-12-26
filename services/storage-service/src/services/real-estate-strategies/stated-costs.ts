@@ -55,21 +55,20 @@ const STATEMENTS = [
   `${includedOf(COST)}(?: en el (?<payer>precio|alquiler))?`,
   `${includedOf(HOME_BILL)} en el (?<payer>${MAINTENANCE})`,
   `(?<covered>${EVERY_SERVICE}) (?:estan )?incluidos en el (?<payer>precio|alquiler)`,
-  `(?:${RENT} )?no incluye (?<separate>${SEPARATE_COSTS})`,
+  `${RENT} no incluye (?<separate>${SEPARATE_COSTS})`,
   `(?<separate>${SEPARATE_COSTS}) (?:no (?:estan? )?incluid[oa]s?|aparte|por separado)`,
   `${FEE}${AMOUNT}`,
 ].map((words) => new RegExp(`^${words}$`));
 
 const DEPOSIT = String.raw`\d (?:mes(?:es)? )?de (?:garantia|adelanto)`;
-const OPENING = '(?:(?:se alquila|alquilo|un|una|hermos[oa]|lind[oa]|bonit[oa]|ampli[oa]|modern[oa]) )*';
-const HOME_DETAILS = [
-  'dormitorios?|banos?|sala|comedor|cocina|lavanderia|cocheras?|estacionamientos?|balcon|terraza|patio|closets?|estreno|vista|parque',
-  'cerca|ampli[oa]|modern[oa]|remodelad[oa]|amoblad[oa]|equipad[oa]|iluminad[oa]|ubicad[oa]|principal',
-  'miraflores|lince|barranco|surco|surquillo|magdalena|brena|san isidro|san borja|san miguel|jesus maria|pueblo libre|la molina',
-].join('|');
-const HOME_DETAIL = String.raw`(?:(?:\d+ )?(?:${HOME_DETAILS})|\d{2,} ?m2)`;
+const ADJECTIVE = '(?:hermos[oa]|lind[oa]|bonit[oa]|ampli[oa]|modern[oa]|remodelad[oa]|amoblad[oa])';
+const DISTRICT =
+  '(?:miraflores|lince|barranco|surco|surquillo|magdalena|brena|san isidro|san borja|san miguel|jesus maria|pueblo libre|la molina)';
 const ABOUT_THE_HOME = new RegExp(
-  `^${OPENING}(?:departamento|depa|dpto|casa|duplex|flat)(?:,? (?:(?:con|de|del|en|y|a|al|el|la) ){0,2}${HOME_DETAIL})*$`,
+  [
+    `^(?:(?:se alquila|alquilo) )?(?:un |una )?(?:${ADJECTIVE} )?(?:departamento|depa|dpto|casa|duplex|flat)(?: ${ADJECTIVE})?`,
+    String.raw`(?: en ${DISTRICT})?(?:,? (?:de )?\d{2,} ?m2)?(?:,? (?:de |con )?\d dormitorios?)?(?:,? (?:y |con )?\d banos?)?$`,
+  ].join(''),
 );
 const ABOUT_THE_DEPOSIT = new RegExp(`^${DEPOSIT}(?:,? (?:y )?${DEPOSIT})?$`);
 
@@ -83,8 +82,10 @@ export function readStatedCosts(text: string): StatedCosts {
   const separate = new Set(known.flatMap((statement) => costsIn(statement.separate)));
   const amounts = new Set(known.flatMap((statement) => statement.amount ?? []));
   const severalHomes = sentences.filter((sentence) => ABOUT_THE_HOME.test(sentence)).length > 1;
-  const unclearSubject =
-    known.some(({ payer }) => payer === MAINTENANCE) && known.some(({ covered, payer }) => covered && !payer);
+  const withMaintenance = sentences.filter((sentence) => sentence.includes(MAINTENANCE));
+  const unclearSubject = sentences.some(
+    (sentence, index) => known[index].covered && !known[index].payer && withMaintenance.some((other) => other !== sentence),
+  );
 
   const contradictory = [...covered].some((cost) => separate.has(cost)) || (covered.has(MAINTENANCE) && amounts.size > 0);
   if (contradictory || severalHomes || unclearSubject || amounts.size > 1) return {};
