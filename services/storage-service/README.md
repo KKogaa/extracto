@@ -582,6 +582,40 @@ starts with `phone`, `tel`, `cel` or `whatsapp`, or leads to WhatsApp, Telegram 
 SELECT count(*) FROM encaja_homes_v1;
 ```
 
+## Planned photo view for encaja (not live yet)
+
+> **Not live yet.** This view arrives with the rest of
+> [#115](https://github.com/KKogaa/extracto/issues/115). No migration, table, or code exists for it
+> in this repository yet; `encaja_homes_v1` does not change.
+
+encaja will read a home's photos from a separate view, `encaja_home_photos_v1`, with one row per
+photo. It is separate so encaja can query only the homes it shows and a photo issue never hides a
+home. Columns are only ever added; a breaking change is a new view.
+
+| Column | Meaning |
+|---|---|
+| `code` | `home_id`, matching `encaja_homes_v1.code` |
+| `position` | Photo order starting at `1` (at most 50 per listing, renumbered after a takedown) |
+| `url` | The site's own `https` photo address (at most 2,048 characters, from an expected host for that site, no login or contact, not `.svg` or `.gif`) |
+| `source` | Site domain (`domain`) the photo comes from |
+
+Planned rules:
+
+- Only homes currently in `encaja_homes_v1` have rows: delisted homes, homes not seen for 7 days,
+  and homes hidden because a link's permission ended have no photo rows.
+- Every photo for a home comes from one link: the active link with allowed photos today (UTC) that
+  has the most photos, breaking ties by `first_seen_at` and then `domain`. Photos from two sites
+  are never mixed.
+- Only photos from the listing's own gallery are kept (never logos, advertiser pictures, maps, or
+  icons). Duplicate photos, including different sizes of the same photo, are kept once in their
+  first position at the largest size seen on the page.
+- When a site's photo permission ends or is withdrawn, its photos leave the view at once and stored
+  addresses are deleted at the next check, while its homes stay if still permitted.
+- A photo (or all photos of a home) taken down by home code and optional position leaves the view
+  and does not come back when collected again. Once a photo of a home is taken down, only links
+  with a takedown of their own can be used.
+- If photo delivery later switches to our own copy, only what `url` points to changes.
+
 ## Adding a New Site Strategy
 
 1. Implement `ExtractionStrategy` (products) or the real-estate equivalent under
