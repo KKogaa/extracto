@@ -34,7 +34,9 @@ WITH contact_links (pattern) AS (
     h.bedrooms,
     CASE WHEN length(h.district) <= 60 AND h.district NOT GLOB '*[0-9@]*'
       AND instr(h.district, char(65533)) = 0 THEN h.district END AS district,
-    h.balcony, h.parking, h.pets_allowed, h.furnished, h.last_seen_at, h.address
+    h.balcony, h.parking, h.pets_allowed, h.furnished, h.last_seen_at,
+    CASE WHEN replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(h.address, ' ', ''), '.', ''), '-', ''), '(', ''), ')', ''), '/', ''), '_', ''), '*', ''), '+', ''), '|', ''), '·', ''), '•', ''), char(8209), ''), char(8211), ''), char(8212), ''), char(8722), '')
+      NOT GLOB '*[0-9][0-9][0-9][0-9][0-9][0-9]*' THEN h.address END AS address
   FROM homes h JOIN links l ON l.home_id = h.home_id AND l.position = 1
   WHERE h.active = 1 AND h.rental_unit = 'whole_home' AND h.operation = 'rent'
     AND h.last_seen_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')

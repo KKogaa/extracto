@@ -326,6 +326,14 @@ test('the address is the last column, null when the home has none, and not a fac
   ]);
 });
 
+test('a stored address that may hold a phone number is empty and its home stays', async (t) => {
+  const client = await permittedDatabase(t);
+  const addresses = ['tel 987_654_321', 'tel 987\u2013654\u2013321', 'tel +51*987*654*321', 'tel 987 654 321', 'Av. Inventada 1234, 15074'];
+  for (const [index, address] of addresses.entries()) await addHome(client, `home-${index}`, { address });
+
+  assert.deepEqual((await readView(client)).map(({ address }) => address), [null, null, null, null, 'Av. Inventada 1234, 15074']);
+});
+
 test('without permission dates the view has no rows', async (t) => {
   const client = await emptyDatabase(t);
   assert.deepEqual(await readView(client), []);
