@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { BSON } from 'mongodb';
-import type { RawPageCollection, RawPageDatabase, RawPageRecord } from '../src/raw-pages/raw-page-store';
+import type {
+  ProcessedState,
+  RawPageCollection,
+  RawPageDatabase,
+  RawPageRecord,
+  ReprocessFilter,
+} from '../src/raw-pages/raw-page-store';
 
 export const LIMITS = { deadlineMs: 9_000, maxContentBytes: 15 * 1024 * 1024, retentionDays: 14, maxGb: 10 };
 
@@ -35,10 +41,21 @@ export function fakeCollection() {
         write(update.$setOnInsert);
       }
     },
+    async updateMany(filter, { $set }) {
+      let modifiedCount = 0;
+      for (const record of [...documents.values()].map(read)) {
+        if (!matchesReprocess(record, filter)) continue;
+        write({ ...record, ...$set });
+        modifiedCount++;
+      }
+      return { modifiedCount };
+    },
     find: ({ state }) => ({
       async toArray() {
         const matches = [...documents.values()].map(read).filter((record) => record.state === state);
-        return matches.sort((a, b) => a.fetchedAt.getTime() - b.fetchedAt.getTime()).map(({ _id }) => ({ _id }));
+        return matches
+          .sort((a, b) => a.fetchedAt.getTime() - b.fetchedAt.getTime() || a._id.localeCompare(b._id))
+          .map(({ _id }) => ({ _id }));
       },
     }),
     async findOne({ _id, state }) {
@@ -59,13 +76,32 @@ export function fakeCollection() {
       if (oldest) documents.delete(oldest._id);
       return oldest ?? null;
     },
-    aggregate: ([{ $match: { state, compressedSize } }]) => ({
+    aggregate: ([{ $match }, group]) => ({
       async toArray() {
-        const sizes = [...documents.values()]
-          .map(read)
-          .filter((record) => state.$in.includes(record.state) && record.compressedSize <= compressedSize.$lte)
-          .map((record) => record.compressedSize);
-        return sizes.length ? [{ bytes: sizes.reduce((sum, size) => sum + size) }] : [];
+        const records = [...documents.values()].map(read);
+        if (group.$group._id === null) {
+          const sizes = records
+            .filter(
+              (record) =>
+                ($match.state.$in as readonly string[]).includes(record.state) &&
+                record.compressedSize <= $match.compressedSize.$lte
+            )
+            .map((record) => record.compressedSize);
+          return sizes.length ? [{ bytes: sizes.reduce((sum, size) => sum + size) }] : [];
+        }
+
+        const counts = new Map<string, { state: ProcessedState; parserVersion: number | null; count: number }>();
+        for (const record of records) {
+          if (!matchesReprocess(record, $match as ReprocessFilter)) continue;
+          const parserVersion = record.parserVersion ?? null;
+          const key = `${record.state}:${parserVersion}`;
+          const current = counts.get(key) ?? { state: record.state as ProcessedState, parserVersion, count: 0 };
+          counts.set(key, { ...current, count: current.count + 1 });
+        }
+        return [...counts.values()].map(({ state, parserVersion, count }) => ({
+          _id: { state, parserVersion },
+          count,
+        }));
       },
     }),
   };
@@ -78,4 +114,14 @@ export function fakeCollection() {
     },
   };
   return { pages, database, indexes, records: () => [...documents.values()].map(read) };
+}
+
+function matchesReprocess(record: RawPageRecord, filter: ReprocessFilter): boolean {
+  if (!new RegExp(filter.url.$regex, filter.url.$options).test(record.url)) return false;
+  if (!filter.state.$in.some((state) => state === record.state)) return false;
+  if (record.compressedSize > filter.compressedSize.$lte) return false;
+  if (filter.parserVersion) {
+    return typeof record.parserVersion === 'number' && record.parserVersion < filter.parserVersion.$lt;
+  }
+  return true;
 }

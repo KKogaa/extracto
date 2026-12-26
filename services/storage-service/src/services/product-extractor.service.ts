@@ -5,10 +5,13 @@ import { GenericStrategy } from './extraction-strategies/generic.strategy';
 export class ProductExtractorService {
   private strategies: ExtractionStrategy[] = [];
   private fallbackStrategy: ExtractionStrategy;
+  private readonly siteVersionsByDomain: ReadonlyMap<string, number>;
 
   constructor() {
-    this.registerStrategy(new FalabellaStrategy());
-    
+    const falabella = new FalabellaStrategy();
+    this.registerStrategy(falabella);
+    this.siteVersionsByDomain = new Map([['falabella.com.pe', falabella.version]]);
+
     this.fallbackStrategy = new GenericStrategy();
   }
 
@@ -64,5 +67,9 @@ export class ProductExtractorService {
 
   getRegisteredStrategies(): string[] {
     return this.strategies.map((s) => s.name);
+  }
+
+  siteVersions(): ReadonlyMap<string, number> {
+    return this.siteVersionsByDomain;
   }
 }

@@ -2,8 +2,10 @@ import { randomInt } from 'node:crypto';
 import type { Client, InStatement, InValue, Row, Value } from '@libsql/client';
 import type { RealEstateListing } from '../types/real-estate.types';
 import {
+  planHomeCorrections,
   planHomeWrites,
   type Home,
+  type HomeCorrections,
   type HomeLink,
   type HomeWrites,
   type InHome,
@@ -33,6 +35,10 @@ export class TursoHomeStore {
     return this.inOrder(() => this.write(listings, observedAt.toISOString()));
   }
 
+  correctListings(listings: RealEstateListing[], observedAt: Date): Promise<number> {
+    return this.inOrder(() => this.writeCorrections(listings, observedAt.toISOString()));
+  }
+
   async getStats(): Promise<{ activeHomes: number; delistedHomes: number }> {
     const { rows } = await this.client.execute(
       'SELECT COUNT(*) FILTER (WHERE active = 1) AS active, COUNT(*) FILTER (WHERE active = 0) AS delisted FROM homes',
@@ -47,7 +53,7 @@ export class TursoHomeStore {
   }
 
   private async write(listings: RealEstateListing[], observedAt: string): Promise<number> {
-    const homes = await this.readHomes(listings);
+    const homes = await this.readHomes(listings, true);
     const writes = planHomeWrites({ listings, homes, observedAt, newHomeId: this.newHomeId });
     const statements = toStatements(writes);
 
@@ -55,9 +61,27 @@ export class TursoHomeStore {
     return writes.newLinks.length + writes.changedLinks.length;
   }
 
-  private async readHomes(listings: RealEstateListing[]): Promise<Home[]> {
+  private async writeCorrections(listings: RealEstateListing[], observedAt: string): Promise<number> {
+    const homes = await this.readHomes(listings, false);
+    const writes = planHomeCorrections({ listings, homes, observedAt, newHomeId: this.newHomeId });
+    const statements = toCorrectionStatements(writes);
+
+    if (statements.length > 0) await this.client.batch(statements, 'write');
+    const touched = new Set([
+      ...writes.newHomes.map(({ homeId }) => homeId),
+      ...writes.changedHomes.map(({ homeId }) => homeId),
+      ...writes.changedLinks.map(({ homeId }) => homeId),
+      ...writes.changedPrices.map(({ homeId }) => homeId),
+      ...writes.removedPrices.map(({ homeId }) => homeId),
+    ]);
+    return touched.size;
+  }
+
+  private async readHomes(listings: RealEstateListing[], byAddressKey: boolean): Promise<Home[]> {
     const ids = listings.map(({ domain, listingId }) => [domain, listingId]);
-    const addressKeys = listings.map(({ addressKey }) => addressKey).filter((key) => key !== null);
+    const addressKeys = byAddressKey
+      ? listings.map(({ addressKey }) => addressKey).filter((key) => key !== null)
+      : [];
     const args = [JSON.stringify(ids), JSON.stringify(addressKeys)];
     const [homes, links, prices] = await this.client.batch(
       [
@@ -97,6 +121,39 @@ function toStatements({ newHomes, changedHomes, newLinks, changedLinks, newPrice
     ...newPrices.map(({ homeId, observedAt, amount, currency, usdAmount }) =>
       insert('home_prices', { home_id: homeId, observed_at: observedAt, amount, currency, usd_amount: usdAmount }),
     ),
+  ];
+}
+
+function toCorrectionStatements({
+  newHomes,
+  changedHomes,
+  newLinks,
+  changedLinks,
+  newPrices,
+  changedPrices,
+  removedPrices,
+}: HomeCorrections): InStatement[] {
+  return [
+    ...newHomes.map((home) => insert('homes', { home_id: home.homeId, ...homeColumns(home) })),
+    ...changedHomes.map((home) => update('homes', correctionHomeColumns(home), { home_id: home.homeId })),
+    ...newLinks.map((link) => insert('home_sources', { ...linkKey(link), ...linkColumns(link) })),
+    ...changedLinks.map((link) =>
+      update('home_sources', { url: link.url, ...priceColumns(link.price) }, linkKey(link)),
+    ),
+    ...newPrices.map(({ homeId, observedAt, amount, currency, usdAmount }) =>
+      insert('home_prices', { home_id: homeId, observed_at: observedAt, amount, currency, usd_amount: usdAmount }),
+    ),
+    ...changedPrices.map(({ homeId, observedAt, amount, currency, usdAmount }) =>
+      update(
+        'home_prices',
+        { amount, currency, usd_amount: usdAmount },
+        { home_id: homeId, observed_at: observedAt },
+      ),
+    ),
+    ...removedPrices.map(({ homeId, observedAt }) => ({
+      sql: 'DELETE FROM home_prices WHERE home_id = ? AND observed_at = ?',
+      args: [homeId, observedAt],
+    })),
   ];
 }
 
@@ -147,6 +204,11 @@ function homeColumns(home: Home): Columns {
     shared_areas: home.sharedAreas && JSON.stringify(home.sharedAreas),
     ...sightingColumns(home),
   };
+}
+
+function correctionHomeColumns(home: Home): Columns {
+  const { address_key, active, delisted_at, first_seen_at, last_seen_at, ...facts } = homeColumns(home);
+  return facts;
 }
 
 function linkKey({ domain, listingId }: HomeLink): Columns {

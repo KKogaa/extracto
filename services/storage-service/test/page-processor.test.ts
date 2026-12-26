@@ -54,6 +54,7 @@ function setUp(
   const raw = fakeCollection();
   const store = new RawPageStore(raw.pages, raw.database, limits);
   const processed: string[] = [];
+  const reprocessed: string[] = [];
   const refused = new Set<string>();
   const processor = new PageProcessor(store, {
     recordFetched:
@@ -63,11 +64,16 @@ function setUp(
         processed.push(jobId);
         return COMPLETED;
       }),
+    recordReprocessed: async ({ jobId }) => {
+      if (refused.has(jobId)) throw new Error('invented refusal');
+      reprocessed.push(jobId);
+      return COMPLETED;
+    },
     recordFailure: async () => {},
   }, checkTurso);
   t.after(() => processor.stop());
   const states = () => raw.records().map(({ _id, state }) => [_id, state]);
-  return { ...raw, store, processor, processed, refused, states };
+  return { ...raw, store, processor, processed, reprocessed, refused, states };
 }
 
 async function setUpTurso(t: TestContext) {
@@ -278,4 +284,57 @@ test('stopping waits for the page being processed and leaves the rest waiting', 
   await processor.run();
 
   assert.deepEqual(states(), [['a', 'completed'], ['b', 'waiting']]);
+});
+
+test('new sightings are processed before reprocessed pages, each oldest first', async (t) => {
+  const { store, pages, processor, processed, reprocessed } = setUp(t);
+  await store.save(page('r2', { fetchedAt: day(2) }));
+  await store.save(page('r1', { fetchedAt: day(1) }));
+  await store.save(page('w2', { fetchedAt: day(4) }));
+  await store.save(page('w1', { fetchedAt: day(3) }));
+  await pages.updateOne({ _id: 'r1' }, { $set: { state: 'reprocess' } });
+  await pages.updateOne({ _id: 'r2' }, { $set: { state: 'reprocess' } });
+
+  await processor.run();
+
+  assert.deepEqual(processed, ['w1', 'w2']);
+  assert.deepEqual(reprocessed, ['r1', 'r2']);
+});
+
+test('a reprocessed page stays marked when Turso fails and is still corrected once Turso is back', async (t) => {
+  const { store, pages, processor, reprocessed, refused, states } = setUp(t);
+  await store.save(page('r1', { fetchedAt: day(1) }));
+  await pages.updateOne({ _id: 'r1' }, { $set: { state: 'reprocess' } });
+  refused.add('r1');
+
+  await processor.run();
+  assert.deepEqual(states(), [['r1', 'reprocess']]);
+  assert.deepEqual(reprocessed, []);
+
+  refused.delete('r1');
+  await processor.run();
+  assert.deepEqual(states(), [['r1', 'completed']]);
+  assert.deepEqual(reprocessed, ['r1']);
+});
+
+test('reprocessing an older page after a waiting newer page skips the seen listing, adds the missed one, and skips collections', async (t) => {
+  const { store, pages, processor, rows, outcomeOf } = await setUpTurso(t);
+  const onlyFirst = CARDS.replaceAll('900000002', '900000001');
+  await store.save(page('old', { html: CARDS, fetchedAt: day(1) }), COLLECTION);
+  await pages.updateOne({ _id: 'old' }, { $set: { state: 'reprocess', parserVersion: 1 } });
+  await store.save(page('new', { html: onlyFirst, fetchedAt: day(2) }));
+
+  await processor.run();
+
+  const { links, collections, pages: collectionPages } = await rows();
+  assert.deepEqual(
+    links.map(({ listing_id, first_seen_at, last_seen_at }) => [listing_id, first_seen_at, last_seen_at]).sort(),
+    [
+      ['900000001', day(2).toISOString(), day(2).toISOString()],
+      ['900000002', day(1).toISOString(), day(1).toISOString()],
+    ],
+  );
+  assert.deepEqual(collections, []);
+  assert.deepEqual(collectionPages, []);
+  assert.deepEqual(outcomeOf('old'), COMPLETED);
 });

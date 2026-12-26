@@ -169,3 +169,45 @@ test('counts the stored products by domain', async (t) => {
 
   assert.deepEqual(await store.getStats(), { totalProducts: 3, byDomain: { falabella: 2, invented: 1 } });
 });
+
+test('correctProducts updates the latest sighting and newest price in place without adding a price row', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveProducts([priced(99.9)], at(0));
+  await store.saveProducts([priced(99.9)], at(1));
+
+  assert.equal(await store.correctProducts([product({ name: 'Corrected kettle', price: { amount: 79.9, currency: 'PEN' } })], at(1)), 1);
+
+  const [row] = await productRows(client);
+  assert.deepEqual(
+    [row.name, row.price_amount, row.first_seen_at, row.last_seen_at],
+    ['Corrected kettle', 79.9, at(0).toISOString(), at(1).toISOString()],
+  );
+  assert.deepEqual(await priceRows(client), [
+    { product_id: '900001', observed_at: at(0).toISOString(), amount: 79.9, currency: 'PEN' },
+  ]);
+});
+
+test('correctProducts skips listings with a newer sighting and inserts missed products with the page date', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveProducts([priced(99.9)], at(2));
+
+  assert.equal(await store.correctProducts([priced(49.9), product({ productId: '900002', price: { amount: 59.9, currency: 'PEN' } })], at(1)), 1);
+
+  const rows = await productRows(client);
+  assert.deepEqual(
+    rows.map(({ product_id, price_amount, first_seen_at, last_seen_at }) => [
+      product_id,
+      price_amount,
+      first_seen_at,
+      last_seen_at,
+    ]),
+    [
+      ['900001', 99.9, at(2).toISOString(), at(2).toISOString()],
+      ['900002', 59.9, at(1).toISOString(), at(1).toISOString()],
+    ],
+  );
+  assert.deepEqual(await priceRows(client), [
+    { product_id: '900001', observed_at: at(2).toISOString(), amount: 99.9, currency: 'PEN' },
+    { product_id: '900002', observed_at: at(1).toISOString(), amount: 59.9, currency: 'PEN' },
+  ]);
+});
