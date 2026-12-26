@@ -97,6 +97,13 @@ The returned `FetchResult` is picked up by the
 [storage service](../storage-service), which persists it and extracts
 products / real-estate listings from `extractedData`.
 
+### Retries
+
+A job that fails because the page timed out while loading (`navigate` or `waitForNavigation`)
+keeps its remaining attempts. Any other failure ends it at once: an answer of 400 or above, a
+missing permission record, a wrong selector or an invalid action. Permission is checked again
+before every attempt.
+
 ### Result shape
 
 ```jsonc

@@ -101,6 +101,12 @@ listings. A wrong field is answered with `400`.
 }
 ```
 
+The job's id is made from `search`, `startedAt` and `page`, so the same page of a run
+submitted again adds nothing while the first job is still in Redis.
+
+A page that times out while loading is tried again after 60 seconds, at most twice more. No
+other failure is retried, and a refusal never is.
+
 - `search`: a URL on the same host as `url`
 - `startedAt`: when the run started, the same for all its pages, not in the future
 - `page`, `pages`: this page's number, and how many pages the run submits

@@ -4,6 +4,7 @@ import { CONFIG } from './config';
 import type { JobRequest, FetchJobData } from './types';
 import { ActionValidator } from './services/action-validator.service';
 import { collectionErrors } from './services/collection-validator';
+import { fetchJobIdentity } from './services/fetch-job';
 import { permissionRefusal, requestedUrls } from './permissions/permission-records';
 
 const MAX_QUEUE_EVENTS = 10;
@@ -59,13 +60,12 @@ fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
     return reply.code(403).send({ error: refusal });
   }
 
-  const job = await fetchQueue.add('fetch-page', {
-    url,
-    jobId: `job-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    actions,
-    options,
-    collection,
-  });
+  const identity = fetchJobIdentity(collection);
+  const job = await fetchQueue.add(
+    'fetch-page',
+    { url, jobId: identity.jobId, actions, options, collection },
+    identity.options
+  );
 
   return {
     jobId: job.id,
