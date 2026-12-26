@@ -138,7 +138,7 @@ test('skips a card of someone looking for a room', () => {
 });
 
 test('leaves out a card whose price is not in soles a month', () => {
-  for (const [stated, other] of [['600<sup>S/</sup>', '600<sup>$</sup>'], ['<sub>/Mes</sub>', '<sub>/Noche</sub>']]) {
+  for (const [stated, other] of [['<sup>S/</sup>600', '<sup>$</sup>600'], ['600<sub>/Mes</sub>', '600<sub>/Noche</sub>']]) {
     const { listings, unread } = extract(DISTRICT_PAGE.replace(stated, other), DISTRICT);
 
     assert.deepEqual(listings.map(({ listingId }) => listingId), ['1235']);
@@ -196,13 +196,13 @@ test('keeps the advertiser out of the listing, the rejections and the log', () =
 });
 
 test('the parser has a version', () => {
-  assert.equal(new RoomverStrategy().version, 2);
+  assert.equal(new RoomverStrategy().version, 3);
 });
 
 test('takes the photos of the media block of the card and never the advertiser', () => {
   const withPhotos = DISTRICT_PAGE.replace(
     '<span class="item-price">',
-    '<div class="item-media"><img src="/fotos/1.jpg"><img src="/fotos/2.jpg"><div class="item-user-info"><img src="/fotos/anunciante.jpg"></div></div>$&',
+    '<div class="item-media"><img src="/fotos/1.jpg"><img src="/fotos/2.jpg"><span class="item-user-info"><img src="/fotos/anunciante.jpg"></span></div>$&',
   );
   const { galleries } = extract(withPhotos, DISTRICT);
 
