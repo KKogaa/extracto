@@ -1,0 +1,100 @@
+import { createTursoClient, type TursoConfig } from './turso/client';
+import { TursoPhotoStore, type HomePhotos } from './turso/photo-store';
+
+export type TakedownStore = Pick<TursoPhotoStore, 'photosOfHome' | 'takeDownHome' | 'takeDownPhoto'>;
+
+interface OpenStore {
+  store: TakedownStore;
+  close: () => void;
+}
+
+interface TakedownArgs {
+  code: string;
+  position: number | null;
+  dryRun: boolean;
+}
+
+const USAGE = 'Usage: node dist/photo-takedown-cli.js <home code> [position] [--dry-run]';
+const POSITION = /^[1-9]\d*$/;
+
+export async function runPhotoTakedownCli(
+  args: string[],
+  turso: TursoConfig,
+  openStore: (config: TursoConfig) => OpenStore = openTursoStore,
+  log: (line: string) => void = console.log,
+): Promise<void> {
+  const { code, position, dryRun } = parseArgs(args);
+  const { store, close } = openStore(turso);
+  try {
+    const photos = await store.photosOfHome(code);
+    if (!photos) throw new Error(`Unknown home: ${code}`);
+
+    if (position === null) await takeDownHome(store, code, photos, dryRun, log);
+    else await takeDownPhoto(store, code, position, photos, dryRun, log);
+  } finally {
+    close();
+  }
+}
+
+async function takeDownHome(
+  store: TakedownStore,
+  code: string,
+  { stored }: HomePhotos,
+  dryRun: boolean,
+  log: (line: string) => void,
+): Promise<void> {
+  if (dryRun) {
+    stored.forEach(({ source, url }) => log(`${source} ${url}`));
+    log(`Total: ${stored.length} photos would be taken down (nothing changed).`);
+    return;
+  }
+  await store.takeDownHome(code, new Date());
+  log(`Every photo of the home was taken down: ${stored.length} addresses deleted.`);
+}
+
+async function takeDownPhoto(
+  store: TakedownStore,
+  code: string,
+  position: number,
+  { shown }: HomePhotos,
+  dryRun: boolean,
+  log: (line: string) => void,
+): Promise<void> {
+  const photo = shown.find((each) => each.position === position);
+  if (!photo) throw new Error(`The home shows no photo at position ${position}: it shows ${shown.length}`);
+
+  if (dryRun) {
+    log(`${photo.source} ${photo.url}`);
+    log('Total: 1 photo would be taken down (nothing changed).');
+    return;
+  }
+  await store.takeDownPhoto(code, photo.url, new Date());
+  log(`The photo at position ${position} was taken down. The next photo has that position now.`);
+}
+
+function parseArgs(args: string[]): TakedownArgs {
+  const unknown = args.find((arg) => arg.startsWith('--') && arg !== '--dry-run');
+  if (unknown) throw new Error(`Unknown option: ${unknown}`);
+
+  const [code, position, ...rest] = args.filter((arg) => arg !== '--dry-run');
+  if (!code || rest.length > 0) throw new Error(USAGE);
+  if (position !== undefined && !POSITION.test(position)) throw new Error(`Not a position: ${position}. ${USAGE}`);
+  return { code, position: position === undefined ? null : Number(position), dryRun: args.includes('--dry-run') };
+}
+
+function openTursoStore(config: TursoConfig): OpenStore {
+  const client = createTursoClient(config);
+  return { store: new TursoPhotoStore(client), close: () => client.close() };
+}
+
+async function main(): Promise<void> {
+  const { CONFIG } = await import('./config');
+  await runPhotoTakedownCli(process.argv.slice(2), CONFIG.turso);
+}
+
+if (require.main === module) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}
