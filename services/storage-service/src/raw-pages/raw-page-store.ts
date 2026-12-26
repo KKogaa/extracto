@@ -184,6 +184,26 @@ export class RawPageStore {
     );
   }
 
+  async saveFailure(job: StoredJob, reason: string, statusCode?: number): Promise<void> {
+    const now = new Date();
+    const record: RawPageRecord = {
+      _id: job.jobId,
+      url: job.url,
+      statusCode: statusCode ?? null,
+      collection: job.collection ?? null,
+      ...(job.nextPages && job.nextPages.length > 0 ? { nextPages: job.nextPages } : {}),
+      fetchedAt: now,
+      storedAt: now,
+      compressedSize: this.limits.maxContentBytes + 1,
+      state: 'waiting',
+      reason,
+    };
+
+    await this.withinDeadline('save', () =>
+      this.pages.updateOne({ _id: job.jobId }, { $setOnInsert: record }, { upsert: true })
+    );
+  }
+
   async hasPageOf({ search, startedAt, page }: CollectionPage): Promise<boolean> {
     const count = await this.withinDeadline('lookup', () =>
       this.pages.countDocuments({

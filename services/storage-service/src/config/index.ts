@@ -42,5 +42,7 @@ export const CONFIG = {
   collections: {
     abandonedAfterMs: 24 * 60 * 60 * 1000,
     abandonedCheckIntervalMs: 60 * 60 * 1000,
+    minFailedInARow: 2,
+    confirmedNextLinkHosts: ['urbania.pe'],
   },
 } as const;

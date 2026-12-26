@@ -34,5 +34,7 @@ test('under npm test the database is in memory, and the raw page settings come f
   assert.deepEqual(CONFIG.collections, {
     abandonedAfterMs: 24 * 60 * 60 * 1000,
     abandonedCheckIntervalMs: 60 * 60 * 1000,
+    minFailedInARow: 2,
+    confirmedNextLinkHosts: ['urbania.pe'],
   });
 });

@@ -4,12 +4,14 @@ const WHOLE_NUMBER = /^\d+$/;
 const PAGE_SLOT = '{{page}}';
 const PAGER_NUMBER = /^PAGING_(\d+)$/;
 const FIRST_PAGE = 1;
-const CONFIRMED_NEXT_LINK_HOST = 'urbania.pe';
 
-export function hasConfirmedNextLinks(search: string): boolean {
+export function hasConfirmedNextLinks(search: string, confirmedHosts: readonly string[]): boolean {
   if (!URL.canParse(search)) return false;
   const hostname = new URL(search).hostname.toLowerCase();
-  return hostname === CONFIRMED_NEXT_LINK_HOST || hostname.endsWith(`.${CONFIRMED_NEXT_LINK_HOST}`);
+  return confirmedHosts.some((domain) => {
+    const normalized = domain.toLowerCase();
+    return hostname === normalized || hostname.endsWith(`.${normalized}`);
+  });
 }
 
 export function hasNextPage(html: string, url: string, page: number, pageParam?: string): boolean {

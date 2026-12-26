@@ -123,17 +123,17 @@ test('one-page district whose second page failed is incomplete', () => {
 });
 
 test('endsRun stops on empty, repeated, page 1 again, refusal, or two failures in a row', () => {
-  assert.equal(endsRun([page(1)], false), false);
-  assert.equal(endsRun([page(1), page(2)], false), false);
-  assert.equal(endsRun([page(1), empty(2)], false), true);
-  assert.equal(endsRun([page(1), page(2, { listings: [listing(1)] })], false), true);
-  assert.equal(endsRun([page(1), page(2, { problem: firstPageAgain(2) })], false), true);
-  assert.equal(endsRun([page(1)], true), true);
-  assert.equal(endsRun([failed(1)], false), false);
-  assert.equal(endsRun([page(1), failed(2)], false), false);
-  assert.equal(endsRun([page(1), failed(2), failed(3)], false), true);
-  assert.equal(endsRun([page(1), failed(2), empty(3)], false), true);
-  assert.equal(endsRun([page(1), failed(2), page(3)], false), false);
+  assert.equal(endsRun([page(1)], false, 2), false);
+  assert.equal(endsRun([page(1), page(2)], false, 2), false);
+  assert.equal(endsRun([page(1), empty(2)], false, 2), true);
+  assert.equal(endsRun([page(1), page(2, { listings: [listing(1)] })], false, 2), true);
+  assert.equal(endsRun([page(1), page(2, { problem: firstPageAgain(2) })], false, 2), true);
+  assert.equal(endsRun([page(1)], true, 2), true);
+  assert.equal(endsRun([failed(1)], false, 2), false);
+  assert.equal(endsRun([page(1), failed(2)], false, 2), false);
+  assert.equal(endsRun([page(1), failed(2), failed(3)], false, 2), true);
+  assert.equal(endsRun([page(1), failed(2), empty(3)], false, 2), true);
+  assert.equal(endsRun([page(1), failed(2), page(3)], false, 2), false);
 });
 
 test('countPages counts expected, failed, and missing pages', () => {
@@ -150,10 +150,11 @@ test('countPages counts expected, failed, and missing pages', () => {
   );
 });
 
-test('hasConfirmedNextLinks recognises urbania.pe and its subdomains only', () => {
-  assert.equal(hasConfirmedNextLinks('https://urbania.pe/buscar/alquiler'), true);
-  assert.equal(hasConfirmedNextLinks('https://www.urbania.pe/buscar/alquiler'), true);
-  assert.equal(hasConfirmedNextLinks('https://adondevivir.com/buscar/alquiler'), false);
-  assert.equal(hasConfirmedNextLinks('https://noturbania.pe/buscar/alquiler'), false);
-  assert.equal(hasConfirmedNextLinks('not a url'), false);
+test('hasConfirmedNextLinks recognises configured hosts and their subdomains only', () => {
+  const confirmed = ['urbania.pe'];
+  assert.equal(hasConfirmedNextLinks('https://urbania.pe/buscar/alquiler', confirmed), true);
+  assert.equal(hasConfirmedNextLinks('https://www.urbania.pe/buscar/alquiler', confirmed), true);
+  assert.equal(hasConfirmedNextLinks('https://adondevivir.com/buscar/alquiler', confirmed), false);
+  assert.equal(hasConfirmedNextLinks('https://noturbania.pe/buscar/alquiler', confirmed), false);
+  assert.equal(hasConfirmedNextLinks('not a url', confirmed), false);
 });

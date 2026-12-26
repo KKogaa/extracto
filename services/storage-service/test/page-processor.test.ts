@@ -86,7 +86,11 @@ async function setUpTurso(t: TestContext) {
   const stores = [
     new TursoProductStore(client),
     new TursoHomeStore(client),
-    new TursoCollectionStore(client, 24 * 60 * 60 * 1000),
+    new TursoCollectionStore(client, {
+      abandonedAfterMs: 24 * 60 * 60 * 1000,
+      minFailedInARow: 2,
+      confirmedNextLinkHosts: ['urbania.pe'],
+    }),
   ] as const;
   const processor = new PageProcessor(
     store,
@@ -395,5 +399,35 @@ test('a page whose next-page request fails stays waiting and passes nextPages on
   fail = false;
   await processor.run();
   assert.equal(records()[0].state, 'completed');
+  assert.deepEqual(received, [nextPages, nextPages]);
+});
+
+test('a saved failed job stays waiting when requesting its next page fails, then retries', async (t) => {
+  silence(t);
+  const nextPages = [{ url: `${SEARCH}?page=2`, collection: { ...COLLECTION, page: 2 } }];
+  const raw = fakeCollection();
+  const store = new RawPageStore(raw.pages, raw.database, LIMITS);
+  const received: (typeof nextPages | undefined)[] = [];
+  let fail = true;
+  const processor = new PageProcessor(
+    store,
+    {
+      recordFetched: async () => COMPLETED,
+      recordReprocessed: async () => COMPLETED,
+      recordFailure: async (job) => {
+        received.push(job.nextPages);
+        if (fail) throw new Error('fetch-api down');
+      },
+    },
+    tursoAnswers,
+  );
+  await store.saveFailure({ jobId: 'failed-a', url: SEARCH, collection: COLLECTION, nextPages }, 'timeout', 504);
+
+  await processor.run();
+  assert.equal(raw.records()[0].state, 'waiting');
+
+  fail = false;
+  await processor.run();
+  assert.equal(raw.records()[0].state, 'failed');
   assert.deepEqual(received, [nextPages, nextPages]);
 });

@@ -13,8 +13,8 @@ export class QueueListenerService {
 
   constructor(
     private readonly outcomes: JobOutcomeService,
-    pages: Pick<RawPageStore, 'save' | 'isFull'>,
-    onPageSaved: () => void
+    private readonly pages: Pick<RawPageStore, 'save' | 'saveFailure' | 'isFull'>,
+    private readonly onPageSaved: () => void
   ) {
     this.queue = new Queue(CONFIG.queue.name, {
       connection: {
@@ -41,12 +41,17 @@ export class QueueListenerService {
     this.queueEvents.on('failed', async ({ jobId, failedReason }) => {
       try {
         const job = await this.queue.getJob(jobId);
-        if (job && job.data) {
-          const progress = job.progress as { statusCode?: number };
-          await this.outcomes.recordFailure(job.data, failedReason, progress.statusCode);
-        } else {
+        if (!job || !job.data) {
           console.error(`Failed job ${jobId} is no longer in the queue, its outcome is unknown`);
+          return;
         }
+        const progress = job.progress as { statusCode?: number };
+        if (job.data.collection && job.data.nextPages && job.data.nextPages.length > 0) {
+          await this.pages.saveFailure(job.data, failedReason, progress.statusCode);
+          this.onPageSaved();
+          return;
+        }
+        await this.outcomes.recordFailure(job.data, failedReason, progress.statusCode);
       } catch (error) {
         console.error(`Failed to record failed job ${jobId}:`, error);
       }

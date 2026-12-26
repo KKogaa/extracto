@@ -33,10 +33,16 @@ interface OpenCollection {
   rows: PageRecord[];
 }
 
+export interface CollectionSettings {
+  abandonedAfterMs: number;
+  minFailedInARow: number;
+  confirmedNextLinkHosts: readonly string[];
+}
+
 export class TursoCollectionStore {
   constructor(
     private readonly client: Client,
-    private readonly abandonedAfterMs: number,
+    private readonly settings: CollectionSettings,
   ) {}
 
   async recordPage(
@@ -52,11 +58,11 @@ export class TursoCollectionStore {
     if (run.hasNextPages && open.rows.some((row) => row.page > page.page)) return false;
 
     const shouldClose = run.hasNextPages
-      ? endsRun(open.rows, run.isRefused)
+      ? endsRun(open.rows, run.isRefused, this.settings.minFailedInARow)
       : open.rows.length === open.expectedPages;
     if (!shouldClose) return run.hasNextPages;
 
-    const reason = whyIncomplete(open.rows, hasConfirmedNextLinks(page.search));
+    const reason = whyIncomplete(open.rows, hasConfirmedNextLinks(page.search, this.settings.confirmedNextLinkHosts));
     await this.close(page, reason, countPages(open.rows));
     return false;
   }
@@ -69,8 +75,8 @@ export class TursoCollectionStore {
   }
 
   async closeAbandoned(now: Date): Promise<number> {
-    const cutoff = new Date(now.getTime() - this.abandonedAfterMs).toISOString();
-    const hours = Math.round(this.abandonedAfterMs / (60 * 60 * 1000));
+    const cutoff = new Date(now.getTime() - this.settings.abandonedAfterMs).toISOString();
+    const hours = Math.round(this.settings.abandonedAfterMs / (60 * 60 * 1000));
     const prefix = `the run did not finish within ${hours} hours; last page recorded: `;
     const [closed] = await this.client.batch(
       [

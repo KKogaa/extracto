@@ -55,7 +55,7 @@ async function main() {
 
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
-    const collectionStore = new TursoCollectionStore(client, CONFIG.collections.abandonedAfterMs);
+    const collectionStore = new TursoCollectionStore(client, CONFIG.collections);
     const pageRequester = new PageRequester(rawPages, CONFIG.fetchApi);
     const outcomes = new JobOutcomeService(productStore, homeStore, collectionStore, pageRequester);
     const processor = new PageProcessor(rawPages, outcomes, () => client.execute('SELECT 1'));

@@ -8,7 +8,11 @@ import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
 import type { ListingKey } from '../src/types/real-estate.types';
 
-const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
+const COLLECTION_SETTINGS = {
+  abandonedAfterMs: 24 * 60 * 60 * 1000,
+  minFailedInARow: 2,
+  confirmedNextLinkHosts: ['urbania.pe'],
+};
 const LEGACY_RUN = { hasNextPages: false, isRefused: false };
 const SEQUENTIAL_RUN = { hasNextPages: true, isRefused: false };
 const SEARCH = 'https://one.example.test/search';
@@ -29,7 +33,7 @@ async function setUp(t: TestContext) {
   t.after(() => client.close());
   await migrate(client, MIGRATIONS);
   const homes = new TursoHomeStore(client);
-  const collections = new TursoCollectionStore(client, ABANDONED_AFTER_MS);
+  const collections = new TursoCollectionStore(client, COLLECTION_SETTINGS);
 
   const save = (ids: string[], day: number) => {
     const adverts = ids.map((listingId) => ({

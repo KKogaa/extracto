@@ -475,3 +475,21 @@ test('nextPages survive storage, old records without them still load, and hasPag
   assert.equal(await store.hasPageOf(collection), true);
   assert.equal(await store.hasPageOf({ ...collection, page: 3 }), false);
 });
+
+test('saveFailure stores an unreadable waiting record with nextPages that is skipped by reprocess and size eviction', async () => {
+  const { store } = newStore();
+  const collection = { search: 'https://pages.invalid/search', startedAt: day(1).toISOString(), page: 2, pages: 4 };
+  const nextPages = [{ url: 'https://pages.invalid/search?page=3', collection: { ...collection, page: 3 } }];
+
+  await store.saveFailure({ jobId: 'failed-2', url: 'https://pages.invalid/2', collection, nextPages }, 'timeout', 504);
+
+  const waiting = await store.waitingPage('failed-2');
+  assert.deepEqual(waiting, {
+    kind: 'unreadable',
+    job: { jobId: 'failed-2', url: 'https://pages.invalid/2', collection, nextPages },
+    statusCode: 504,
+    reason: 'timeout',
+  });
+  assert.equal(await store.hasPageOf(collection), true);
+  assert.deepEqual(await store.previewReprocess('pages.invalid', 99, true), []);
+});

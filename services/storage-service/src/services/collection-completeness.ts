@@ -1,7 +1,6 @@
 import type { ListingKey } from '../types/real-estate.types';
 
 const FIRST_PAGE = 1;
-const MIN_FAILED_IN_A_ROW = 2;
 
 export interface PageRecord {
   page: number;
@@ -22,12 +21,12 @@ export function firstPageAgain(page: number): string {
   return `page ${page} ended at page 1`;
 }
 
-export function endsRun(pages: PageRecord[], isRefused: boolean): boolean {
+export function endsRun(pages: PageRecord[], isRefused: boolean, minFailedInARow: number): boolean {
   if (isRefused) return true;
   const last = pages[pages.length - 1];
   if (!last) return false;
   if (last.problem === firstPageAgain(last.page)) return true;
-  if (isFailed(last)) return pages.length >= MIN_FAILED_IN_A_ROW && isFailed(pages[pages.length - 2]);
+  if (isFailed(last)) return pages.length >= minFailedInARow && isFailed(pages[pages.length - 2]);
   return !pagesWithNewListings(pages).has(last);
 }
 
