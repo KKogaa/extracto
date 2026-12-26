@@ -3,7 +3,9 @@
 ```mermaid
 graph TD
     A[Spider Worker finishes a job] --> B[Completed job in Redis]
-    B --> C[Storage Service reads it]
+    B --> N[Page saved in MongoDB as waiting]
+    N --> K[Job removed from Redis]
+    K --> C[Storage Service reads the oldest waiting page]
     C --> D{Property domain?}
     D -->|Yes| E[Property parser reads the HTML]
     D -->|No| F[Product strategy reads extractedData]
@@ -15,15 +17,20 @@ graph TD
     I --> J
     J --> L{Property page of a collection?}
     L -->|Yes| M[Record the page, judge the collection when all its pages are in]
-    L -->|No| K[Job removed from Redis]
-    M --> K
+    L -->|No| O[The page's record gets its outcome]
+    M --> O
 ```
 
 ## Trigger
 
-`queue-listener.service.ts` asks `queue-drainer.ts` to store the completed jobs on each
-`completed` event, and it also does so once a minute. `job-outcome.service.ts` handles each
-job. If Turso can't be written, the job stays in the queue and is tried again.
+`queue-listener.service.ts` asks `queue-drainer.ts` to save the completed jobs' pages in MongoDB on
+each `completed` event, and it also does so once a minute. If MongoDB can't be written, the job
+stays in the queue and is tried again.
+
+Each saved page wakes `page-processor.ts`, which also runs once a minute. It takes the waiting pages
+oldest first, one at a time, and `job-outcome.service.ts` handles each one. If Turso can't be
+written, the page stays `waiting` and is tried again.
+[What waits where](../services/storage-service/README.md#what-waits-where) lists each case.
 
 ## Product extraction
 
@@ -44,8 +51,8 @@ Service, which also records the pages of failed jobs. Links are delisted only by
 ## Log output
 
 ```
-{"event":"job_outcome","jobId":"job-1","url":"https://shop.example.org/phones","state":"completed","reason":null,"statusCode":200,"saved":48,"rejections":[]}
 Job 1 removed from queue
+{"event":"job_outcome","jobId":"job-1","url":"https://shop.example.org/phones","state":"completed","reason":null,"statusCode":200,"saved":48,"rejections":[]}
 ```
 
 ## Testing without a database

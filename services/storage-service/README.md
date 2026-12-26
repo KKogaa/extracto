@@ -1,14 +1,15 @@
 # Extracto Storage Service
 
-Queue consumer that takes finished scraping jobs, cleans what they hold and stores only
-the final records in [Turso](https://turso.tech) (libSQL): products, homes with all their
-links, and price changes.
+Queue consumer that takes finished scraping jobs, saves their raw pages in MongoDB, then cleans
+what they hold and stores only the final records in [Turso](https://turso.tech) (libSQL):
+products, homes with all their links, and price changes.
 
 ```
 Redis Queue (BullMQ)
       │  completed jobs
       ▼
-Storage Service (this)
+Storage Service (this) ──► MongoDB raw_pages, then the job leaves Redis
+      │  oldest waiting page, one at a time
       ├─► extract → clean → products, product_prices
       ├─► extract → clean → homes, home_sources, home_prices
       └─► one job_outcome log line per job
@@ -16,8 +17,10 @@ Storage Service (this)
 
 ## Features
 
-- Reads completed jobs from the `fetch-queue`, on each BullMQ `completed` event and once a
-  minute, so jobs that finished while the service was down are stored too
+- Moves completed jobs from the `fetch-queue` to MongoDB, on each BullMQ `completed` event and
+  once a minute, so jobs that finished while the service was down are saved too
+- Processes the waiting pages apart from that, so an extraction or Turso problem never keeps a
+  job in Redis
 - **Product extraction** — `FalabellaStrategy` (Next.js `__NEXT_DATA__`) and
   `GenericStrategy` (common e-commerce JSON, as a fallback)
 - **Property extraction** — one parser per portal, under
@@ -197,15 +200,26 @@ Still unproven:
 
 ## Where to see failures
 
-Failures are not stored in the database. There are two places.
+Failures are not stored in Turso. There are three places.
 
 **The log.** Each job ends in one `job_outcome` JSON line with its `state` (`completed`,
 `failed` or `needs_review`), `reason`, `statusCode`, `saved` and `rejections`.
-`needs_review` is a page that should have listings and yielded none. It can only be
-examined from that reason. The log lasts as long as the pod's logs.
+`needs_review` is a page that should have listings and yielded none. The log lasts as long as
+the pod's logs.
 
 ```bash
 sudo kubectl logs -n extracto deployment/extracto-storage-service | grep job_outcome
+```
+
+**MongoDB.** Each fetched page has a record with its `state`: `waiting`, or the outcome with its
+`reason` and the version of the parser that read it. It lasts until the page expires. On the Pi,
+this counts them and shows no page:
+
+```bash
+sudo kubectl -n extracto exec mongodb-0 -- sh -c 'mongosh --quiet \
+  -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" extracto \
+  --authenticationDatabase admin \
+  --eval "db.raw_pages.aggregate([{\$group: {_id: \"\$state\", pages: {\$sum: 1}}}]).toArray()"'
 ```
 
 **Redis.** Jobs that failed in the worker stay in the queue's failed set, the newest 1,000.
@@ -215,9 +229,20 @@ redis-cli ZREVRANGE bull:fetch-queue:failed 0 9      # newest failed job ids
 redis-cli HGET bull:fetch-queue:<id> failedReason
 ```
 
-A completed job leaves Redis only after its clean records are in Turso, or after the log
-says why it has none. While Turso can't be written, jobs wait in the queue and are tried
-again every minute, and the worker pauses when 20 are waiting.
+### What waits where
+
+| Problem | What happens |
+|---|---|
+| MongoDB can't be reached or is full | Jobs stay in Redis and are tried again every minute. The worker pauses when 20 are waiting |
+| MongoDB can't be reached when the service starts | The service stops, and Kubernetes starts it again until it can |
+| Turso can't be written | Pages stay `waiting` in MongoDB and are tried again every minute. Collecting goes on |
+| One page can't be stored in Turso | It stays `waiting` and the next ones are processed. A pass ends after three such pages, so three that Turso always refuses hold back the rest until they are fixed or expire |
+| A page can't be read or has no listings | Its record says `failed` or `needs_review` and why, and the next page is processed |
+
+A completed job leaves Redis as soon as its page is in MongoDB's journal. A page leaves
+`waiting` only after its clean records are in Turso, or when its record says why it has none. If
+the service stops in between, the page is processed again and nothing is repeated. A page that
+waits 14 days expires like any other.
 
 ## Configuration
 
@@ -228,15 +253,15 @@ Copy `.env.example` to `.env` and set:
 | `TURSO_DATABASE_URL` | none, required | `libsql://…` for Turso, or `file:local.db` for a local database |
 | `TURSO_AUTH_TOKEN` | empty | Required for a remote database |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | The queue |
-| `MONGODB_URL` | empty | `mongodb://host:port` of the raw page store, without user or password |
-| `MONGODB_USER`, `MONGODB_PASSWORD` | empty | The raw page store's login |
+| `MONGODB_URL` | none, required | `mongodb://host:port` of the raw page store, without user or password |
+| `MONGODB_USER`, `MONGODB_PASSWORD` | none, required | The raw page store's login, a user of its `admin` database |
 | `RAW_PAGES_RETENTION_DAYS` | `14` | Days after it was stored that a raw page is deleted, processed or not |
 | `RAW_PAGES_MAX_GB` | `10` | Compressed size of all raw pages (1 GB = 1,000,000,000 bytes) above which the oldest processed ones are deleted |
 
-The `MONGODB_*` and `RAW_PAGES_*` variables are for the raw page store in `src/raw-pages/`.
-Nothing uses it yet, so the service starts without them. The store refuses a retention or a limit
-that is not a positive number. Pages that wait to be processed are never deleted for their size:
-when only those are left above the limit, the store reports that it is full.
+The service doesn't start without the `MONGODB_*` variables, and names the one that is missing. It
+also refuses a retention or a limit that is not a positive number. On the Pi the login comes from
+`mongodb-secret`. Pages that wait to be processed are never deleted for their size: when only
+those are left above the limit, the store is full and jobs stay in Redis.
 
 ## Migrations
 
@@ -261,7 +286,7 @@ address and token out of the repo, issues and logs.
    [step 5 of the deployment guide](../../docs/DEPLOY.md#5-create-turso-secret).
 3. **Renew the token before it expires** (about 2027-03-25), as in
    [Renewing the tokens](../../docs/DEPLOY.md#renewing-the-tokens). If it expires, nothing is
-   written and jobs wait in the queue.
+   written and pages wait in MongoDB, for 14 days at most.
 
 ## Development
 
@@ -286,6 +311,7 @@ docker build -t extracto-storage-service .
 docker run -d \
   -e REDIS_HOST=redis \
   -e TURSO_DATABASE_URL -e TURSO_AUTH_TOKEN \
+  -e MONGODB_URL -e MONGODB_USER -e MONGODB_PASSWORD \
   --name extracto-storage \
   extracto-storage-service
 ```
@@ -310,10 +336,18 @@ exactly one row, so collecting it again updates that row.
 The lead link is the active one seen first. Price changes on another link are not kept,
 only its current price.
 
-**Not stored:** raw pages (HTML, screenshot, headers, action results, raw extracted data),
-job outcomes, failures and rejected records; listing titles, descriptions, photos,
-contacts and readable addresses. After a parser is fixed, old pages can't be read again
-and must be collected again.
+**Not stored in Turso:** raw pages, job outcomes, failures and rejected records; listing titles,
+descriptions, photos, contacts and readable addresses.
+
+## Raw pages
+
+The page's HTML and raw extracted data are kept in MongoDB (`extracto.raw_pages`), compressed, for
+14 days, processed or not. They can hold phones and photos, so they never leave the Pi, and never
+reach Turso or a log. Screenshots, headers and action results are not saved. A page above 15 MiB
+compressed is recorded as `failed` without its content.
+
+Nothing reads a processed page again yet: after a parser is fixed, that is
+[#84](https://github.com/KKogaa/extracto/issues/84).
 
 ## Adding a New Site Strategy
 
@@ -328,8 +362,9 @@ See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) 
 
 ## Monitoring
 
-Besides `job_outcome`, the log shows queue counts every 30s, product and home counts every
-hour, and one line for each collection that was judged.
+Besides `job_outcome`, the log shows queue counts every 30s, and every hour the product and home
+counts and how many raw pages have waited for more than a day. It also has one line for each
+collection that was judged.
 
 ## Project Structure
 
@@ -340,13 +375,15 @@ extracto-storage-service/
 │   │   └── index.ts
 │   ├── services/
 │   │   ├── queue-listener.service.ts          # queue events
-│   │   ├── queue-drainer.ts                   # stores completed jobs
+│   │   ├── queue-drainer.ts                   # moves completed jobs to MongoDB
+│   │   ├── page-processor.ts                  # processes the waiting pages
+│   │   ├── pass-loop.ts                       # one pass at a time, each minute or on request
 │   │   ├── job-outcome.service.ts             # extract, clean, save, log
 │   │   ├── product-extractor.service.ts       # strategy orchestrator (products)
 │   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings)
 │   │   ├── extraction-strategies/             # falabella / generic / base
 │   │   └── real-estate-strategies/            # one per property portal
-│   ├── raw-pages/                             # MongoDB store of fetched pages, not used yet
+│   ├── raw-pages/                             # MongoDB store of fetched pages
 │   ├── turso/                                 # client, migrations, stores
 │   ├── types/
 │   ├── index.ts                               # entry point
