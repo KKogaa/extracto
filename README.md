@@ -120,8 +120,8 @@ storage-service README.
   [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today
   Urbania, Adondevivir and Properati every 24 hours and RoommatesPeru every 12, with at most
   10 pages per search. The Roomver, Nexo Inmobiliario and Falabella plans run only if you enable
-  them or run them by hand with `--execute-now`. On the Pi the scheduler ships with 0 replicas,
-  so no plan runs until you [turn it on](./docs/DEPLOY.md#turning-the-scheduler-on). Every
+  them or run them by hand with `--execute-now`. On the Pi the scheduler ships with 1 replica
+  and runs each enabled plan for sites that have a permission record. Every
   plan's jobs are rejected without a permission record.
 - **Permission records.** Nothing is collected without a
   [permission record](#permission-records). extracto does not check `robots.txt` or a
