@@ -342,3 +342,17 @@ test('closeAbandoned closes only runs older than 24 hours and never delists', as
   );
   assert.deepEqual(await rows('SELECT search, page FROM collection_pages'), [[SEARCH, 1]]);
 });
+
+test('the photo counts of a page are kept once per page, also after its collection has closed', async (t) => {
+  const { collections, collect, rows } = await setUp(t);
+  await collect(1, ['a']);
+  const page = (number: number) => ({ search: SEARCH, startedAt: at(1).toISOString(), page: number, pages: 3 });
+  const counts = { allowed: true as const, listings: 1, listingsWithPhotos: 1, kept: 4, dropped: [] };
+
+  await collections.recordPhotoCounts(page(1), counts);
+  await collections.recordPhotoCounts(page(2), { allowed: false });
+  await collections.recordPhotoCounts(page(1), { ...counts, kept: 5 });
+
+  const [[kept]] = await rows('SELECT photo_counts FROM collections');
+  assert.deepEqual(JSON.parse(String(kept)), { 1: { ...counts, kept: 5 }, 2: { allowed: false } });
+});

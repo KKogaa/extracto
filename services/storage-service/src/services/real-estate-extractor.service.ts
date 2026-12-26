@@ -35,6 +35,7 @@ export class RealEstateExtractorService {
           listings: [],
           rejections: [],
           unread: [],
+          galleries: [],
           metadata: {
             totalExtracted: 0,
             source: url,
@@ -45,7 +46,7 @@ export class RealEstateExtractorService {
         };
       }
 
-      const { listings, rejections, unread } = normalizeListings(strategy.extract(html, url));
+      const { listings, rejections, unread, galleries } = normalizeListings(strategy.extract(html, url));
       const partial = strategy.whyPartial?.(html, url);
       if (partial) errors.push(partial);
 
@@ -53,6 +54,7 @@ export class RealEstateExtractorService {
         listings,
         rejections,
         unread,
+        galleries,
         metadata: {
           totalExtracted: listings.length,
           source: url,
@@ -71,6 +73,7 @@ export class RealEstateExtractorService {
         listings: [],
         rejections: [],
         unread: [],
+        galleries: [],
         metadata: {
           totalExtracted: 0,
           source: url,

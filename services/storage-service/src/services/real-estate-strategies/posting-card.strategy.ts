@@ -1,5 +1,6 @@
 import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
+import { readGallery, readStructuredImages } from '../photo-candidates';
 import { readFeatureLabels } from './feature-labels';
 import { isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
 import { readStatedCosts } from './stated-costs';
@@ -7,6 +8,7 @@ type Card = ReturnType<CheerioAPI>;
 type WordTable<T> = [words: RegExp, value: T][];
 
 interface Search {
+  pageUrl: string;
   category: string;
   widerPlaces: string[];
 }
@@ -26,6 +28,7 @@ const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
 const MANY_HOMES = 'DEVELOPMENT';
 export const POSTING_CARD_SELECTOR = 'div[data-to-posting]';
+const GALLERY_SELECTOR = '[data-qa="POSTING_CARD_GALLERY"] img';
 
 const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
 const ANY_PROPERTY = /\bpropiedades\b/;
@@ -91,7 +94,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 2;
+  readonly version = 3;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -157,6 +160,10 @@ export class PostingCardStrategy implements ExtractionStrategy {
       category: categoryOf(search, url),
       title: entity?.name,
       description: textOf('[data-qa="POSTING_CARD_DESCRIPTION"]'),
+      photos: [
+        ...readGallery($, card.find(GALLERY_SELECTOR), search.pageUrl),
+        ...readStructuredImages(entity?.image, search.pageUrl),
+      ],
     };
   }
 
@@ -180,6 +187,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
       category: categoryOf(search, url),
       title: name,
       description: entity.description,
+      photos: readStructuredImages(entity.image, search.pageUrl),
     };
   }
 
@@ -192,7 +200,11 @@ export class PostingCardStrategy implements ExtractionStrategy {
 function readSearch(url: string): Search {
   const slug = new URL(url).pathname.split('/').filter(Boolean).pop() ?? '';
   const [category, ...place] = slug.split(PLACE_SEPARATOR);
-  return { category: category.replace(/-/g, ' '), widerPlaces: place.join('-en-').split('--').slice(1) };
+  return {
+    pageUrl: url,
+    category: category.replace(/-/g, ' '),
+    widerPlaces: place.join('-en-').split('--').slice(1),
+  };
 }
 
 function categoryOf(search: Search, link: string | undefined): string {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, TestContext } from 'node:test';
 import type { AlertChannel } from '../src/services/alert-channel';
+import type { PagePhotoCounts } from '../src/services/photo-counts';
 import { RunCheck } from '../src/services/run-check';
 import type { RunAlert, RunFlag, RunSummary } from '../src/services/run-verdict';
 import type { DistrictRun } from '../src/turso/run-store';
@@ -25,7 +26,7 @@ const district = (search: string, failed: number, open = false): DistrictRun => 
   pages: { expected: 2, failed, missing: 0 },
 });
 
-function setUp(t: TestContext, districts: DistrictRun[], channel?: AlertChannel) {
+function setUp(t: TestContext, districts: DistrictRun[], channel?: AlertChannel, photoCounts: PagePhotoCounts[] = []) {
   const logged = t.mock.method(console, 'log', () => {});
   const errors = t.mock.method(console, 'error', () => {});
   const saved: { summary: RunSummary; flags: RunFlag[]; sent: boolean }[] = [];
@@ -34,6 +35,7 @@ function setUp(t: TestContext, districts: DistrictRun[], channel?: AlertChannel)
     districtsStartedSince: async () => districts,
     summarizedSince: async () => saved.map(({ summary }) => summary),
     countHomes: async () => ({ listingsSaved: 3, newHomes: 1 }),
+    photoCounts: async () => photoCounts,
     newHomesBefore: async () => [],
     save: async (summary: RunSummary, flags: RunFlag[]) => {
       saved.push({ summary, flags, sent: false });
@@ -95,6 +97,32 @@ test('a good run is logged and sends nothing', async (t) => {
 
   assert.deepEqual(sent, []);
   assert.match(String(logged.mock.calls[0].arguments[0]), /"event":"run_summary".*"flagged":false/);
+});
+
+test('the photos of a run are logged once, added up for the site and without an address', async (t) => {
+  const page = { allowed: true as const, listings: 30, listingsWithPhotos: 20, kept: 90 };
+  const { logged, check } = setUp(t, [district('a', 0), district('b', 0)], undefined, [
+    { ...page, dropped: [{ reason: 'not https', count: 2 }] },
+    { ...page, dropped: [{ reason: 'not https', count: 1 }] },
+  ]);
+
+  await check(30).run();
+  await check(31).run();
+
+  const lines = logged.mock.calls.map(({ arguments: [line] }) => String(line)).filter((line) => line.includes('run_photos'));
+  assert.deepEqual(lines.map((line) => JSON.parse(line)), [
+    {
+      event: 'run_photos',
+      site: 'one.example.test',
+      startedAt: STARTED,
+      allowed: true,
+      listings: 60,
+      listingsWithPhotos: 40,
+      photosKept: 180,
+      dropped: { 'not https': 3 },
+    },
+  ]);
+  assert.ok(!lines[0].includes('http:') && !lines[0].includes('https:'));
 });
 
 test('an alert that cannot be sent is kept, logged without the message, and sent later', async (t) => {

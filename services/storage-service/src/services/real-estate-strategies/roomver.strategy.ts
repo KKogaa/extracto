@@ -1,5 +1,6 @@
 import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
+import { readGallery } from '../photo-candidates';
 import { plain, readLabelledFacts, toRoomCandidate } from './labelled-facts';
 
 type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyType'> & {
@@ -49,7 +50,7 @@ const UNKNOWN_KIND: Kind = {
 export class RoomverStrategy implements ExtractionStrategy {
   readonly name = 'Roomver';
   readonly domain = 'roomver.com';
-  readonly version = 1;
+  readonly version = 2;
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
@@ -103,6 +104,7 @@ export class RoomverStrategy implements ExtractionStrategy {
           district: districtOf(address, districtSlug),
           address,
           title,
+          photos: readGallery($, card.find('.item-media img').not('.item-user-info img'), pageUrl),
         };
       });
   }

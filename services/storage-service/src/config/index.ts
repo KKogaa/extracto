@@ -45,6 +45,18 @@ export const CONFIG = {
     minFailedInARow: 2,
     confirmedNextLinkHosts: ['urbania.pe'],
   },
+  photos: {
+    maxPerListing: 50,
+    maxUrlLength: 2048,
+    hosts: {
+      'urbania.pe': [],
+      'adondevivir.com': [],
+      'properati.com.pe': [],
+      'nexoinmobiliario.pe': [],
+      'roommatesperu.com': [],
+      'roomver.com': [],
+    } as Record<string, string[]>,
+  },
   telegramAlert: {
     apiUrl: 'https://api.telegram.org',
     botToken: process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN || '',

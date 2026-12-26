@@ -1,3 +1,4 @@
+import type { ListingGallery, PhotoCandidate } from './listing-photos.types';
 import type { Rejection } from './rejection.types';
 
 export interface Money {
@@ -48,12 +49,14 @@ export type ListingCandidate = { [K in keyof RealEstateListing]?: unknown } & {
   title?: unknown;
   description?: unknown;
   roomAreaM2?: unknown;
+  photos?: PhotoCandidate[];
 };
 
 export interface RealEstateExtractionResult {
   listings: RealEstateListing[];
   rejections: Rejection[];
   unread: ListingKey[];
+  galleries: ListingGallery[];
   metadata: {
     totalExtracted: number;
     source: string;

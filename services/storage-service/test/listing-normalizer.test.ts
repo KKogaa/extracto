@@ -54,6 +54,7 @@ test('leaves every fact that is not stated missing', () => {
     ],
     rejections: [],
     unread: [],
+    galleries: [{ listing: ['urbania.pe', '900000001'], images: [] }],
   });
 });
 
@@ -125,13 +126,12 @@ test('turns unreadable facts into missing ones', () => {
   assert.deepEqual(normalize(unreadable), normalize({}));
 });
 
-test('keeps the readable address and drops texts, photos and contacts', () => {
+test('keeps the readable address and drops texts and contacts', () => {
   const extra = {
     address: '  Calle   Imaginaria 123, piso 4  ',
     category: 'departamentos',
     title: 'Aviso inventado',
     description: 'Texto inventado',
-    images: ['https://images.example.test/1.jpg'],
     contact: { name: 'Persona Inventada' },
   };
 
@@ -141,6 +141,19 @@ test('keeps the readable address and drops texts, photos and contacts', () => {
     rentalUnit: 'whole_home',
     rentalEvidence: { source: 'category', value: 'departamentos' },
   });
+});
+
+test('hands the photos over beside the listing, from the last card that has some', () => {
+  const images = (name: string) => [{ sizes: [{ url: `https://images.example.test/${name}.jpg` }] }];
+  const { listings, galleries } = normalizeListings([
+    candidate({ photos: images('first') }),
+    candidate({ photos: images('last') }),
+    candidate({ photos: [] }),
+    candidate({ listingId: '900000002', price: undefined, photos: images('rejected') }),
+  ]);
+
+  assert.deepEqual(galleries, [{ listing: ['urbania.pe', '900000001'], images: images('last') }]);
+  assert.deepEqual(listings, [normalize({})]);
 });
 
 test('keeps the address for rooms and unknown kinds without creating an address key', () => {
@@ -408,6 +421,7 @@ test('rejects a room left with no main fact after the room rule', () => {
     listings: [],
     rejections: [{ reason: 'no price, area or bedrooms', count: 1 }],
     unread: [['urbania.pe', '900000001']],
+    galleries: [],
   });
   assert.equal(normalizeListings([{ ...room, roomAreaM2: 12 }]).listings[0].areaM2, 12);
 });

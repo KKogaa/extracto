@@ -7,6 +7,7 @@ import type { RawPageStore } from './raw-pages/raw-page-store';
 import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
 import { createAlertChannel } from './services/alert-channel';
 import { JobOutcomeService } from './services/job-outcome.service';
+import { ListingPhotosService } from './services/listing-photos.service';
 import { PageProcessor } from './services/page-processor';
 import { PageRequester } from './services/page-requester';
 import { QueueListenerService } from './services/queue-listener.service';
@@ -19,6 +20,7 @@ import { TursoHomeStore } from './turso/home-store';
 import { assertMigrated } from './turso/migrate';
 import { MIGRATIONS } from './turso/migrations';
 import { TursoPermissionStore } from './turso/permission-store';
+import { TursoPhotoStore } from './turso/photo-store';
 import { TursoProductStore } from './turso/product-store';
 import { TursoRunStore } from './turso/run-store';
 
@@ -55,14 +57,25 @@ async function main() {
     const rawPages = createRawPageStore(CONFIG.mongodb);
     running.rawPages = rawPages;
     await assertMigrated(client, MIGRATIONS);
-    running.permissionCheck = new PermissionCheck(new TursoPermissionStore(client), CONFIG.permissionRecordsPath);
+    const photoStore = new TursoPhotoStore(client);
+    running.permissionCheck = new PermissionCheck(
+      new TursoPermissionStore(client),
+      photoStore,
+      CONFIG.permissionRecordsPath,
+    );
     running.permissionCheck.start();
 
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
     const collectionStore = new TursoCollectionStore(client, CONFIG.collections);
     const pageRequester = new PageRequester(rawPages, CONFIG.fetchApi);
-    const outcomes = new JobOutcomeService(productStore, homeStore, collectionStore, pageRequester);
+    const listingPhotos = new ListingPhotosService(
+      photoStore,
+      collectionStore,
+      CONFIG.photos,
+      CONFIG.permissionRecordsPath,
+    );
+    const outcomes = new JobOutcomeService(productStore, homeStore, collectionStore, pageRequester, listingPhotos);
     const processor = new PageProcessor(rawPages, outcomes, () => client.execute('SELECT 1'));
     const queueListener = new QueueListenerService(outcomes, rawPages, () => processor.request());
     running.processor = processor;

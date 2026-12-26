@@ -5,6 +5,7 @@ import { test, TestContext } from 'node:test';
 import { whyIncomplete } from '../src/services/collection-completeness';
 import { JobOutcomeService } from '../src/services/job-outcome.service';
 import type { PageReading, RunDecisionInput } from '../src/turso/collection-store';
+import type { GalleryPage } from '../src/services/listing-photos.service';
 import type { CollectionPage, FetchResult, PageRequest } from '../src/types';
 import type { Product } from '../src/types/product.types';
 import type { RealEstateListing } from '../src/types/real-estate.types';
@@ -31,6 +32,7 @@ function setUp(
     recordPageResult?: boolean;
     requestResult?: string | null;
     requestError?: Error;
+    photoError?: Error;
   } = {},
 ) {
   const log = t.mock.method(console, 'log', () => {});
@@ -42,6 +44,11 @@ function setUp(
   const pages: { collection: CollectionPage; reading: PageReading; observedAt: Date; run: RunDecisionInput }[] = [];
   const unaccepted: { collection: CollectionPage; reason: string }[] = [];
   const requested: PageRequest[][] = [];
+  const photoPages: { kind: 'fetched' | 'reprocessed'; page: GalleryPage }[] = [];
+  const keepPhotos = (kind: 'fetched' | 'reprocessed') => async (page: GalleryPage) => {
+    if (options.photoError) throw options.photoError;
+    photoPages.push({ kind, page });
+  };
   const outcomes = new JobOutcomeService(
     {
       saveProducts: async (saved: Product[], observedAt) => {
@@ -83,6 +90,7 @@ function setUp(
         return options.requestResult ?? null;
       },
     },
+    { saveFetched: keepPhotos('fetched'), saveReprocessed: keepPhotos('reprocessed') },
   );
   const fetched = (
     url: string,
@@ -107,6 +115,7 @@ function setUp(
     pages,
     unaccepted,
     requested,
+    photoPages,
     errors,
     lines,
     logged,
@@ -212,7 +221,7 @@ test('a failed extraction is logged as one and does not reach the caller', async
 test('the caller gets the state, the reason and the parser version of a page', async (t) => {
   const { fetched } = setUp(t);
 
-  assert.deepEqual(await fetched(SEARCH, CARDS), { state: 'completed', reason: null, parserVersion: 2 });
+  assert.deepEqual(await fetched(SEARCH, CARDS), { state: 'completed', reason: null, parserVersion: 3 });
   assert.deepEqual(await fetched(CATEGORY, '', { data: [kettle] }), { state: 'completed', reason: null, parserVersion: 1 });
   assert.deepEqual(await fetched('https://shop.example.test/list', '', { data: [] }), {
     state: 'needs_review',
@@ -525,4 +534,43 @@ test('non-real-estate searches keep requesting next pages unless refused, and re
   );
   assert.deepEqual(reprocessed.requested, []);
   assert.deepEqual(reprocessed.pages, []);
+});
+
+test('the photos of a page go on with its site, its collection and the listings that were accepted', async (t) => {
+  const { outcomes, fetched, photoPages } = setUp(t);
+  const result = { jobId: 'job', url: SEARCH, html: CARDS, statusCode: 200, fetchedAt: new Date(FETCHED_AT) };
+
+  await fetched(SEARCH, CARDS, undefined, COLLECTION);
+  await outcomes.recordReprocessed(result, COLLECTION);
+
+  assert.deepEqual(photoPages.map(({ kind }) => kind), ['fetched', 'reprocessed']);
+  for (const { page } of photoPages) {
+    assert.deepEqual([page.jobId, page.site, page.collection], ['job', 'urbania.pe', COLLECTION]);
+    assert.deepEqual(page.galleries.map(({ listing }) => listing), CARD_KEYS);
+  }
+});
+
+test('photos are left alone without a collection, off the search and for a product page', async (t) => {
+  const { outcomes, fetched, photoPages } = setUp(t);
+  const elsewhere = 'https://urbania.pe/buscar/invented-general-results';
+  const result = { jobId: 'job', url: elsewhere, html: CARDS, statusCode: 200, fetchedAt: new Date(FETCHED_AT) };
+
+  await fetched(SEARCH, CARDS);
+  await fetched('https://www.adondevivir.com/', CARDS, undefined, COLLECTION);
+  await fetched(elsewhere, CARDS, undefined, COLLECTION);
+  await fetched(CATEGORY, '', { data: [kettle] }, { ...COLLECTION, search: CATEGORY });
+  await outcomes.recordReprocessed(result, COLLECTION);
+
+  assert.deepEqual(photoPages, []);
+});
+
+test('photos that cannot be saved reach the caller after the homes, the page and the next page', async (t) => {
+  const photoError = new Error('invented photo outage');
+  const { fetched, listings, pages, requested } = setUp(t, undefined, { recordPageResult: true, photoError });
+  const nextPages = [{ page: 2 } as unknown as PageRequest];
+
+  await assert.rejects(fetched(SEARCH, CARDS, undefined, COLLECTION, nextPages), photoError);
+
+  assert.deepEqual([listings.length, pages.length], [1, 1]);
+  assert.deepEqual(requested, [nextPages]);
 });

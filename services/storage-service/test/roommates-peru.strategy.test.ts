@@ -178,6 +178,7 @@ test('ends a page that was not rendered as needs_review', async () => {
       closeUnaccepted: async () => assert.fail('not part of a collection'),
     },
     { request: async () => assert.fail('no next page') },
+    { saveFetched: async () => {}, saveReprocessed: async () => {} },
   );
 
   await outcomes.recordFetched({
@@ -203,5 +204,19 @@ test('keeps the advertiser out of the listing, the rejections and the log', () =
 });
 
 test('the parser has a version', () => {
-  assert.equal(new RoommatesPeruStrategy().version, 2);
+  assert.equal(new RoommatesPeruStrategy().version, 3);
+});
+
+test('takes the photos above the text of the card and no icon', () => {
+  const withPhotos = SEARCH_PAGE.replace(
+    '<div class="bd">',
+    '<div><img src="/fotos/1.jpg"><img src="/fotos/2.jpg"></div><div class="bd"><img src="/iconos/anunciante.jpg">',
+  );
+  const { galleries } = extract(withPhotos, SEARCH);
+
+  assert.deepEqual(
+    galleries[0].images,
+    [1, 2].map((photo) => ({ sizes: [{ url: new URL(`/fotos/${photo}.jpg`, LINK).href }] })),
+  );
+  assert.ok(galleries.slice(1).every(({ images }) => images.length === 0));
 });

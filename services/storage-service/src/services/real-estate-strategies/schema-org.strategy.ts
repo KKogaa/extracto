@@ -1,5 +1,6 @@
 import { load } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate } from '../../types/real-estate.types';
+import { readStructuredImages } from '../photo-candidates';
 import {
   findWord,
   OPERATION_WORDS,
@@ -28,7 +29,7 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 1;
+  readonly version = 2;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -60,6 +61,7 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
       category: type,
       title,
       description: entity.description,
+      photos: readStructuredImages(entity.image, pageUrl),
     };
   }
 }

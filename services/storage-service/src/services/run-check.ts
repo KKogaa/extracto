@@ -1,6 +1,7 @@
 import type { DistrictRun, TursoRunStore } from '../turso/run-store';
 import type { AlertChannel } from './alert-channel';
 import { PassLoop } from './pass-loop';
+import { sumPhotoCounts } from './photo-counts';
 import { judgeRun, type RunAlert, type RunCounts, type RunLimits, type RunSummary } from './run-verdict';
 
 const OPEN_REASON = 'the run did not finish';
@@ -13,7 +14,14 @@ export interface RunCheckSettings extends RunLimits {
 
 type RunStore = Pick<
   TursoRunStore,
-  'districtsStartedSince' | 'summarizedSince' | 'countHomes' | 'newHomesBefore' | 'save' | 'unsentAlerts' | 'markSent'
+  | 'districtsStartedSince'
+  | 'summarizedSince'
+  | 'countHomes'
+  | 'photoCounts'
+  | 'newHomesBefore'
+  | 'save'
+  | 'unsentAlerts'
+  | 'markSent'
 >;
 
 interface Run {
@@ -85,9 +93,11 @@ export class RunCheck extends PassLoop {
     }));
     const earlier = await this.runs.newHomesBefore(site, startedAt);
     const flags = judgeRun(summary, problems.filter(({ pages }) => pages > 0), earlier, this.settings);
+    const photos = sumPhotoCounts(await this.runs.photoCounts(districts.map(({ search }) => search), startedAt));
 
     await this.runs.save(summary, flags);
     console.log(JSON.stringify({ event: 'run_summary', ...summary, flagged: flags.length > 0 }));
+    console.log(JSON.stringify({ event: 'run_photos', site, startedAt, ...photos }));
   }
 
   private async send(alert: RunAlert): Promise<void> {

@@ -84,3 +84,25 @@ test('a summary is kept once, and its alert stays until it is marked sent', asyn
   await store.markSent(summary, new Date(END));
   assert.deepEqual(await store.unsentAlerts(), []);
 });
+
+test('the photo counts of a run are those of every page of its searches', async (t) => {
+  const { client, store } = await setUp(t);
+  const counted = (listings: number) => ({ allowed: true, listings, listingsWithPhotos: 1, kept: 4, dropped: [] });
+  const collection = (search: string, startedAt: string, counts: object | null) => ({
+    sql: "INSERT INTO collections (search, started_at, pages, state, photo_counts) VALUES (?, ?, 2, 'complete', ?)",
+    args: [search, startedAt, counts && JSON.stringify(counts)],
+  });
+  await client.batch(
+    [
+      collection('a', STARTED, { 1: counted(30), 2: counted(12) }),
+      collection('b', STARTED, { 1: { allowed: false } }),
+      collection('c', STARTED, null),
+      collection('a', BEFORE, { 1: counted(5) }),
+      collection('elsewhere', STARTED, { 1: counted(6) }),
+    ],
+    'write',
+  );
+
+  assert.deepEqual(await store.photoCounts(['a', 'b', 'c'], STARTED), [counted(30), counted(12), { allowed: false }]);
+  assert.deepEqual(await store.photoCounts(['c'], STARTED), []);
+});

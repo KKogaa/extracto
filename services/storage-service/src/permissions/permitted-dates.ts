@@ -38,9 +38,16 @@ export function permittedDates(records: PermissionRecord[], searches: string[]):
   return [...new Map(possible.map((range) => [keyOf(range), range])).values()];
 }
 
+export function photoDates(records: PermissionRecord[], searches: string[]): PermittedDates[] {
+  return permittedDates(records.filter((record) => record.photos === true), searches);
+}
+
 export function arePhotosAllowed(records: PermissionRecord[], search: string, day: string): boolean {
-  const withPhotos = records.filter((record) => record.photos === true);
-  return permittedDates(withPhotos, [search]).some(({ startsOn, endsOn }) => startsOn <= day && day <= endsOn);
+  return photoDates(records, [search]).some((range) => includesDay(range, day));
+}
+
+export function includesDay({ startsOn, endsOn }: PermittedDates, day: string): boolean {
+  return startsOn <= day && day <= endsOn;
 }
 
 export function areSameDates(some: PermittedDates[], others: PermittedDates[]): boolean {

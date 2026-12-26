@@ -196,5 +196,18 @@ test('keeps the advertiser out of the listing, the rejections and the log', () =
 });
 
 test('the parser has a version', () => {
-  assert.equal(new RoomverStrategy().version, 1);
+  assert.equal(new RoomverStrategy().version, 2);
+});
+
+test('takes the photos of the media block of the card and never the advertiser', () => {
+  const withPhotos = DISTRICT_PAGE.replace(
+    '<span class="item-price">',
+    '<div class="item-media"><img src="/fotos/1.jpg"><img src="/fotos/2.jpg"><div class="item-user-info"><img src="/fotos/anunciante.jpg"></div></div>$&',
+  );
+  const { galleries } = extract(withPhotos, DISTRICT);
+
+  assert.deepEqual(
+    galleries.map(({ images }) => images),
+    [[1, 2].map((photo) => ({ sizes: [{ url: `https://www.roomver.com/fotos/${photo}.jpg` }] })), []],
+  );
 });

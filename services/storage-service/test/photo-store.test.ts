@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import { test, TestContext } from 'node:test';
+import type { InValue } from '@libsql/client';
+import { createTursoClient } from '../src/turso/client';
+import { migrate } from '../src/turso/migrate';
+import { MIGRATIONS } from '../src/turso/migrations';
+import { TursoPhotoStore } from '../src/turso/photo-store';
+import type { ListingPhotos } from '../src/types/listing-photos.types';
+
+const SITE = 'one.example.test';
+const SEARCH = `https://${SITE}/rentals`;
+const SEEN = new Date('2026-03-10T12:00:00.000Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
+const day = (offset: number) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
+const allowed = () => true;
+const urlOf = (name: string) => `https://photos.example.com/${name}.jpg`;
+const photosOf = (listingId: string, ...names: string[]): ListingPhotos => ({
+  listing: [SITE, listingId],
+  photos: names.map((name) => ({ key: name, url: urlOf(name) })),
+});
+
+async function setUp(t: TestContext) {
+  const client = createTursoClient({ url: ':memory:', authToken: '' });
+  t.after(() => client.close());
+  await migrate(client, MIGRATIONS);
+  const insert = (table: string, row: Record<string, InValue>) =>
+    client.execute({
+      sql: `INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`,
+      args: Object.values(row),
+    });
+  const addLink = async (code: string, listingId = code) => {
+    const seen = { active: 1, first_seen_at: SEEN.toISOString(), last_seen_at: SEEN.toISOString() };
+    await client.execute({
+      sql: `INSERT INTO homes (home_id, operation, property_type, price_amount, price_currency, rental_unit, active, first_seen_at, last_seen_at)
+        VALUES (?, 'rent', 'apartment', 2500, 'PEN', 'whole_home', 1, ?, ?) ON CONFLICT DO NOTHING`,
+      args: [code, seen.first_seen_at, seen.last_seen_at],
+    });
+    await insert('home_sources', { domain: SITE, listing_id: listingId, home_id: code, url: `${SEARCH}/${listingId}`, ...seen });
+  };
+  await addLink('a');
+  await addLink('b');
+
+  const store = new TursoPhotoStore(client);
+  const rows = async () =>
+    (await client.execute('SELECT listing_id, position, photo_key FROM listing_photos ORDER BY 1, 2')).rows.map(
+      (row) => `${row.listing_id}${row.position} ${row.photo_key}`,
+    );
+  const countWrites = () => {
+    const batch = t.mock.method(client, 'batch');
+    return () => batch.mock.calls.filter(({ arguments: [, mode] }) => mode === 'write').length;
+  };
+  return { client, store, insert, addLink, rows, countWrites };
+}
+
+test('the kept photos follow the page: added, removed and reordered', async (t) => {
+  const { store, rows } = await setUp(t);
+
+  await store.save([photosOf('a', 'one', 'two'), photosOf('b', 'four')], SEEN, allowed);
+  assert.deepEqual(await rows(), ['a1 one', 'a2 two', 'b1 four']);
+
+  await store.save([photosOf('a', 'three', 'two', 'one'), photosOf('b', 'four')], SEEN, allowed);
+  assert.deepEqual(await rows(), ['a1 three', 'a2 two', 'a3 one', 'b1 four']);
+
+  await store.save([photosOf('a', 'one'), photosOf('b', 'four')], SEEN, allowed);
+  assert.deepEqual(await rows(), ['a1 one', 'b1 four']);
+});
+
+test('photos that did not change are not written again', async (t) => {
+  const { store, countWrites } = await setUp(t);
+  const page = [photosOf('a', 'one', 'two'), photosOf('b')];
+  await store.save(page, SEEN, allowed);
+  const writes = countWrites();
+
+  await store.save(page, SEEN, allowed);
+
+  assert.equal(writes(), 0);
+});
+
+test('a page without any photo keeps the ones there are, and one listing without photos loses its own', async (t) => {
+  const { store, rows } = await setUp(t);
+  await store.save([photosOf('a', 'one'), photosOf('b', 'two')], SEEN, allowed);
+
+  await store.save([photosOf('a'), photosOf('b')], SEEN, allowed);
+  assert.deepEqual(await rows(), ['a1 one', 'b1 two']);
+
+  await store.save([photosOf('a'), photosOf('b', 'two')], SEEN, allowed);
+  assert.deepEqual(await rows(), ['b1 two']);
+});
+
+test('a page older than the last sighting, or of an unknown listing, changes nothing', async (t) => {
+  const { store, rows } = await setUp(t);
+  await store.save([photosOf('a', 'one')], SEEN, allowed);
+
+  await store.save([photosOf('a', 'old')], new Date(SEEN.getTime() - DAY_MS), allowed);
+  await store.save([photosOf('unknown', 'two')], SEEN, allowed);
+
+  assert.deepEqual(await rows(), ['a1 one']);
+});
+
+test('the permission is asked right before writing, and a refusal writes nothing', async (t) => {
+  const { store, rows } = await setUp(t);
+  let isOpen = true;
+  const first = store.save([photosOf('a', 'one')], SEEN, () => isOpen);
+  const second = store.save([photosOf('b', 'two')], SEEN, () => isOpen);
+
+  const results = [await first];
+  isOpen = false;
+  results.push(await second, await store.save([photosOf('b', 'two')], SEEN, () => isOpen));
+
+  assert.deepEqual([results[0], results[2]], [true, false]);
+  assert.ok((await rows()).includes('a1 one'));
+});
+
+test('a save that fails does not stop the next one', async (t) => {
+  const { store, rows } = await setUp(t);
+  const refused = store.save([photosOf('a', 'one')], SEEN, () => {
+    throw new Error('invented failure');
+  });
+
+  await assert.rejects(refused, /invented failure/);
+  await store.save([photosOf('a', 'one')], SEEN, allowed);
+
+  assert.deepEqual(await rows(), ['a1 one']);
+});
+
+test('a purge deletes only the photos no search allows today', async (t) => {
+  const { client, store, insert, rows } = await setUp(t);
+  await store.save([photosOf('a', 'one'), photosOf('b', 'two')], SEEN, allowed);
+  const found = (listingId: string, search: string) =>
+    insert('home_source_searches', { domain: SITE, listing_id: listingId, search });
+  await found('a', SEARCH);
+  await found('b', `${SEARCH}/ended`);
+  await insert('photo_permissions', { search: SEARCH, starts_on: day(-5), ends_on: day(5) });
+  await insert('photo_permissions', { search: `${SEARCH}/ended`, starts_on: day(-5), ends_on: day(-1) });
+
+  assert.equal(await store.purge(day(0)), 1);
+
+  assert.deepEqual(await rows(), ['a1 one']);
+  assert.equal((await client.execute('SELECT * FROM homes')).rows.length, 2);
+});
+
+test('a photo taken down leaves every link of the home and does not come back', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('a', 'a-again');
+  const page = [photosOf('a', 'one', 'two', 'three'), photosOf('a-again', 'two')];
+  await store.save(page, SEEN, allowed);
+
+  await store.takeDownPhoto('a', urlOf('two'), new Date());
+  assert.deepEqual(await rows(), ['a1 one', 'a3 three']);
+
+  await store.save(page, SEEN, allowed);
+  assert.deepEqual(await rows(), ['a1 one', 'a3 three']);
+
+  await store.save([photosOf('a', 'zero', 'two', 'three')], SEEN, allowed);
+  assert.deepEqual(await rows(), ['a1 zero', 'a2 three']);
+});
+
+test('a photo taken down leaves the links that have it at another size', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('a', 'a-again');
+  const again = photosOf('a-again', 'one', 'three');
+  again.photos.push({ key: 'two', url: urlOf('two-large') });
+  const page = [photosOf('a', 'one', 'two'), again];
+  await store.save(page, SEEN, allowed);
+
+  await store.takeDownPhoto('a', urlOf('one'), new Date());
+  assert.equal(await store.takeDownPhoto('a', urlOf('two'), new Date()), 2);
+  await store.save(page, SEEN, allowed);
+
+  assert.deepEqual(await rows(), ['a-again2 three']);
+});
+
+test('a link with its first takedown also gets the earlier ones of the home', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('a', 'a-again');
+  await store.save([photosOf('a', 'one', 'two'), photosOf('a-again', 'one')], SEEN, allowed);
+  await store.takeDownPhoto('a', urlOf('two'), new Date());
+  await store.save([photosOf('a', 'one'), photosOf('a-again', 'one', 'two', 'three')], SEEN, allowed);
+
+  await store.takeDownPhoto('a', urlOf('one'), new Date());
+
+  assert.deepEqual(await rows(), ['a-again3 three']);
+});
+
+test('a photo that a link gets after its takedown stays away', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('a', 'a-again');
+  await store.save([photosOf('a', 'one', 'two'), photosOf('a-again', 'one')], SEEN, allowed);
+  await store.takeDownPhoto('a', urlOf('one'), new Date());
+  await store.takeDownPhoto('a', urlOf('two'), new Date());
+
+  await store.save([photosOf('a', 'one', 'two'), photosOf('a-again', 'one', 'two', 'three')], SEEN, allowed);
+
+  assert.deepEqual(await rows(), ['a-again1 three']);
+});
+
+test('taking down an address the home no longer has changes nothing', async (t) => {
+  const { store, rows } = await setUp(t);
+  await store.save([photosOf('a', 'one'), photosOf('b', 'two')], SEEN, allowed);
+
+  assert.equal(await store.takeDownPhoto('a', urlOf('two'), new Date()), 0);
+
+  assert.deepEqual(await rows(), ['a1 one', 'b1 two']);
+});
+
+test('a home taken down keeps every photo away, and the other homes keep theirs', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('a', 'a-again');
+  const page = [photosOf('a', 'one'), photosOf('a-again', 'two'), photosOf('b', 'four')];
+  await store.save(page, SEEN, allowed);
+
+  await store.takeDownHome('a', new Date());
+  await store.save([photosOf('a', 'one', 'new'), photosOf('a-again', 'two'), photosOf('b', 'four')], SEEN, allowed);
+
+  assert.deepEqual(await rows(), ['b1 four']);
+});
+
+test('the photos of a home are read by its code, and an unknown code gives none', async (t) => {
+  const { store } = await setUp(t);
+  await store.save([photosOf('a', 'one', 'two')], SEEN, allowed);
+
+  assert.deepEqual(await store.photosOfHome('a'), {
+    stored: ['one', 'two'].map((name) => ({ source: SITE, url: urlOf(name) })),
+    shown: [],
+  });
+  assert.equal(await store.photosOfHome('nowhere'), null);
+});
