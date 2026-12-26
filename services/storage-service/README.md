@@ -168,18 +168,20 @@ Its WhatsApp button needs a login and has a bot check: never log in or pass it.
 | RoommatesPeru | The listing's own page | The card; the listing's own page says only all, some or none |
 | Properati | Not on its cards | Not on its cards |
 
-The description is read one statement at a time and is never saved or logged. What decides is who
-includes what ("el mantenimiento incluye agua") or what is paid apart ("luz independiente"), not a word
-such as "luz" or "gas" anywhere in the text.
+The description is never saved or logged. It is read against a short list of accepted sentences in
+`stated-costs.ts`, such as "el precio incluye agua y luz", "agua y luz incluidas", "servicios no
+incluidos" or "mantenimiento S/ 250 mensual":
 
+- A sentence counts only when all of it matches. One extra word ("agua y luz incluidas hasta S/ 100")
+  makes it unknown.
+- One unknown sentence anywhere gives null for every fact of that description. Only plain words about the
+  home ("2 dormitorios, cocina equipada"), the rent alone and the deposit are known to change nothing.
+- Statements that contradict each other, two maintenance amounts or two rents also give null.
 - `all`: the advert says every utility is covered, or names water and electricity as covered and none
-  as separate. `some`: any other covered utility. `none`: stated separate and none covered.
-- A utility in an "incluye" list counts only when every item of the list is a known cost or a known feature
-  of the home ("cochera", "limpieza") and no amount, cap or other payer follows it, and a maintenance amount
-  only when what follows it can't be another unit or period. New wordings give null, not a guess.
-- Unclear or contradictory adverts give null: a wrong "included" is worse than an empty one. "El
-  departamento incluye internet" is a feature, "luz de áreas comunes" is not the home's bill, and
-  "incluye agua, luz aparte" doesn't say whether the water is apart too.
+  as separate. `some`: any other covered utility. `none`: the services, or both water and electricity, are
+  separate and none is covered.
+- Most adverts give null, on purpose: a wrong value is worse than an empty one. If an accepted form turns
+  out to be read wrongly, remove the form instead of adding an exception.
 - The three utilities facts always come from the same advert. A source that says nothing about them
   keeps what another source of the same home said.
 

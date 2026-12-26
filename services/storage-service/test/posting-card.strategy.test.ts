@@ -147,10 +147,10 @@ for (const { name, domain } of SITES) {
       return [billsIncluded, billsCovered, billsCoveredBy];
     };
 
-    assert.deepEqual(bills('El mantenimiento incluye:<br>- Agua<br>- Limpieza'), ['some', ['water'], 'maintenance']);
+    assert.deepEqual(bills('Departamento en Lince<br>- El mantenimiento incluye agua'), ['some', ['water'], 'maintenance']);
     assert.deepEqual(bills('Precio incluye mantenimiento, luz y agua'), ['all', ['electricity', 'water'], 'rent']);
-    assert.deepEqual(bills('Luz independiente<br>Agua independiente'), ['none', null, null]);
-    assert.deepEqual(bills('Terma a gas, luz natural'), [null, null, null]);
+    assert.deepEqual(bills('Servicios no incluidos'), ['none', null, null]);
+    assert.deepEqual(bills('Incluye agua y luz<br>a cargo del inquilino'), [null, null, null]);
   });
 
   test(`${name}: takes the maintenance from the description only when the card's own field has none`, () => {
@@ -158,38 +158,11 @@ for (const { name, domain } of SITES) {
 
     assert.deepEqual(read('Mantenimiento: S/ 222', 'S/ 111 Mantenimiento').maintenance, soles(111));
     assert.deepEqual(read('Incluye mantenimiento', 'S/ 111 Mantenimiento').maintenance, soles(111));
-    assert.deepEqual(read('Mantenimiento: S/ 222 aprox. (incluye agua)').maintenance, soles(222));
-    assert.deepEqual(read('Alquiler S/ 1,500 + mantenimiento S/. 222').maintenance, soles(222));
+    assert.deepEqual(read('Mantenimiento: S/. 222 (incluye agua)').maintenance, soles(222));
+    assert.deepEqual(read('Mantenimiento US$ 1,222.50 mensual').maintenance, { amount: 1222.5, currency: 'USD' });
     assert.equal(read('Precio incluye mantenimiento').maintenance, 'included');
     assert.equal(read('Precio con mantenimiento S/ 1,722').maintenance, null);
-    assert.equal(read('Precio alquiler+mantenimiento S/ 1,722').maintenance, null);
-    assert.equal(read('Precio alquiler / mantenimiento S/ 1,722').maintenance, null);
-    assert.equal(read('Mensualidad + mantenimiento S/ 1,722').maintenance, null);
-    assert.equal(read('Precio total + mantenimiento S/ 1,722').maintenance, null);
-    assert.equal(read('Alquiler &amp; mantenimiento S/ 1,722').maintenance, null);
-    assert.equal(read('Alquiler incl. mantenimiento S/ 1,722').maintenance, null);
-    assert.equal(read('Mantenimiento: S/ 222 a S/ 333').maintenance, null);
-    assert.equal(read('Mantenimiento: desde S/ 222').maintenance, null);
     assert.equal(read('No incluye mantenimiento').maintenance, null);
-    assert.equal(read('Precio sin mantenimiento S/ 1,500').maintenance, null);
-  });
-
-  test(`${name}: reads a maintenance amount only when it is known to be the monthly one`, () => {
-    const monthly = ['', ' soles', ' mensual', ' al mes', '/mes', ' el mes', ', 90 m2', '<br>90 m2', ' + luz', ' consumo de agua aparte', ' • 90 m2', ' | 90 m2'];
-    const unrelated = [', 2 meses de garantía', ', 24 meses de contrato', ', limpieza diaria', ', ideal para 1 persona', ', vigilancia las 24 horas del día'];
-    const other = ['por m2', 'x mt2', 'el m2', 'mts2', 'por cada m2', 'c/m2', '/m2', '(por m2)', 'el metro cuadrado'];
-    const otherMonths = ['anual', 'al año', 'trimestral', 'aprox. por m2', 'mensual por m2'];
-
-    const afterMark = [', por m2', '- por m2', ', anual', '- anual', '(pago anual)', '(precio por m2)', ', aprox. por m2', ', el metro cuadrado'];
-    const otherPeriods = ['más IGV por m2', 'y es anual', '(cada dos meses)', '(semanal)', '. Anual', '\npago anual'];
-    const nextSentence = ['. Es anual', '. Se paga anual', '\n(anual)', '. Por año', '. Por m2', '(12 meses)', 'por persona'];
-
-    for (const words of [...monthly, ...unrelated]) {
-      assert.deepEqual(read(`Mantenimiento S/ 250${words}`).maintenance, { amount: 250, currency: 'PEN' }, words);
-    }
-    for (const words of [...other, ...otherMonths, ...afterMark, ...otherPeriods, ...nextSentence]) {
-      assert.equal(read(`Mantenimiento S/ 2,400 ${words}`).maintenance, null, words);
-    }
   });
 
   test(`${name}: never stores or logs the description`, () => {

@@ -24,19 +24,6 @@ const STUDIO = /^(?:monoambiente|studio)$/i;
 export const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
 const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
-const TOTAL_WITH = String.raw`(?:precio|alquiler|renta|mensualidad|merced conductiva)(?: (?:mensual|total))*(?:\s*[+/&]| (?:con|y|e|más|mas))|con|sin|incl\S*`;
-const SIGNED = String.raw`(?:${SOLES}|${DOLLARS})\s*${NUMBER}`;
-const MONTHLY = String.raw`(?:\s*(?:soles|aprox\w*(?:\.|(?!\.))|mensual(?:es)?|(?:al|por|x|el|cada|/)\s*mes))*`;
-const AREA = String.raw`(?:m2|m²|mts?|metro)`;
-const PERIOD = String.raw`(?:anual|\w+mestral|\w*mestre|bimensual|seman|quincen|(?<!limpieza )diari|cada (?:\d|dos|tres|seis)|\(\s*\d+ meses\s*\)|(?:por|al|x|/|cada) (?:d[ií]a|persona|inquilino)\b)`;
-const OTHER_UNIT = String.raw`(?:(?<!\d\s*|[a-zñ])${AREA}|año|${PERIOD})`;
-const NEXT_UNIT = String.raw`[.;!\n]\s*\(?(?:(?:es|se paga|se cobra|pago|monto|precio)\s+)*(?:${PERIOD}|(?:por|al|x|/) (?:${AREA}|año))`;
-const AMOUNT_END = String.raw`(?!(?:aprox\.|[^.;!\n]){0,40}(?:${OTHER_UNIT}|${NEXT_UNIT}))\s*(?:$|[.;!)+\n(,•|-]|(?:y|e|más|mas|con|que|no|inclu\S*|consumo|agua|luz)(?!\S))`;
-const STATED_MAINTENANCE = new RegExp(
-  String.raw`(?<!\b(?:${TOTAL_WITH})\s*(?:el )?)\bmantenimiento(?: (?:mensual|es|de|aprox\.?))*\s*:?\s*(${SIGNED}(?:\s*(?:-|–|a)\s*(?:${SIGNED}|${NUMBER}))?)(?![.,]?\d)(?=${MONTHLY}${AMOUNT_END})`,
-  'gi',
-);
-
 const MANY_HOMES = 'DEVELOPMENT';
 
 const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
@@ -144,7 +131,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     const features = readFeatureLabels(labels);
     const description = card.find('[data-qa="POSTING_CARD_DESCRIPTION"]').first().clone();
     description.find('br').replaceWith('\n');
-    const { maintenanceIncluded, ...bills } = readStatedCosts(description.text());
+    const { maintenance: statedMaintenance, ...bills } = readStatedCosts(description.text());
 
     return {
       listingId,
@@ -153,9 +140,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
       operation: findWord(OPERATION_WORDS, [search.category, url]),
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url]),
       price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]')),
-      maintenance:
-        readMaintenance(textOf('[data-qa="expensas"]')) ??
-        (maintenanceIncluded ? 'included' : readStatedMaintenance(description.text())),
+      maintenance: readMaintenance(textOf('[data-qa="expensas"]')) ?? readMaintenance(statedMaintenance ?? ''),
       ...bills,
       areaM2: readLabel(labels, TOTAL_AREA) ?? readLabel(labels, BUILT_AREA) ?? structured.areaM2,
       bedrooms:
@@ -268,11 +253,6 @@ function readMaintenance(text: string): unknown {
   const money = readMoney(text);
   if (money && money.amount.length > 0) return money;
   return /inclu[ií]d[oa]/i.test(text) && !/\bno\b/i.test(text) ? 'included' : undefined;
-}
-
-function readStatedMaintenance(description: string): unknown {
-  const amounts = [...description.matchAll(STATED_MAINTENANCE)].map(([, amount]) => amount);
-  return amounts.length > 0 ? readMoney(amounts.join(' ; ')) : undefined;
 }
 
 export function readOffer(offers: unknown): unknown {
