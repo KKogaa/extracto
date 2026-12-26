@@ -164,8 +164,8 @@ real file, and any agreement or contact detail, out of the repo.
 
 ### Homes for encaja
 
-encaja reads its homes directly from Turso through the view `encaja_homes_v1`. Its columns and
-filtering rules are documented in
+encaja reads its whole homes from Turso through the view `encaja_homes_v1` and its rooms and shared
+homes through `encaja_rooms_v1`. Their columns and filtering rules are documented in
 [`services/storage-service/README.md`](./services/storage-service/README.md#the-view-encaja-reads).
 
 ## Quick Start
