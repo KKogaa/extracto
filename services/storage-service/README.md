@@ -326,6 +326,8 @@ Still unproven:
   A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
 - **Photos, how many:** a search card can hold only one or a few of a listing's photos. The listing's own
   page is not opened for them.
+- **Roomver, the price of a card:** read in the order seen on one district page, "S/999/Mes". The
+  corrected reader has not run on a live page.
 - **Roomver, a listing's own page:** its reader needs the country label, and on the one page seen
   only "ID" and "Tipo" were found as "label: value" text. Without the country it stores nothing. No
   plan opens these pages.
