@@ -35,4 +35,12 @@ export const CONFIG = {
     intervalMs: 60_000,
     maxFailures: 3,
   },
+  fetchApi: {
+    baseUrl: process.env.FETCH_API_URL || 'http://localhost:3000',
+    timeoutMs: 9_000,
+  },
+  collections: {
+    abandonedAfterMs: 24 * 60 * 60 * 1000,
+    abandonedCheckIntervalMs: 60 * 60 * 1000,
+  },
 } as const;

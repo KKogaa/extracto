@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, TestContext } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import { QueueDrainer } from '../src/services/queue-drainer';
-import type { CollectionPage, FetchResult } from '../src/types';
+import type { CollectionPage, FetchResult, PageRequest } from '../src/types';
 
 const SEARCH = 'https://homes.invalid/search';
 const COLLECTION: CollectionPage = { search: SEARCH, startedAt: '2026-01-01T00:00:00.000Z', page: 1, pages: 2 };
@@ -14,6 +14,7 @@ interface FakeJob {
   returnvalue?: FetchResult;
   failedReason?: string;
   collection?: CollectionPage;
+  nextPages?: PageRequest[];
 }
 
 const completed = (id: string, finishedOn: number): FakeJob => ({
@@ -44,7 +45,7 @@ class FakeQueue {
     this.loaded.push(id);
     return (
       job && {
-        data: { jobId: id, url: SEARCH, collection: job.collection },
+        data: { jobId: id, url: SEARCH, collection: job.collection, nextPages: job.nextPages },
         returnvalue: job.returnvalue,
         remove: async () => {
           if (this.refusedRemovals.has(id)) throw new Error('invented Redis outage');
@@ -63,6 +64,7 @@ function setUp(t: TestContext, jobs?: Record<string, FakeJob>, save?: DrainerPar
   const queue = new FakeQueue(jobs);
   const saved: string[] = [];
   const collections: (CollectionPage | undefined)[] = [];
+  const savedNextPages: (PageRequest[] | undefined)[] = [];
   const failures: string[] = [];
   const refused = new Set<string>();
   const leftWhenAnnounced: string[][] = [];
@@ -70,10 +72,11 @@ function setUp(t: TestContext, jobs?: Record<string, FakeJob>, save?: DrainerPar
     isFull: false,
     save:
       save ??
-      (async ({ jobId }: FetchResult, collection?: CollectionPage) => {
+      (async ({ jobId }: FetchResult, collection?: CollectionPage, nextPages?: PageRequest[]) => {
         if (refused.has(jobId)) throw new Error('invented MongoDB outage');
         saved.push(jobId);
         collections.push(collection);
+        savedNextPages.push(nextPages);
       }),
   };
   const outcomes: DrainerParts[2] = {
@@ -84,7 +87,7 @@ function setUp(t: TestContext, jobs?: Record<string, FakeJob>, save?: DrainerPar
   const announce = () => void leftWhenAnnounced.push([...queue.jobs.keys()]);
   const drainer = new QueueDrainer(queue as unknown as DrainerParts[0], pages, outcomes, announce);
   t.after(() => drainer.stop());
-  return { queue, drainer, pages, saved, collections, failures, refused, leftWhenAnnounced };
+  return { queue, drainer, pages, saved, collections, savedNextPages, failures, refused, leftWhenAnnounced };
 }
 
 test('jobs that completed while the service was stopped are saved oldest first and removed at start', async (t) => {
@@ -98,8 +101,9 @@ test('jobs that completed while the service was stopped are saved oldest first a
 });
 
 test('a page is announced for processing only when its job has left the queue', async (t) => {
-  const { drainer, collections, leftWhenAnnounced } = setUp(t, {
-    a: { ...completed('a', 1), collection: COLLECTION },
+  const nextPages: PageRequest[] = [{ url: `${SEARCH}?page=2`, collection: { ...COLLECTION, page: 2 } }];
+  const { drainer, collections, savedNextPages, leftWhenAnnounced } = setUp(t, {
+    a: { ...completed('a', 1), collection: COLLECTION, nextPages },
     b: completed('b', 2),
   });
 
@@ -107,6 +111,7 @@ test('a page is announced for processing only when its job has left the queue', 
 
   assert.deepEqual(leftWhenAnnounced, [['b'], []]);
   assert.deepEqual(collections, [COLLECTION, undefined]);
+  assert.deepEqual(savedNextPages, [nextPages, undefined]);
 });
 
 test('a job saved but not removed is saved again and then removed', async (t) => {

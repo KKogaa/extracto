@@ -7,6 +7,7 @@ import type { RawPageStore } from './raw-pages/raw-page-store';
 import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
 import { JobOutcomeService } from './services/job-outcome.service';
 import { PageProcessor } from './services/page-processor';
+import { PageRequester } from './services/page-requester';
 import { QueueListenerService } from './services/queue-listener.service';
 import { startLoops } from './start-loops';
 import { createTursoClient } from './turso/client';
@@ -54,7 +55,9 @@ async function main() {
 
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
-    const outcomes = new JobOutcomeService(productStore, homeStore, new TursoCollectionStore(client));
+    const collectionStore = new TursoCollectionStore(client, CONFIG.collections.abandonedAfterMs);
+    const pageRequester = new PageRequester(rawPages, CONFIG.fetchApi);
+    const outcomes = new JobOutcomeService(productStore, homeStore, collectionStore, pageRequester);
     const processor = new PageProcessor(rawPages, outcomes, () => client.execute('SELECT 1'));
     const queueListener = new QueueListenerService(outcomes, rawPages, () => processor.request());
     running.processor = processor;
@@ -81,6 +84,17 @@ async function main() {
     };
     await logStoreStats();
     setInterval(logStoreStats, STATS_INTERVAL_MS);
+
+    const closeAbandoned = async () => {
+      try {
+        const closed = await collectionStore.closeAbandoned(new Date());
+        console.log(`Closed ${closed} abandoned collections`);
+      } catch (error) {
+        console.error('Failed to close abandoned collections:', error);
+      }
+    };
+    await closeAbandoned();
+    setInterval(closeAbandoned, CONFIG.collections.abandonedCheckIntervalMs);
 
     console.log('Extracto Storage Service is running');
   } catch (error) {

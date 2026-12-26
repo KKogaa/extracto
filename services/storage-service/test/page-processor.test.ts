@@ -83,8 +83,16 @@ async function setUpTurso(t: TestContext) {
   await migrate(client, MIGRATIONS);
   const raw = fakeCollection();
   const store = new RawPageStore(raw.pages, raw.database, LIMITS);
-  const stores = [new TursoProductStore(client), new TursoHomeStore(client), new TursoCollectionStore(client)] as const;
-  const processor = new PageProcessor(store, new JobOutcomeService(...stores), () => client.execute('SELECT 1'));
+  const stores = [
+    new TursoProductStore(client),
+    new TursoHomeStore(client),
+    new TursoCollectionStore(client, 24 * 60 * 60 * 1000),
+  ] as const;
+  const processor = new PageProcessor(
+    store,
+    new JobOutcomeService(...stores, { request: async () => null }),
+    () => client.execute('SELECT 1'),
+  );
   t.after(() => processor.stop());
   const rowsOf = async (table: string) => (await client.execute(`SELECT * FROM ${table}`)).rows.map((row) => ({ ...row }));
   const rows = async () => ({
@@ -368,4 +376,24 @@ test('an unreadable reprocessed page ends as failed without touching collections
   assert.deepEqual(collectionPages, []);
   assert.equal(outcomeOf('corrupt').state, 'failed');
   assert.equal(outcomeOf('corrupt').parserVersion, null);
+});
+
+test('a page whose next-page request fails stays waiting and passes nextPages on retry', async (t) => {
+  const nextPages = [{ url: `${SEARCH}?page=2`, collection: { ...COLLECTION, page: 2 } }];
+  const received: (typeof nextPages | undefined)[] = [];
+  let fail = true;
+  const { store, processor, records } = setUp(t, async (_result, _collection, next) => {
+    received.push(next);
+    if (fail) throw new Error('fetch-api down');
+    return COMPLETED;
+  });
+  await store.save(page('a'), COLLECTION, nextPages);
+
+  await processor.run();
+  assert.equal(records()[0].state, 'waiting');
+
+  fail = false;
+  await processor.run();
+  assert.equal(records()[0].state, 'completed');
+  assert.deepEqual(received, [nextPages, nextPages]);
 });
