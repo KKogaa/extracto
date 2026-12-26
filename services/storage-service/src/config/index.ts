@@ -22,6 +22,9 @@ export const CONFIG = {
     deadlineMs: 9_000,
     // A MongoDB document holds 16 MiB; the rest of it is left for the other fields.
     maxContentBytes: 15 * 1024 * 1024,
+    retentionDays: Number(process.env.RAW_PAGES_RETENTION_DAYS || 14),
+    maxGb: Number(process.env.RAW_PAGES_MAX_GB || 10),
+    sizeCheckIntervalMs: 60 * 60 * 1000,
   },
   nodeEnv: process.env.NODE_ENV || 'development',
   permissionRecordsPath: process.env.PERMISSION_RECORDS_PATH || '',

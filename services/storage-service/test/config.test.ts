@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-test('under npm test the database is in memory, whatever a .env file says', async (t) => {
+test('under npm test the database is in memory, and the raw page settings come from the .env file', async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'config-test-'));
   const start = process.cwd();
   t.after(async () => {
@@ -14,7 +14,8 @@ test('under npm test the database is in memory, whatever a .env file says', asyn
   await writeFile(
     join(folder, '.env'),
     'TURSO_DATABASE_URL=libsql://invented-db.invalid\nTURSO_AUTH_TOKEN=invented-token\nDOTENV_WAS_READ=yes\n' +
-      'MONGODB_URL=mongodb://invented-db.invalid\nMONGODB_USER=invented-user\nMONGODB_PASSWORD=invented-password\n',
+      'MONGODB_URL=mongodb://invented-db.invalid\nMONGODB_USER=invented-user\nMONGODB_PASSWORD=invented-password\n' +
+      'RAW_PAGES_RETENTION_DAYS=14 days\nRAW_PAGES_MAX_GB=\n',
   );
   process.chdir(folder);
 
@@ -22,7 +23,9 @@ test('under npm test the database is in memory, whatever a .env file says', asyn
 
   assert.equal(process.env.DOTENV_WAS_READ, 'yes');
   assert.deepEqual(CONFIG.turso, { url: ':memory:', authToken: '' });
-  const { url, user, password } = CONFIG.mongodb;
+  const { url, user, password, retentionDays, maxGb } = CONFIG.mongodb;
+  assert.ok(Number.isNaN(retentionDays));
+  assert.equal(maxGb, 10);
   assert.deepEqual(
     { url, user, password },
     { url: process.env.MONGODB_URL, user: process.env.MONGODB_USER, password: process.env.MONGODB_PASSWORD },
