@@ -260,9 +260,15 @@ spec:
           value: production
         - name: FETCH_API_URL
           value: http://extracto-fetch-api.extracto.svc.cluster.local:3000
+        - name: RUN_ALERT_FAILED_SHARE
+          value: "0.5"
+        - name: RUN_ALERT_NEW_HOMES_SHARE
+          value: "0.2"
+        - name: RUN_ALERT_DEADLINE_HOURS
+          value: "6"
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:f505c4b76341
+        image: ghcr.io/kkogaa/extracto/storage-service:dac951fe8ba1
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
