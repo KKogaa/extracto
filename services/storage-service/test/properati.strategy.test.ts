@@ -18,7 +18,7 @@ test('reads the cards and not the structured data', () => {
   const [house, apartment] = listings;
 
   assert.equal(metadata.strategyUsed, 'Properati');
-  assert.equal(metadata.parserVersion, 3);
+  assert.equal(metadata.parserVersion, 4);
   assert.equal(listings.length, 2);
   assert.deepEqual(
     [house.listingId, house.domain, house.url],
@@ -97,6 +97,33 @@ test('gives no district when neither of the first two parts is one', () => {
   assert.equal(districtAt('Zona Azul, Lima Centro, Lima, Lima'), null);
 });
 
+test('reads districts of Callao in either of the first two parts', () => {
+  assert.equal(districtAt('Zona Azul, Bellavista, Callao, Callao'), 'Bellavista');
+  assert.equal(districtAt('La Perla, Zona Inventada, Callao, Callao'), 'La Perla');
+  assert.equal(districtAt('Zona Azul, Bellavista, Callao, Lima'), 'Bellavista');
+  assert.equal(districtAt('Zona Azul, Mi Perú, Callao, Callao'), 'Mi Perú');
+  assert.equal(districtAt('Zona Azul, Valle Inventado, Callao, Callao'), null);
+});
+
+test('reads districts of neighboring provinces in Lima department', () => {
+  assert.equal(districtAt('Playa Inventada, Chilca, Cañete, Lima'), 'Chilca');
+  assert.equal(districtAt('Chilca, Zona Inventada, Cañete, Lima'), 'Chilca');
+  assert.equal(districtAt('Zona Azul, Chancay, Huaral, Lima'), 'Chancay');
+  assert.equal(districtAt('Zona Azul, Santa Eulalia, Huarochirí, Lima'), 'Santa Eulalia');
+  assert.equal(districtAt('Zona Azul, Valle Inventado, Cañete, Lima'), null);
+});
+
+test('gives no district for unknown provinces or departments', () => {
+  assert.equal(districtAt('Zona Azul, Chilca, Huancayo, Junín'), null);
+  assert.equal(districtAt('Zona Azul, Lugar Inventado, Provincia Inventada, Departamento Inventado'), null);
+});
+
+test('keeps addressKey null so district extraction does not change merging', () => {
+  const [house] = extract(PAGE.replace('Zona Azul, San Borja, Lima, Lima', 'Playa Inventada, Chilca, Cañete, Lima')).listings;
+
+  assert.deepEqual([house.district, house.address, house.addressKey], ['Chilca', null, null]);
+});
+
 test('a title that offers a room gives a room without the facts of the home', () => {
   const [room] = extract(PAGE.replace('Casa en Alquiler', 'Habitación en Alquiler')).listings;
 
@@ -119,7 +146,7 @@ test('a page without cards has no listings and no error', () => {
 });
 
 test('the parser has a version', () => {
-  assert.equal(new ProperatiStrategy().version, 3);
+  assert.equal(new ProperatiStrategy().version, 4);
 });
 
 test('takes the photos of the image place of the card, in order, and no other picture', () => {

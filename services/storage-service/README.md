@@ -333,9 +333,10 @@ Still unproven:
   the title decides; without words for a room it stays `unknown`.
 - **Roomver, people looking for a room:** none of the 9 cards was one, so the words "busco" and
   "buscando" are a precaution.
-- **Properati:** a location is read only with exactly four parts, "<district>, <zone>, Lima, Lima"
-  or "<area>, <district>, Lima, Lima". The district is the second part, or else the first, when it
-  is a district of Lima province. Otherwise, as for a district of Callao, there is none.
+- **Properati:** a location is read only with exactly four parts, "<district>, <zone>, <province>,
+  <department>" or "<area>, <district>, <province>, <department>". The district is the second part,
+  or else the first, when it is a known district of Lima, Callao, Cañete, Huaral or Huarochirí.
+  Otherwise, or when the province is unknown, there is none.
 
 ## Where to see failures
 
