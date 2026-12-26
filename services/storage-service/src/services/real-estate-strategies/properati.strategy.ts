@@ -2,6 +2,7 @@ import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate } from '../../types/real-estate.types';
 import { readGallery } from '../photo-candidates';
 import { readFeatureLabels } from './feature-labels';
+import { LIMA_DISTRICTS } from './lima-districts';
 import {
   BATHROOMS,
   findWord,
@@ -23,15 +24,6 @@ const PROJECT_TITLE = /^lima,/i;
 export const PROPERATI_CARD_SELECTOR = 'article.snippet';
 const GALLERY_SELECTOR = '[data-test="snippet__image"] img, img[data-test="snippet__image"]';
 const districtSet = (names: string[]) => new Set(names.map(plain));
-const LIMA_DISTRICTS = districtSet([
-  'Ancón', 'Ate', 'Ate Vitarte', 'Barranco', 'Breña', 'Carabayllo', 'Chaclacayo', 'Chorrillos', 'Cieneguilla', 'Comas',
-  'El Agustino', 'Independencia', 'Jesús María', 'La Molina', 'La Victoria', 'Lima', 'Lima Cercado', 'Cercado de Lima',
-  'Lince', 'Los Olivos', 'Lurigancho', 'Chosica Lurigancho', 'Lurigancho Chosica', 'Lurín', 'Magdalena',
-  'Magdalena del Mar', 'Miraflores', 'Pachacámac', 'Pucusana', 'Pueblo Libre', 'Puente Piedra', 'Punta Hermosa',
-  'Punta Negra', 'Rímac', 'San Bartolo', 'San Borja', 'San Isidro', 'San Juan de Lurigancho', 'San Juan de Miraflores',
-  'San Luis', 'San Martín de Porres', 'San Miguel', 'Santa Anita', 'Santa María del Mar', 'Santa Rosa',
-  'Santiago de Surco', 'Surco', 'Surquillo', 'Villa El Salvador', 'Villa María del Triunfo',
-]);
 const CALLAO_DISTRICTS = districtSet([
   'Bellavista', 'Callao', 'Callao Cercado', 'Cercado del Callao', 'Carmen de la Legua',
   'Carmen de la Legua Reynoso', 'La Perla', 'La Punta', 'Mi Perú', 'Ventanilla',
@@ -52,7 +44,7 @@ const HUAROCHIRI_DISTRICTS = districtSet([
   'Santa Eulalia', 'Santiago de Anchucaya', 'Santiago de Tuna', 'Santo Domingo de los Olleros', 'Surco',
 ]);
 const DISTRICTS_IN_LIMA = new Map<string, ReadonlySet<string>>([
-  ['lima', LIMA_DISTRICTS],
+  ['lima', new Set(LIMA_DISTRICTS)],
   ['callao', CALLAO_DISTRICTS],
   ['canete', CANETE_DISTRICTS],
   ['huaral', HUARAL_DISTRICTS],
