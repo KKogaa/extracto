@@ -211,6 +211,12 @@ A run is flagged when:
 Empty and repeated pages after a district's last one don't count as failed. An empty first page, or
 one that a next link promised, does.
 
+Right after it, a `run_photos` line adds up what the run's new pages gave: `listings`,
+`listingsWithPhotos`, `photosKept` and the photos `dropped` by reason, never an address. `allowed` is
+true when any page allowed photos, false when none did, and null when no page was counted. The counts
+are kept in `collections.photo_counts`. Reprocessed pages don't change them, and the last page is
+missing when its photos could not be saved before the run was summarised.
+
 A flagged run is sent once to the alert channel. It is always written to the log: one
 `run_alert` line with the site, the run's start, the counts and a short reason from a fixed list.
 
@@ -313,6 +319,12 @@ masked.
 
 Still unproven:
 
+- **Photos, all sites:** no gallery was seen on a real page. Where each reader looks for the photos of a
+  card is a guess, and `CONFIG.photos.hosts` is empty, so **no photo is stored yet**: every one is
+  dropped as `host not expected`. Fill both in from the [photo survey](#raw-pages), never from a guess.
+  A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
+- **Photos, how many:** a search card can hold only one or a few of a listing's photos. The listing's own
+  page is not opened for them.
 - **Roomver, a listing's own page:** its reader needs the country label, and on the one page seen
   only "ID" and "Tipo" were found as "label: value" text. Without the country it stores nothing. No
   plan opens these pages.
@@ -337,6 +349,11 @@ the pod's logs.
 ```bash
 sudo kubectl logs -n extracto deployment/extracto-storage-service | grep job_outcome
 ```
+
+Each search page of a rental site also writes a `listing_photos` line: `allowed`, how many listings had
+photos, how many photos were kept, and those `dropped` by reason. `the page gave no photos` means that
+the photos already stored were left as they were. When photos can't be saved, the homes of the page are
+already stored, and the page stays `waiting` and is tried again.
 
 **MongoDB.** Each fetched page has a record with its `state`: `waiting`, or the outcome with its
 `reason` and the version of the parser that read it. It lasts until the page expires. On the Pi,
@@ -459,18 +476,21 @@ exactly one row, so collecting it again updates that row.
 | `homes` | home | operation, type, price, maintenance, area, rooms, district, address (when published on search pages and free of contacts), address fingerprint, features, rental and room facts, active or delisted, first and last seen |
 | `home_sources` | `(domain, listing_id)` | the home it belongs to, link, price, active or delisted, first and last seen |
 | `home_source_searches` | link and search | that the search has shown the link |
-| `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why |
+| `listing_photos` | photo of a listing | its position, address and a key that is the same for every size of the photo; at most 50 per listing |
+| `photo_takedowns` | photo taken down, or whole listing | the key that must not come back (empty for every photo), and when |
+| `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why; [photo counts](#a-bad-run) of each page |
 | `run_summaries` | site and run | page, listing and new home counts, why it was [flagged](#a-bad-run), when the alert was sent |
 | `collection_pages` | page of a run not judged yet | listing ids, problem, whether there is a next page; deleted once judged |
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
 | `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
+| `photo_permissions` | search and dates its photos are permitted | first and last permitted day, UTC; kept from the same records |
 | `schema_migrations` | migration | version, name, when it was applied |
 
 The lead link is the active one seen first. Price changes on another link are not kept,
 only its current price.
 
 **Not stored in Turso:** raw pages, job outcomes, failures and rejected records; listing titles,
-descriptions, photos and contacts. Readable addresses are kept in `homes.address` and
+descriptions and contacts. Of a photo only its address is stored, never the picture. Readable addresses are kept in `homes.address` and
 shown in `encaja_homes_v1`, never in logs or alerts, and dropped when they contain a link, email or
 phone number (six digits or more with no letter or comma between them).
 
@@ -478,7 +498,8 @@ phone number (six digits or more with no letter or comma between them).
 
 The page's HTML and raw extracted data are kept in MongoDB (`extracto.raw_pages`), compressed, for
 14 days, processed or not. They can hold phones and photos, so they never leave the Pi, and never
-reach Turso or a log. Screenshots, headers and action results are not saved. A page above 15 MiB
+reach Turso or a log. Only the photo addresses that an owner [permits](#the-photos-encaja-reads) are
+read from them into Turso. Screenshots, headers and action results are not saved. A page above 15 MiB
 compressed is recorded as `failed` without its content.
 
 After a parser fix, mark stored pages of one site for reprocessing in MongoDB. The running service
@@ -500,6 +521,8 @@ node dist/reprocess-cli.js <site> [--all] [--dry-run]
   untouched, missed listings are added with the page's date as first and last seen, and
   `active`, `delisted_at`, `last_seen_at`, `home_id`, `address_key` and `collections` are never
   changed.
+- Photos follow the same rule, and only where they are permitted both on the day the page was fetched
+  and today.
 - Pages marked `reprocess` stay marked while Turso is down and are not evicted by the size check.
 
 To inspect where photo addresses live on stored raw pages without changing any data or requesting a
@@ -521,7 +544,8 @@ node dist/photo-survey-cli.js <domain> [--pages N]
 
 When the service starts, and every minute after, it reads the
 [permission records](../../README.md#permission-records) and makes `search_permissions` hold the first
-and last permitted day of each search in `collections`. Nothing else of a record reaches Turso or the
+and last permitted day of each search in `collections`, and `photo_permissions` the same for its photos.
+Nothing else of a record reaches Turso or the
 log.
 
 - A record covers a search by the same host and path rule that decides what may be collected. Its last
@@ -529,16 +553,20 @@ log.
 - Each record that covers a search counts on its own: withdrawing one leaves the others.
 - A record's `photos` changes none of these dates. Photos of a search are allowed only on the days of a
   record that covers it and has `"photos": true`; with a missing or invalid file they never are.
-  Nothing reads photos yet.
-- When the file is missing, unreadable or invalid, the table is emptied, so encaja's view has no rows.
-  The log says why once, not every minute. Pages are still stored.
-- The table is replaced in one transaction, and only when a date changed.
-- When Turso can't be reached, the table stays as it was and the next check tries again.
+- When the searches that allow photos today change, and once at each start, the photo addresses that no
+  search allows any more are deleted. A deletion that fails is tried again at the next check.
+- If the owner agreed to photos later than the record's `startDate`, add a second record with its own
+  `startDate`. Adding `photos` to the old one would allow photos from pages fetched before they agreed.
+- When the file is missing, unreadable or invalid, both tables are emptied, so encaja's views have no
+  rows. The log says why once, not every minute. Pages are still stored, and stored photo addresses are
+  not deleted, so repairing the file brings the photos back.
+- Both tables are replaced in one transaction, and only when a date changed.
+- When Turso can't be reached, the tables stay as they were and the next check tries again.
 
 ## The view encaja reads
 
-encaja reads its homes from the view `encaja_homes_v1` and from nothing else, so the tables above
-can change. Its columns are never renamed or removed and never change meaning. A breaking change is a
+encaja reads its homes from the view `encaja_homes_v1`, their photos from
+[`encaja_home_photos_v1`](#the-photos-encaja-reads), and nothing else, so the tables above can change. Its columns are never renamed or removed and never change meaning. A breaking change is a
 new view, and the old one stays until encaja has moved.
 
 | Column | Meaning |
@@ -582,39 +610,64 @@ starts with `phone`, `tel`, `cel` or `whatsapp`, or leads to WhatsApp, Telegram 
 SELECT count(*) FROM encaja_homes_v1;
 ```
 
-## Planned photo view for encaja (not live yet)
+## The photos encaja reads
 
-> **Not live yet.** This view arrives with the rest of
-> [#115](https://github.com/KKogaa/extracto/issues/115). No migration, table, or code exists for it
-> in this repository yet; `encaja_homes_v1` does not change.
-
-encaja will read a home's photos from a separate view, `encaja_home_photos_v1`, with one row per
-photo. It is separate so encaja can query only the homes it shows and a photo issue never hides a
-home. Columns are only ever added; a breaking change is a new view.
+encaja reads the photos of a home from `encaja_home_photos_v1`, with one row per photo. It is a separate
+view so encaja can ask only for the homes it shows, and a problem with photos never hides a home.
+Columns are never renamed or removed and never change meaning. A breaking change is a new view.
 
 | Column | Meaning |
 |---|---|
-| `code` | `home_id`, matching `encaja_homes_v1.code` |
-| `position` | Photo order starting at `1` (at most 50 per listing, renumbered after a takedown) |
-| `url` | The site's own `https` photo address (at most 2,048 characters, from an expected host for that site, no login or contact, not `.svg` or `.gif`) |
-| `source` | Site domain (`domain`) the photo comes from |
+| `code` | `home_id`, the same as `encaja_homes_v1.code` |
+| `position` | Order of the photo, from 1 without gaps, at most 50 |
+| `url` | The site's own address of the photo |
+| `source` | Domain of the site the photo comes from |
 
-Planned rules:
+Which homes have rows:
 
-- Only homes currently in `encaja_homes_v1` have rows: delisted homes, homes not seen for 7 days,
-  and homes hidden because a link's permission ended have no photo rows.
-- Every photo for a home comes from one link: the active link with allowed photos today (UTC) that
-  has the most photos, breaking ties by `first_seen_at` and then `domain`. Photos from two sites
-  are never mixed.
-- Only photos from the listing's own gallery are kept (never logos, advertiser pictures, maps, or
-  icons). Duplicate photos, including different sizes of the same photo, are kept once in their
-  first position at the largest size seen on the page.
-- When a site's photo permission ends or is withdrawn, its photos leave the view at once and stored
-  addresses are deleted at the next check, while its homes stay if still permitted.
-- A photo (or all photos of a home) taken down by home code and optional position leaves the view
-  and does not come back when collected again. Once a photo of a home is taken down, only links
-  with a takedown of their own can be used.
-- If photo delivery later switches to our own copy, only what `url` points to changes.
+- Only homes that are in `encaja_homes_v1` at that moment. A home that is delisted, not seen for 7 days, or
+  hidden because a link lost its permission has none. A home without photos has none either.
+- All photos of a home come from one link: the active one with the most photos among those whose photos
+  are [permitted](#permitted-dates) today (UTC). On a tie it is the link seen first, then the domain in
+  alphabetical order. Photos of two sites are never mixed.
+
+Which photos are kept:
+
+- Those of the listing's own gallery, in the order of the site. Logos, the advertiser's picture, maps and
+  icons are not.
+- The first 50 of a listing.
+- One of each: the same photo again, also at another size, is kept once, in its first place and at the
+  largest size on the page.
+- Only an `https` address of at most 2,048 characters, on a host in `CONFIG.photos.hosts` for that site,
+  without a login or contact, that is not an `.svg` or `.gif`. The rest are dropped and
+  [counted by reason](#where-to-see-failures). A site without hosts keeps none.
+
+How they change:
+
+- The stored photos follow the newest page that shows the listing. When a page fails, or none of its
+  listings has a photo, the stored ones stay.
+- When a photo permission ends or is withdrawn, the photos leave the view as soon as the
+  [dates](#permitted-dates) say so and the addresses are deleted at the next check. The homes stay.
+- `url` can later point to a copy of our own. Nothing else would change.
+
+```sql
+SELECT position, url, source FROM encaja_home_photos_v1 WHERE code = ? ORDER BY position;
+```
+
+### Taking photos down
+
+```bash
+node dist/photo-takedown-cli.js <home code> [position] [--dry-run]
+```
+
+- With a position, it takes down the photo the view shows there **now**. The next photo moves up, so
+  running it twice takes down two photos. Use `--dry-run` first: it prints the site and address and
+  changes nothing.
+- Without a position, it takes down every photo of the home.
+- A photo taken down does not come back when it is collected again.
+- After any takedown the home shows photos only from links that have a takedown of their own, so a
+  link that joins the home later does not bring the photo back.
+- An unknown code or position exits with 1 and changes nothing.
 
 ## Adding a New Site Strategy
 
@@ -625,13 +678,17 @@ Planned rules:
 4. Give it a `version` of 1. A raw page records the version that read it, so whoever changes
    what a parser reads raises it, also when the change is in a shared reader or normalizer.
 
+5. For a property site, give the photos of each card with `readGallery` or `readStructuredImages`
+   (`src/services/photo-candidates.ts`), from the listing's own gallery only, and add the site's image
+   hosts to `CONFIG.photos.hosts`. Without hosts no photo is kept.
+
 See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) for a full walkthrough.
 
 ## Monitoring
 
 Besides `job_outcome`, the log shows queue counts every 30s, and every hour the product and home
 counts and how many raw pages have waited for more than a day. It also has one line for each
-collection that was judged, and one for each [run](#a-bad-run).
+collection that was judged, and two for each [run](#a-bad-run): `run_summary` and `run_photos`.
 
 ## Project Structure
 
@@ -646,6 +703,7 @@ extracto-storage-service/
 │   │   ├── page-processor.ts                  # processes the waiting pages
 │   │   ├── pass-loop.ts                       # one pass at a time, each minute or on request
 │   │   ├── job-outcome.service.ts             # extract, clean, save, log
+│   │   ├── listing-photos.service.ts          # which photos are permitted and kept
 │   │   ├── product-extractor.service.ts       # strategy orchestrator (products)
 │   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings)
 │   │   ├── extraction-strategies/             # falabella / generic / base
@@ -655,6 +713,7 @@ extracto-storage-service/
 │   ├── turso/                                 # client, migrations, stores
 │   ├── types/
 │   ├── index.ts                               # entry point
+│   ├── photo-takedown-cli.ts                  # takes down the photos of a home
 │   └── test-extraction.ts                     # manual extraction check
 └── k8s/
 ```

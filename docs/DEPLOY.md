@@ -332,6 +332,11 @@ encaja's view uses them. Releases don't touch it. To withdraw a source, set `wit
 records and run the command again. While the Pi is off, or can't reach Turso, a withdrawal doesn't
 reach encaja: withdraw the source there too.
 
+If an owner agreed to photos after the record's `startDate`, add a second record with `"photos": true` and
+its own `startDate`. Adding `photos` to the old record would allow photos from pages fetched before they
+agreed. To withdraw only the photos, take `photos` out of every record of the source: they leave encaja's
+view, and their addresses are deleted from Turso, within a minute of the file reaching the pod.
+
 ## Turning the scheduler on
 
 The scheduler is on (`replicas: 1` in `services/scheduler/k8s/deployment.yaml`), so it starts each
@@ -470,6 +475,34 @@ done
 Pass `--pages N` to change the default limit of 20 newest pages per site. The output holds only
 counts, sanitized class/attribute names, image host names and abstract size patterns — never paths,
 full addresses, alt text, listing ids or page text.
+
+## Taking photos down
+
+By home code, for example when an owner asks. Do the dry run first: it prints the photos on your terminal
+and changes nothing.
+
+```bash
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/photo-takedown-cli.js CODE 2 --dry-run
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/photo-takedown-cli.js CODE 2
+```
+
+The number is the photo's position in the view now. The next photo moves up, so running the command twice
+takes down two photos. Without a number it takes down every photo of the home. The photos
+[don't come back](../services/storage-service/README.md#taking-photos-down) when they are collected again.
+
+## Filling in photos from stored pages
+
+Usually not needed: the next run gives the photos of every listing that is still online. This adds only
+homes seen in the last 7 days that the next run misses. It sends no request to a site. Run it for one site
+at a time, once the site has image hosts in the code and a permission record with photos:
+
+```bash
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/reprocess-cli.js urbania.pe --all --dry-run
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/reprocess-cli.js urbania.pe --all
+```
+
+The other sites are `adondevivir.com`, `properati.com.pe` and `roommatesperu.com`. It fills in only pages
+fetched while photos were permitted, and only listings whose newest sighting is that page.
 
 ## Practising
 
