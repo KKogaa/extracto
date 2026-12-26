@@ -1,4 +1,3 @@
-import { CONFIG } from '../config';
 import type { PageOutcome, RawPageStore, WaitingPage } from '../raw-pages/raw-page-store';
 import { checkSize } from '../raw-pages/size-check';
 import type { JobOutcomeService } from './job-outcome.service';
@@ -6,10 +5,11 @@ import { PassLoop } from './pass-loop';
 
 export class PageProcessor extends PassLoop {
   constructor(
-    private readonly pages: Pick<RawPageStore, 'nextWaiting' | 'recordOutcome' | 'deleteOverLimit' | 'isFull'>,
-    private readonly outcomes: Pick<JobOutcomeService, 'recordFetched' | 'recordFailure'>
+    private readonly pages: Pick<RawPageStore, 'waitingJobIds' | 'waitingPage' | 'recordOutcome' | 'deleteOverLimit' | 'isFull'>,
+    private readonly outcomes: Pick<JobOutcomeService, 'recordFetched' | 'recordFailure'>,
+    private readonly checkTurso: () => Promise<unknown>
   ) {
-    super('Failed to read the waiting pages');
+    super('The waiting pages are tried again within a minute');
   }
 
   start(): void {
@@ -18,16 +18,12 @@ export class PageProcessor extends PassLoop {
   }
 
   protected async pass(): Promise<void> {
-    const failed: string[] = [];
-    for (let page = await this.nextAfter(failed); page; page = await this.nextAfter(failed)) {
-      if (!(await this.process(page))) failed.push(page.job.jobId);
+    for (const jobId of await this.pages.waitingJobIds()) {
+      if (this.stopped) return;
+      const page = await this.pages.waitingPage(jobId);
+      if (page && !(await this.process(page))) await this.checkTurso();
     }
     if (this.pages.isFull) await checkSize(this.pages);
-  }
-
-  private async nextAfter(failed: string[]): Promise<WaitingPage | null> {
-    if (this.stopped || failed.length === CONFIG.passes.maxFailures) return null;
-    return this.pages.nextWaiting(failed);
   }
 
   private async process(page: WaitingPage): Promise<boolean> {

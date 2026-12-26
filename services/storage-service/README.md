@@ -236,7 +236,7 @@ redis-cli HGET bull:fetch-queue:<id> failedReason
 | MongoDB can't be reached or is full | Jobs stay in Redis and are tried again every minute. The worker pauses when 20 are waiting |
 | MongoDB can't be reached when the service starts | The service stops, and Kubernetes starts it again until it can |
 | Turso can't be written | Pages stay `waiting` in MongoDB and are tried again every minute. Collecting goes on |
-| One page can't be stored in Turso | It stays `waiting` and the next ones are processed. A pass ends after three such pages, so three that Turso always refuses hold back the rest until they are fixed or expire |
+| One page can't be stored in Turso | It stays `waiting`, is tried again every minute, and the next ones are processed |
 | A page can't be read or has no listings | Its record says `failed` or `needs_review` and why, and the next page is processed |
 
 A completed job leaves Redis as soon as its page is in MongoDB's journal. A page leaves

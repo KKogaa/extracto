@@ -43,7 +43,13 @@ function silence(t: TestContext) {
   return { outcomes };
 }
 
-function setUp(t: TestContext, recordFetched?: JobOutcomeService['recordFetched'], limits = LIMITS) {
+const tursoAnswers = async () => {};
+
+function setUp(
+  t: TestContext,
+  recordFetched?: JobOutcomeService['recordFetched'],
+  { limits = LIMITS, checkTurso = tursoAnswers } = {},
+) {
   silence(t);
   const raw = fakeCollection();
   const store = new RawPageStore(raw.pages, raw.database, limits);
@@ -53,12 +59,12 @@ function setUp(t: TestContext, recordFetched?: JobOutcomeService['recordFetched'
     recordFetched:
       recordFetched ??
       (async ({ jobId }) => {
-        if (refused.has(jobId)) throw new Error('invented Turso outage');
+        if (refused.has(jobId)) throw new Error('invented refusal');
         processed.push(jobId);
         return COMPLETED;
       }),
     recordFailure: async () => {},
-  });
+  }, checkTurso);
   t.after(() => processor.stop());
   const states = () => raw.records().map(({ _id, state }) => [_id, state]);
   return { ...raw, store, processor, processed, refused, states };
@@ -72,7 +78,7 @@ async function setUpTurso(t: TestContext) {
   const raw = fakeCollection();
   const store = new RawPageStore(raw.pages, raw.database, LIMITS);
   const stores = [new TursoProductStore(client), new TursoHomeStore(client), new TursoCollectionStore(client)] as const;
-  const processor = new PageProcessor(store, new JobOutcomeService(...stores));
+  const processor = new PageProcessor(store, new JobOutcomeService(...stores), () => client.execute('SELECT 1'));
   t.after(() => processor.stop());
   const rowsOf = async (table: string) => (await client.execute(`SELECT * FROM ${table}`)).rows.map((row) => ({ ...row }));
   const rows = async () => ({
@@ -218,22 +224,35 @@ test('a refused page stays waiting, the next is processed, and it is tried again
   assert.deepEqual(states(), [['a', 'completed'], ['b', 'completed']]);
 });
 
-test('an outage ends the pass after three refused pages', async (t) => {
-  const tried: string[] = [];
-  const { store, processor, states } = setUp(t, async ({ jobId }) => {
-    tried.push(jobId);
-    throw new Error('invented Turso outage');
-  });
+test('pages that Turso always refuses never hold back the ones behind them', async (t) => {
+  const { store, processor, processed, refused } = setUp(t);
   for (const number of [1, 2, 3, 4, 5]) await store.save(page(String(number), { fetchedAt: day(number) }));
+  for (const jobId of ['1', '2', '3', '4']) refused.add(jobId);
 
   await processor.run();
 
-  assert.deepEqual(tried, ['1', '2', '3']);
-  assert.deepEqual(new Set(states().map(([, state]) => state)), new Set(['waiting']));
+  assert.deepEqual(processed, ['5']);
+});
+
+test('a pass ends at the first page when Turso does not answer', async (t) => {
+  const outage = new Error('invented Turso outage');
+  const tried: string[] = [];
+  const recordFetched = async ({ jobId }: FetchResult) => {
+    tried.push(jobId);
+    throw outage;
+  };
+  const { store, processor, states } = setUp(t, recordFetched, { checkTurso: () => Promise.reject(outage) });
+  await store.save(page('a', { fetchedAt: day(1) }));
+  await store.save(page('b', { fetchedAt: day(2) }));
+
+  await assert.rejects(processor.run(), outage);
+
+  assert.deepEqual(tried, ['a']);
+  assert.deepEqual(states(), [['a', 'waiting'], ['b', 'waiting']]);
 });
 
 test('a full store makes room as soon as its pages are processed', async (t) => {
-  const { store, processor, records } = setUp(t, undefined, { ...LIMITS, maxGb: 1e-9 });
+  const { store, processor, records } = setUp(t, undefined, { limits: { ...LIMITS, maxGb: 1e-9 } });
   await store.save(page('a'));
   await store.deleteOverLimit();
   assert.equal(store.isFull, true);

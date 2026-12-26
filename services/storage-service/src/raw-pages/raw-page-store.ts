@@ -31,12 +31,7 @@ export interface RawPageRecord {
   processedAt?: Date;
 }
 
-type IndexKeys = { state: 1; fetchedAt: 1 } | { state: 1; storedAt: 1; compressedSize: 1 } | { storedAt: 1 };
-
-interface WaitingPages {
-  state: 'waiting';
-  _id: { $nin: readonly string[] };
-}
+type IndexKeys = { state: 1; fetchedAt: 1; _id: 1 } | { state: 1; storedAt: 1; compressedSize: 1 } | { storedAt: 1 };
 
 interface PagesWithContent<State> {
   state: { $in: readonly State[] };
@@ -51,7 +46,11 @@ export interface RawPageCollection {
     update: { $setOnInsert: RawPageRecord } | { $set: Partial<RawPageRecord> },
     options?: { upsert: boolean }
   ): Promise<unknown>;
-  findOne(filter: WaitingPages, options: { sort: { fetchedAt: 1 } }): Promise<RawPageRecord | null>;
+  find(
+    filter: { state: 'waiting' },
+    options: { sort: { fetchedAt: 1; _id: 1 }; projection: { _id: 1 } }
+  ): { toArray(): Promise<Pick<RawPageRecord, '_id'>[]> };
+  findOne(filter: { _id: string; state: 'waiting' }): Promise<RawPageRecord | null>;
   countDocuments(filter: { state: 'waiting'; fetchedAt: { $lt: Date } }): Promise<number>;
   findOneAndDelete(
     filter: PagesWithContent<ProcessedState>,
@@ -108,7 +107,7 @@ export class RawPageStore {
 
   async prepare(): Promise<void> {
     await this.withinDeadline('expiry', () => this.setExpiry());
-    await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, fetchedAt: 1 }));
+    await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, fetchedAt: 1, _id: 1 }));
     await this.withinDeadline('index', () => this.pages.createIndex({ state: 1, storedAt: 1, compressedSize: 1 }));
   }
 
@@ -141,10 +140,14 @@ export class RawPageStore {
     );
   }
 
-  async nextWaiting(skippedJobIds: readonly string[] = []): Promise<WaitingPage | null> {
-    const record = await this.withinDeadline('read', () =>
-      this.pages.findOne({ state: 'waiting', _id: { $nin: skippedJobIds } }, { sort: { fetchedAt: 1 } })
-    );
+  async waitingJobIds(): Promise<string[]> {
+    const oldestFirst = { sort: { fetchedAt: 1, _id: 1 }, projection: { _id: 1 } } as const;
+    const records = await this.withinDeadline('list', () => this.pages.find({ state: 'waiting' }, oldestFirst).toArray());
+    return records.map(({ _id }) => _id);
+  }
+
+  async waitingPage(jobId: string): Promise<WaitingPage | null> {
+    const record = await this.withinDeadline('read', () => this.pages.findOne({ _id: jobId, state: 'waiting' }));
     return record && toWaitingPage(record);
   }
 

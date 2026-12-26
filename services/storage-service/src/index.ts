@@ -50,7 +50,7 @@ async function main() {
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
     const outcomes = new JobOutcomeService(productStore, homeStore, new TursoCollectionStore(client));
-    const processor = new PageProcessor(rawPages, outcomes);
+    const processor = new PageProcessor(rawPages, outcomes, () => client.execute('SELECT 1'));
     const queueListener = new QueueListenerService(outcomes, rawPages, () => processor.request());
     running.processor = processor;
     running.queueListener = queueListener;

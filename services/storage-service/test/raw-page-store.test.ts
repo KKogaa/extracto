@@ -75,7 +75,7 @@ test('screenshots, headers and action results are not saved', async () => {
       actionResults: [{ success: true, action: { type: 'click' }, data: 'invented-result', duration: 1 }],
     })
   );
-  const waiting = await store.nextWaiting();
+  const waiting = await store.waitingPage('a');
   assert.ok(waiting?.kind === 'readable');
 
   assert.deepEqual(Object.keys(records()[0]).sort(), [
@@ -93,34 +93,25 @@ test('saving a job again keeps one record and its state', async () => {
 
   assert.equal(records().length, 1);
   assert.equal(records()[0].state, 'completed');
-  assert.equal(await store.nextWaiting(), null);
+  assert.deepEqual(await store.waitingJobIds(), []);
+  assert.equal(await store.waitingPage('a'), null);
 });
 
-test('waiting pages are read oldest fetchedAt first, as they were saved', async () => {
+test('waiting pages are listed oldest fetchedAt first and read as they were saved', async () => {
   const { store } = newStore();
   const newer = page('newer', { fetchedAt: day(3) });
   const older = page('older', { fetchedAt: day(2), statusCode: undefined, extractedData: undefined });
   await store.save(newer);
   await store.save(older);
 
-  const first = await store.nextWaiting();
-  await store.recordOutcome('older', COMPLETED);
-  const second = await store.nextWaiting();
+  assert.deepEqual(await store.waitingJobIds(), ['older', 'newer']);
+  const first = await store.waitingPage('older');
+  const second = await store.waitingPage('newer');
 
   const { url } = older;
   assert.deepEqual(first, { kind: 'readable', job: { jobId: 'older', url, collection: undefined }, result: older });
   assert.ok(second?.kind === 'readable');
   assert.deepEqual(second.result, newer);
-});
-
-test('a skipped page is passed over and stays waiting', async () => {
-  const { store } = newStore();
-  await store.save(page('older', { fetchedAt: day(1) }));
-  await store.save(page('newer', { fetchedAt: day(2) }));
-
-  assert.equal((await store.nextWaiting(['older']))?.job.jobId, 'newer');
-  assert.equal(await store.nextWaiting(['older', 'newer']), null);
-  assert.equal((await store.nextWaiting())?.job.jobId, 'older');
 });
 
 test('a waiting page that cannot be read says why, without its content', async () => {
@@ -131,7 +122,7 @@ test('a waiting page that cannot be read says why, without its content', async (
 
   for (const [content, kind] of [[Buffer.from('invented text'), 'Error'], [gzipSync('<p>invented'), 'SyntaxError']] as const) {
     await pages.updateOne({ _id: 'a' }, { $set: { content: new Binary(content) } });
-    assert.deepEqual(await store.nextWaiting(), { ...unreadable, reason: `The stored page can't be read: ${kind}` });
+    assert.deepEqual(await store.waitingPage('a'), { ...unreadable, reason: `The stored page can't be read: ${kind}` });
   }
 });
 
@@ -178,7 +169,7 @@ test('a page too large for one document waits without its content, and says why 
   assert.equal(record.content, undefined);
   assert.equal(record.state, 'waiting');
   assert.ok(record.compressedSize > 16 * 1024 * 1024);
-  assert.deepEqual(await store.nextWaiting(), {
+  assert.deepEqual(await store.waitingPage('big'), {
     kind: 'unreadable',
     job: { jobId: 'big', url: 'https://pages.invalid/big', collection: undefined },
     statusCode: 200,
@@ -294,7 +285,8 @@ test('a page kept without its content does not count towards the limit and is no
 
 const calls: [string, (store: RawPageStore) => Promise<unknown>][] = [
   ['save', (store) => store.save(page('a'))],
-  ['read', (store) => store.nextWaiting()],
+  ['list', (store) => store.waitingJobIds()],
+  ['read', (store) => store.waitingPage('a')],
   ['count', (store) => store.countWaiting(day(1))],
   ['outcome', (store) => store.recordOutcome('a', COMPLETED)],
   ['expiry', (store) => store.prepare()],
@@ -306,6 +298,7 @@ function storeThat(answer: () => Promise<never>): RawPageStore {
     collectionName: 'raw_pages',
     createIndex: answer,
     updateOne: answer,
+    find: () => ({ toArray: answer }),
     findOne: answer,
     countDocuments: answer,
     findOneAndDelete: answer,

@@ -35,11 +35,16 @@ export function fakeCollection() {
         write(update.$setOnInsert);
       }
     },
-    async findOne({ state, _id }) {
-      const matches = [...documents.values()]
-        .map(read)
-        .filter((record) => record.state === state && !_id.$nin.includes(record._id));
-      return matches.sort((a, b) => a.fetchedAt.getTime() - b.fetchedAt.getTime())[0] ?? null;
+    find: ({ state }) => ({
+      async toArray() {
+        const matches = [...documents.values()].map(read).filter((record) => record.state === state);
+        return matches.sort((a, b) => a.fetchedAt.getTime() - b.fetchedAt.getTime()).map(({ _id }) => ({ _id }));
+      },
+    }),
+    async findOne({ _id, state }) {
+      const stored = documents.get(_id);
+      const record = stored && read(stored);
+      return record?.state === state ? record : null;
     },
     async countDocuments({ state, fetchedAt }) {
       const records = [...documents.values()].map(read);

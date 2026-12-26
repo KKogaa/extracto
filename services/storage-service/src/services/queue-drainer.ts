@@ -40,7 +40,7 @@ export class QueueDrainer extends PassLoop {
         await this.outcomes.recordFailure(job.data, 'The completed job holds no result');
       }
       await job.remove();
-      console.log(`Job ${id} removed from queue`);
+      console.log(`Job ${job.data.jobId} removed from queue`);
       this.onPageSaved();
       return true;
     } catch (error) {

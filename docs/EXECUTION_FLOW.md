@@ -51,7 +51,7 @@ Service, which also records the pages of failed jobs. Links are delisted only by
 ## Log output
 
 ```
-Job 1 removed from queue
+Job job-1 removed from queue
 {"event":"job_outcome","jobId":"job-1","url":"https://shop.example.org/phones","state":"completed","reason":null,"statusCode":200,"saved":48,"rejections":[]}
 ```
 
