@@ -46,6 +46,7 @@ export const CONFIG = {
     confirmedNextLinkHosts: ['urbania.pe'],
   },
   telegramAlert: {
+    apiUrl: 'https://api.telegram.org',
     botToken: process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN || '',
     chatId: process.env.RUN_ALERT_TELEGRAM_CHAT_ID || '',
     timeoutMs: 9_000,

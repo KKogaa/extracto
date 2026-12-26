@@ -11,12 +11,11 @@ export class LogAlertChannel implements AlertChannel {
 }
 
 export interface TelegramSettings {
+  apiUrl: string;
   botToken: string;
   chatId: string;
   timeoutMs: number;
 }
-
-const TELEGRAM_API_URL = 'https://api.telegram.org';
 
 export class TelegramAlertChannel implements AlertChannel {
   constructor(
@@ -30,9 +29,9 @@ export class TelegramAlertChannel implements AlertChannel {
   }
 
   private async post(text: string): Promise<Response> {
-    const { botToken, chatId, timeoutMs } = this.settings;
+    const { apiUrl, botToken, chatId, timeoutMs } = this.settings;
     try {
-      return await this.request(`${TELEGRAM_API_URL}/bot${botToken}/sendMessage`, {
+      return await this.request(`${apiUrl}/bot${botToken}/sendMessage`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ chat_id: chatId, text }),

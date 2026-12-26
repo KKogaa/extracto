@@ -20,6 +20,10 @@ test('under npm test the database is in memory, and the raw page settings come f
   );
   process.chdir(folder);
 
+  // A real token exported in the shell must not reach a failing assertion's output.
+  delete process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN;
+  delete process.env.RUN_ALERT_TELEGRAM_CHAT_ID;
+
   const { CONFIG } = await import('../src/config');
 
   assert.equal(process.env.DOTENV_WAS_READ, 'yes');
@@ -39,8 +43,9 @@ test('under npm test the database is in memory, and the raw page settings come f
     confirmedNextLinkHosts: ['urbania.pe'],
   });
   assert.deepEqual(CONFIG.telegramAlert, {
-    botToken: process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN,
-    chatId: process.env.RUN_ALERT_TELEGRAM_CHAT_ID,
+    apiUrl: 'https://api.telegram.org',
+    botToken: 'invented-token',
+    chatId: '42',
     timeoutMs: 9_000,
   });
   assert.deepEqual(CONFIG.runCheck, {

@@ -4,7 +4,7 @@ import { inspect } from 'node:util';
 import { createAlertChannel } from '../src/services/alert-channel';
 import type { RunAlert } from '../src/services/run-verdict';
 
-const SETTINGS = { botToken: 'invented-token', chatId: '42', timeoutMs: 1_000 };
+const SETTINGS = { apiUrl: 'https://api.telegram.org', botToken: 'invented-token', chatId: '42', timeoutMs: 1_000 };
 
 const ALERT: RunAlert = {
   site: 'one.example.test',
