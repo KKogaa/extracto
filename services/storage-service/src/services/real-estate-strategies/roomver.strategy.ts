@@ -94,11 +94,13 @@ export class RoomverStrategy implements ExtractionStrategy {
         };
         if (SOMEONE_LOOKING.test(plain(title))) return source;
 
+        const address = card.find('address.item-address').first().text();
         return {
           ...source,
           operation: 'rent',
           price: readMonthlySoles(card.find('span.item-price').first().text()),
-          district: districtOf(card.find('address.item-address').first().text(), districtSlug),
+          district: districtOf(address, districtSlug),
+          address,
           title,
         };
       });

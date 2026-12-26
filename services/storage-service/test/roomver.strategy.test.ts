@@ -55,6 +55,7 @@ test('reads every fact the page labels', () => {
       visitorsAllowed: false,
       smokingAllowed: false,
       sharedAreas: null,
+      address: null,
       addressKey: null,
     },
   ]);
@@ -85,10 +86,14 @@ test('reads the cards of a district page', () => {
   ]);
 });
 
-test('takes the district from the page, spelled as in the address when it is there', () => {
+test('takes the district and address from the district page', () => {
   const { listings } = extract(DISTRICT_PAGE, DISTRICT);
 
   assert.deepEqual(listings.map(({ district }) => district), ['Válle Inventado', 'Valle Inventado']);
+  assert.deepEqual(
+    listings.map(({ address }) => address),
+    ['Calle Imaginaria 123, Válle Inventado, Lima', 'Calle Imaginaria 456'],
+  );
 });
 
 test('spells a district with its accents when the address does not name it', () => {

@@ -35,6 +35,7 @@ const listing = (facts: Partial<RealEstateListing> = {}): RealEstateListing => (
   visitorsAllowed: null,
   smokingAllowed: null,
   sharedAreas: null,
+  address: null,
   addressKey: 'key-of-unit-502',
   ...facts,
 });
@@ -475,4 +476,28 @@ test('correcting only home facts does not emit a redundant link update', () => {
 
   assert.equal(writes.changedHomes[0].bedrooms, 2);
   assert.deepEqual(writes.changedLinks, []);
+});
+
+test('keeps a stored address when a later listing omits it, and lets the lead link replace it', () => {
+  const [single] = homesAfter(plan([], 1, listing({ address: 'Av. Ejemplo 123' })));
+  const [afterSilence] = plan([single], 2, listing({ address: null })).changedHomes;
+  assert.equal(afterSilence.address, 'Av. Ejemplo 123');
+
+  const [shared] = homesAfter(plan([single], 2, elsewhere({ address: 'Av. Otra 456' })));
+  assert.equal(shared.address, 'Av. Ejemplo 123');
+
+  const [empty] = homesAfter(plan([], 1, listing({ address: null })));
+  const [filledByOther] = homesAfter(plan([empty], 2, elsewhere({ address: 'Av. Otra 456' })));
+  assert.equal(filledByOther.address, 'Av. Otra 456');
+
+  const [replacedByLead] = plan([filledByOther], 3, listing({ address: 'Av. Lead 789' })).changedHomes;
+  assert.equal(replacedByLead.address, 'Av. Lead 789');
+});
+
+test('matches and splits homes the same way regardless of readable address spelling', () => {
+  const [home] = homesAfter(plan([], 1, listing({ address: 'Av. Ejemplo 123' })));
+  const writes = plan([home], 2, elsewhere({ address: 'Avenida Ejemplo Nro. 123' }));
+
+  assert.equal(writes.newHomes.length, 0);
+  assert.equal(writes.changedHomes[0].links.length, 2);
 });

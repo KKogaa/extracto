@@ -188,7 +188,7 @@ function nextFacts(
   stated: OfferFacts,
   { leads, shared, cardOnly }: { leads: boolean; shared: boolean; cardOnly?: true },
 ): OfferFacts {
-  if (!shared && !cardOnly) return stated;
+  if (!shared && !cardOnly) return { ...stated, address: stated.address ?? home.address };
   const [preferred, other] = leads ? [stated, home] : [home, stated];
   const facts = fillMissing(preferred, other);
   if (!isRoomLike(facts)) return facts;

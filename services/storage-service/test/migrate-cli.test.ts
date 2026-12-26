@@ -21,7 +21,7 @@ test('a local database is migrated and the versions are printed', async (t) => {
   await runMigrateCli([], config, create, log);
 
   assert.deepEqual(lines, [
-    'Database local: applied versions: 1, 2, 3, 5, 6',
+    'Database local: applied versions: 1, 2, 3, 4, 5, 6',
     'Database local: applied versions: none, already up to date',
   ]);
 });
@@ -41,5 +41,5 @@ test('with --remote the host is printed and the token is not', async (t) => {
   await runMigrateCli(['--remote'], REMOTE, create, log);
 
   assert.deepEqual(create.mock.calls[0].arguments, [REMOTE]);
-  assert.deepEqual(lines, ['Database invented-db.invalid: applied versions: 1, 2, 3, 5, 6']);
+  assert.deepEqual(lines, ['Database invented-db.invalid: applied versions: 1, 2, 3, 4, 5, 6']);
 });

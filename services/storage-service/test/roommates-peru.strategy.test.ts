@@ -59,6 +59,7 @@ test('reads every fact the page labels', () => {
       visitorsAllowed: true,
       smokingAllowed: false,
       sharedAreas: ['kitchen', 'living_room', 'laundry'],
+      address: null,
       addressKey: null,
     },
   ]);

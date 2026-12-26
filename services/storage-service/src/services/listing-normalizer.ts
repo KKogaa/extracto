@@ -5,7 +5,7 @@ import { detectRental, type AdvertText } from './roommate-detector';
 
 export type RejectionReason = 'no stable id' | 'no link of its own' | 'no price, area or bedrooms';
 type RoomFacts = RealEstateListing & { roomAreaM2: number | null };
-type AddressFacts = RoomFacts & { address: string | null };
+type AddressFacts = RoomFacts & { rawAddress: string | null };
 type ListingFacts = AddressFacts & AdvertText & { rentalStated: boolean };
 type SharedArea = NonNullable<RealEstateListing['sharedAreas']>[number];
 type Bill = NonNullable<RealEstateListing['billsCovered']>[number];
@@ -52,10 +52,12 @@ const SHARED_AREAS: Options<SharedArea> = {
 
 const MAX_DISTRICT_LENGTH = 60;
 const MAX_SHORT_TEXT_LENGTH = 40;
+const MAX_ADDRESS_LENGTH = 300;
 const CONTACT_DIGITS = 6;
 const NUMBER_TEXT = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/;
 const ISO_DATE = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/;
 const LINK_OR_EMAIL = /@|:\/\/|www\.|\S\.\p{L}{2,}/iu;
+const PHONE_NUMBER = /\p{Nd}(?:[\s()./-]*\p{Nd}){5,}/u;
 
 export function normalizeListings(candidates: ListingCandidate[]): {
   listings: RealEstateListing[];
@@ -127,7 +129,8 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     sharedAreas: readOptions(SHARED_AREAS, candidate.sharedAreas),
     addressKey: null,
     ...(candidate.cardOnly === true && { cardOnly: true }),
-    address: readText(candidate.address),
+    address: readAddress(candidate.address),
+    rawAddress: readText(candidate.address),
     roomAreaM2: readPositive(candidate.roomAreaM2),
     rentalStated: readOption(RENTAL_UNITS, candidate.rentalUnit) !== null || rental.roommateOption !== null,
     category: readText(candidate.category),
@@ -167,8 +170,10 @@ function fillRental({ rentalStated, category, title, description, ...facts }: Li
   return rentalStated ? facts : { ...facts, ...detectRental({ category, title, description }) };
 }
 
-function fillAddressKey({ address, ...facts }: AddressFacts): RoomFacts {
-  return facts.rentalUnit === 'whole_home' ? { ...facts, addressKey: addressKey(address, facts.district) } : facts;
+function fillAddressKey({ rawAddress, ...facts }: AddressFacts): RoomFacts {
+  return facts.rentalUnit === 'whole_home'
+    ? { ...facts, addressKey: addressKey(rawAddress, facts.district) }
+    : facts;
 }
 
 function applyRoomRule({ roomAreaM2, ...listing }: RoomFacts): RealEstateListing {
@@ -261,6 +266,12 @@ function readDate(value: unknown): string | null {
   if (!day) return null;
   const date = new Date(day);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day) ? day : null;
+}
+
+function readAddress(value: unknown): string | null {
+  const text = readText(value, MAX_ADDRESS_LENGTH);
+  if (text === null || LINK_OR_EMAIL.test(text) || PHONE_NUMBER.test(text)) return null;
+  return text;
 }
 
 function readTextWithoutContact(value: unknown): string | null {
