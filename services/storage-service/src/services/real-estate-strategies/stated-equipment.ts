@@ -80,7 +80,7 @@ const GOES_ON = [
   'disponible(?= (?:desde|ya|inmediat[ao]|para|en)\\b|,|$)',
 ].join('|');
 const AFTER_YES = new RegExp(
-  `^(?:$|: ?(?:si|refrigeradora|lavadora|cama|sofa|muebles)\\b|, (?!no,)| - (?!no\\b)| si(?:$|,)| (?:#|\\d|s/|us\\$|\\$)| a (?:estrenar|pasos|\\d|una?|media)\\b| en ${PLACE}\\b| (?:${GOES_ON}|${DISTRICT})(?![a-z\\d]))`,
+  `^(?:$|: ?(?:si(?! (?:se|es|el|la|lo)\\b)|(?:refrigeradora|lavadora|cama|sofa|muebles)(?! no\\b))\\b|, (?!no,)| - (?!no\\b)| si(?:$|,)| (?:#|\\d|s/|us\\$|\\$)| a (?:estrenar|pasos|\\d|una?|media)\\b| en ${PLACE}\\b| (?:${GOES_ON}|${DISTRICT})(?![a-z\\d]))`,
 );
 const AFTER_NO = new RegExp(`^(?:$|,| ni | y sin | con | #| en (?:alquiler|renta|${DISTRICT})\\b)`);
 const NOT_INCLUDED_AFTER = /^ no (?:(?:estan? )?incluid[oa]s?|se incluyen?)(?:$|,)/;
@@ -92,8 +92,8 @@ const DOUBT = new RegExp(
     String.raw`\?|\bopcion|\bposibilidad|\bsemi|\bparcial(?:mente)?\b|\b(?:medio|casi|medianamente|en parte|para ser) (?:amob|amueb)`,
     String.raw`\b(?!100 ?%)\d+ ?% (?:amob|amueb)|\ba medias\b|\bcosto\b|\d mas\b|\bvaci[oa]\b|\b[ou] no\b`,
     String.raw`\bpued[eo]n?\b|\bpodria|\bsi (?:lo )?(?:desea|prefiere|requiere|necesita|gusta|quiere)`,
-    String.raw`\ba (?:eleccion|tratar)\b|\bnegocia|\bconsult|\b(?:a|bajo|segun|previo|mediante) (?:pedido|solicitud|requerimiento|acuerdo|contrato|coordinacion)\b|\bdepend|\badicional|\bextra\b`,
-    String.raw`\bse vend|\bvendo\b|\bventa de\b|\bproxima|\ben caso\b|\b(?:excepto|salvo|menos|falta)\b|lad[oa],? (?:solo|solamente|unicamente) (?:(?:en|el|la) )*(?:sala|cocina|comedor|dormitorio|cuarto|bano)|\bno$`,
+    String.raw`\ba (?:eleccion|tratar)\b|\bnegocia|\bconsult|\b(?:a|bajo|segun|previo|mediante) (?:pedido|solicitud|requerimiento|acuerdo|contrato|coordinacion)\b|lad[oa],? (?:previ[oa]|segun|a coordinar|a peticion|por acordar|se coordina)\b|\bmuebles a coordinar|\bcoordinar (?:los )?muebles|\bdepend|\badicional|\bextra\b`,
+    String.raw`\bse vend|\bvendo\b|\bventa de\b|\bproxima|\ben caso\b|\b(?:excepto|salvo|menos|falta)\b|lad[oa],? (?:solo|solamente|unicamente) (?:(?:en|el|la|los|las|una?|muebles|de) )*(?:sala|living|cocina|comedor|dormitorio|habitacion|cuarto|bano|closet|cama)|\bno$`,
   ].join('|'),
 );
 const DENIED_HEADING = /\b(?:sin|no)\b/;
@@ -130,7 +130,7 @@ function sentencesOf(text: string): string[] {
   const whole = text
     .replace(/<[^<>]*>/g, '\n')
     .replace(/(?<=lad[oa]):[\s•*✓✔–-]+/gi, ': ')
-    .replace(/(?<![\s•*✓✔|.–-])[\s•*✓✔|.–-]+(no|opcional|parcial|parcialmente)\s*(?=$|[\n.,;|])/gi, ' $1')
+    .replace(/(?<![\s•*✓✔|.!;("–-])[\s•*✓✔|.!;("–-]+(no|opcional|parcial|parcialmente|semi|solo cocina|a consultar|a pedido)[\s!)"]*(?=$|[\n.,;|])/gi, ' $1')
     .replace(/\b(dpto|depto|dep|nro|s\/)\./gi, '$1')
     .replace(/\.{2,}/g, '…')
     .replace(/\?/g, '?\n')

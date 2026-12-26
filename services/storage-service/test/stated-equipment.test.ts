@@ -273,6 +273,21 @@ const NOT_STATED = [
   'Amoblado | No',
   'Departamento amoblado, a requerimiento',
   'Departamento amoblado, solamente cocina',
+  'Departamento amoblado, solo los dormitorios',
+  'Departamento amoblado, solo una habitación',
+  'Departamento amoblado, previa solicitud',
+  'Departamento amoblado, previo pago',
+  'Departamento amoblado, según se acuerde',
+  'Departamento amoblado, a coordinar',
+  'Departamento amoblado, muebles a coordinar',
+  'Amoblado: cama no incluida',
+  'Amoblado: si se requiere',
+  'Amoblado\n(No)',
+  'Amoblado\nNo!',
+  'Amoblado\nSemi',
+  'Amoblado\nSolo cocina',
+  'Amoblado; No',
+  'Amoblado. A pedido.',
 ];
 
 const EXPECTED: [furnished: boolean | undefined, texts: string[]][] = [
