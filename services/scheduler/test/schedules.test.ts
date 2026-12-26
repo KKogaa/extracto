@@ -5,7 +5,7 @@ import { mock, test } from 'node:test';
 import cron from 'node-cron';
 import { ApiClientService } from '../src/services/api-client.service';
 import { ExecutorService } from '../src/services/executor.service';
-import type { CollectionPage, ScrapeSchedule } from '../src/types/schedule.types';
+import type { CollectionPage, PageRequest, ScrapeSchedule } from '../src/types/schedule.types';
 
 const SCHEDULES = join(__dirname, '../src/schedules');
 const LIMA_DISTRICTS = 43;
@@ -30,9 +30,15 @@ const submissions = async (schedule: ScrapeSchedule) => {
 
   log.mock.restore();
   submit.mock.restore();
-  return submit.mock.calls.map(({ arguments: args }) => {
-    const [url, , , collection] = args as unknown as [string, unknown, unknown, CollectionPage];
-    return { url, ...collection };
+  return submit.mock.calls.flatMap(({ arguments: args }) => {
+    const [url, , , collection, nextPages] = args as unknown as [
+      string,
+      unknown,
+      unknown,
+      CollectionPage,
+      PageRequest[] | undefined,
+    ];
+    return [{ url, ...collection }, ...(nextPages ?? []).map((page) => ({ url: page.url, ...page.collection }))];
   });
 };
 const urlsOf = async (id: string) => (await submissions(shipped.find((schedule) => schedule.id === id)!)).map(({ url }) => url);

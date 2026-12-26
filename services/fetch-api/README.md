@@ -101,11 +101,22 @@ listings. A wrong field is answered with `400`.
 }
 ```
 
+The job's id is made from `search`, `startedAt` and `page`, so the same page of a run
+submitted again adds nothing while the first job is still in Redis.
+
+A page that times out while loading is tried again after 60 seconds, at most twice more. No
+other failure is retried, and a refusal never is.
+
 - `search`: a URL on the same host as `url`
 - `startedAt`: when the run started, the same for all its pages, not in the future
 - `page`, `pages`: this page's number, and how many pages the run submits
 - `pageParam`: if the search has pages, the page's query parameter, or the path of a page with
   `{{page}}` for its number
+
+`nextPages` is optional. It carries the remaining pages of the same search so the storage service
+can post them one after the other while the search continues. It must be an array and requires
+`collection` (otherwise `400`). An empty `nextPages` is omitted from the queued job. Each page in
+`nextPages` is validated and checked for permission when it is posted to `POST /fetch`.
 
 ### Check Job Status
 

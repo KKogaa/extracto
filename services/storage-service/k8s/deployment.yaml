@@ -51,6 +51,14 @@ spec:
               key: MONGO_INITDB_ROOT_PASSWORD
         - name: NODE_ENV
           value: "production"
+        - name: FETCH_API_URL
+          value: "http://extracto-fetch-api.extracto.svc.cluster.local:3000"
+        - name: RUN_ALERT_FAILED_SHARE
+          value: "0.5"
+        - name: RUN_ALERT_NEW_HOMES_SHARE
+          value: "0.2"
+        - name: RUN_ALERT_DEADLINE_HOURS
+          value: "6"
         - name: PERMISSION_RECORDS_PATH
           value: "/etc/extracto/permissions.json"
         volumeMounts:

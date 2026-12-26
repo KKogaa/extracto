@@ -2,6 +2,8 @@ import { initial } from './001-initial';
 import { collections } from './002-collections';
 import { encajaHomes } from './003-encaja-homes';
 import { homeAddress } from './004-home-address';
+import { collectionPageCounts } from './005-collection-page-counts';
+import { runSummaries } from './006-run-summaries';
 
 export interface Migration {
   version: number;
@@ -9,4 +11,11 @@ export interface Migration {
   statements: string[];
 }
 
-export const MIGRATIONS: Migration[] = [initial, collections, encajaHomes, homeAddress];
+export const MIGRATIONS: Migration[] = [
+  initial,
+  collections,
+  encajaHomes,
+  homeAddress,
+  collectionPageCounts,
+  runSummaries,
+];

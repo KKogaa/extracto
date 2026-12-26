@@ -95,31 +95,72 @@ latest **complete** collections of a search it was found in, unless another sear
 found in had a run in that time that is not complete: the link may be on a page that run did
 not read. It becomes active again, with its history, as soon as it is stored again.
 
-A collection is judged once, when all its pages have arrived. It is complete only when:
+A collection is judged once, when its run reaches its end (or when all pages of a legacy job
+without `nextPages` have arrived). For sequential runs, storage-service records each page and
+asks fetch-api for the next page in `nextPages` only while the run should continue. It stops at
+once when:
+
+- a page returns an empty result or only repeats listings already seen in the run;
+- a page after the first ended at page 1;
+- a site answers with a 4xx status (except 404 after page 1, which counts as empty);
+- two pages in a row fail with a problem and no listings (a single failed page is skipped and the
+  run asks for the next page);
+- the next page is refused by fetch-api (`page N was not accepted: ...`);
+- the run reaches its last queued page (`pages`).
+
+It is complete only when:
 
 - no page failed, was unreadable, was redirected away from the search, or held a listing
   without an id or link, or a structured data block that is not valid JSON;
+- no page after the first ended at page 1;
 - it starts at page 1 or 0, reaches a page with no link to a next one, and also read the page
   after that one, which shows nothing new;
 - every page up to that one shows some new listing, and no later page does.
 
+**One-page districts:** when page 1 (or 0) has listings, no problem and no next link, and page 2
+has no next link:
+
+- if page 2 is empty with no problem, the collection is `complete` on any site;
+- if page 2 only repeats page 1 (with no problem other than `page 2 ended at page 1`), it is
+  `complete` on Urbania (`urbania.pe` and its subdomains) only, and `incomplete` on other sites
+  with `page 2 is page 1 again, and the next links of this site are not confirmed`.
+
 Anything else is `incomplete`, with the reason. A run whose pages don't all arrive stays
-`open`. Neither one delists anything, counts as a miss or resets the count. A page submitted
-without a collection still saves its listings, but never counts.
+`open` until 24 hours after it started; an hourly sweep then closes it as `incomplete` with
+`the run did not finish within 24 hours; last page recorded: N` (`none` without rows), deletes
+closed runs' page rows and never delists. Neither `incomplete` nor `open` delists anything, counts
+as a miss or resets the count. A page submitted without a collection still saves its listings, but
+never counts.
+
+When a collection is closed, `collections` also records `pages_expected`, `pages_failed` and
+`pages_missing` (all `NULL` while open and for runs judged before migration
+`005-collection-page-counts`):
+
+- `pages_expected`: pages the run had to ask for, including the one read past the end (pages 5–10
+  of a run that stopped at page 4 are not included; `pages` is only the limit).
+- `pages_failed`: pages with a problem, and empty or repeated pages where new listings were due
+  (a first page, or one a next link promised). A last page that is page 1 again after a page with
+  no next link does not count.
+- `pages_missing`: `1` when the next page was not accepted or never arrived, otherwise `0`.
 
 ```sql
-SELECT started_at, state, reason FROM collections WHERE search = '<baseUrl>' ORDER BY started_at DESC;
+SELECT started_at, state, reason, pages_expected, pages_failed, pages_missing
+FROM collections WHERE search = '<baseUrl>' ORDER BY started_at DESC;
 ```
 
 | `reason` | Usual cause |
 |---|---|
 | `page N: …` | The page failed; the text says why |
+| `page N: page N ended at page 1` | The site does not serve page N at the address asked for, or sends a page past the end to page 1 |
+| `page N is page 1 again, and the next links of this site are not confirmed` | One-page district whose page 2 repeated page 1 on a site other than Urbania |
+| `page N was not accepted: …` | fetch-api refused the next page with a 4xx answer |
+| `the run did not finish within 24 hours; last page recorded: N` | A failure event or next page never arrived within 24 hours |
 | `starts at page N` | `startPage` is above 1 |
 | `page N links to a next page` | The search has more pages than `endPage`, or a one-page run has a filter link with a number |
 | `page N: 1 listings with no stable id` | A listing without an id, or a structured data block that is not valid JSON |
 | `the run stops at page N, so the search may have more` | The search ends on the last page the run may read, or the run has one page |
 | `page 1 shows no next page` | The site's next links are not recognised, or the search now fits on one page |
-| `page N shows no new listings` | A block page, or the site ignores `pageParam` |
+| `page N shows no new listings` | A block page, an empty page while the previous page linked to a next one, or the site ignores `pageParam` |
 | `page N shows new listings after the last page, M` | Page M was cut short, or its next link was missed |
 
 For a run of one page, any link of the same search with a higher whole number in its query
@@ -127,13 +168,21 @@ counts as a next page. A page number in the link's **path** is recognised only w
 holds [the path of a page](../scheduler/README.md#-pagination). A run of one page is never
 complete either way, so without pagination nothing the search found is delisted.
 
+A page after the first that ends at the search's own address, or at its page 1, was not read.
+Its listings are saved, but its record says `needs_review`, and so does the same page when it is
+reprocessed. On a site that sends pages past the end to page 1, a search that fits on one page
+is incomplete unless the site's next links are confirmed (Urbania).
+
+A page that times out is tried again by the queue, and only its last failure is recorded.
+
 A page after the first that answers `404` counts as empty, not as failed, so `endPage` can be
 above the last page of the search.
 
 **The shipped plans read at most 10 pages of a search**, so a search with 10 pages or more is
-never complete. Neither is one that fits on a single page, nor any search of a one-page plan
-(RoommatesPeru and Nexo Inmobiliario). Links found only by those searches stay active, also
-after the advert is gone; `last_seen_at` says when each was last seen.
+never complete. Neither is any search of a one-page plan (RoommatesPeru and Nexo Inmobiliario).
+A district that fits on a single page can be complete when page 2 is empty (or, on Urbania, when
+page 2 is page 1 again). Links found only by incomplete searches stay active, also after the
+advert is gone; `last_seen_at` says when each was last seen.
 
 Urbania's pager links have no page number, so they are recognised by `data-qa` (`PAGING_2`,
 `PAGING_NEXT`). A page past the end redirects to the last page: it repeats its cards, so it counts as
@@ -141,6 +190,41 @@ read and shows nothing new.
 
 The next-page check was compared by hand with one Urbania search and has never run on a real
 site. If every run of a search is incomplete, its links are never delisted.
+
+## A bad run
+
+A run is everything a site's searches were asked for at one time. Every minute the service looks
+for runs that are over: every district judged and at least 30 minutes old, or started 6 hours ago.
+It keeps one row per run in `run_summaries` and logs it as a `run_summary` line: pages expected,
+read, failed (also a page with a problem) and missing, listings saved, and new homes (homes this
+site was the first to show).
+
+The most common reason is approximate: a district counts all its failed pages under the one reason
+it was closed with.
+
+A run is flagged when:
+
+- half or more of its expected pages failed or are missing, with the most common reason, or
+- the site has at least 3 earlier runs with a median of 10 or more new homes, and this run found
+  less than a fifth of that median.
+
+Empty and repeated pages after a district's last one don't count as failed. An empty first page, or
+one that a next link promised, does.
+
+A flagged run is sent once to the alert channel. The only channel today is the log: one
+`run_alert` line with the site, the run's start, the counts and a short reason from a fixed list.
+Another channel implements `AlertChannel` in `src/services/alert-channel.ts`; its errors are
+logged by name only, and it must end a request that hangs. An alert that can't be sent is tried
+again every minute.
+
+```bash
+sudo kubectl logs -n extracto deployment/extracto-storage-service | grep run_alert
+```
+
+Not noticed: a district whose first page was never recorded has no row, so it is not counted, and a
+run in which nothing was submitted is unknown to this service. Runs that started more than 48 hours
+ago are not summarised. Listings saved are the site's links last seen within the first 6 hours of
+the run, so two runs of one site inside 6 hours count each other's.
 
 ## RoommatesPeru list pages
 
@@ -236,7 +320,8 @@ Failures are not stored in Turso. There are three places.
 
 **The log.** Each job ends in one `job_outcome` JSON line with its `state` (`completed`,
 `failed` or `needs_review`), `reason`, `statusCode`, `saved` and `rejections`.
-`needs_review` is a page that should have listings and yielded none. The log lasts as long as
+`needs_review` is a page that should have listings and yielded none, or a later page that ended at
+page 1. The log lasts as long as
 the pod's logs.
 
 ```bash
@@ -290,6 +375,9 @@ Copy `.env.example` to `.env` and set:
 | `MONGODB_USER`, `MONGODB_PASSWORD` | none, required | The raw page store's login, a user of its `admin` database |
 | `RAW_PAGES_RETENTION_DAYS` | `14` | Days after it was stored that a raw page is deleted, processed or not |
 | `RAW_PAGES_MAX_GB` | `10` | Compressed size of all raw pages (1 GB = 1,000,000,000 bytes) above which the oldest processed ones are deleted |
+| `RUN_ALERT_FAILED_SHARE` | `0.5` | Share of a run's expected pages that failed or are missing from which the [run is flagged](#a-bad-run) |
+| `RUN_ALERT_NEW_HOMES_SHARE` | `0.2` | A run with fewer new homes than this share of the site's median is flagged |
+| `RUN_ALERT_DEADLINE_HOURS` | `6` | Hours after its start when a run is summarised, finished or not |
 
 The service doesn't start without the `MONGODB_*` variables, and names the one that is missing. It
 also refuses a retention or a limit that is not a positive number. On the Pi the login comes from
@@ -362,6 +450,7 @@ exactly one row, so collecting it again updates that row.
 | `home_sources` | `(domain, listing_id)` | the home it belongs to, link, price, active or delisted, first and last seen |
 | `home_source_searches` | link and search | that the search has shown the link |
 | `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why |
+| `run_summaries` | site and run | page, listing and new home counts, why it was [flagged](#a-bad-run), when the alert was sent |
 | `collection_pages` | page of a run not judged yet | listing ids, problem, whether there is a next page; deleted once judged |
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
 | `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
@@ -478,7 +567,7 @@ See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) 
 
 Besides `job_outcome`, the log shows queue counts every 30s, and every hour the product and home
 counts and how many raw pages have waited for more than a day. It also has one line for each
-collection that was judged.
+collection that was judged, and one for each [run](#a-bad-run).
 
 ## Project Structure
 

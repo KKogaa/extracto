@@ -30,4 +30,20 @@ test('under npm test the database is in memory, and the raw page settings come f
     { url, user, password },
     { url: process.env.MONGODB_URL, user: process.env.MONGODB_USER, password: process.env.MONGODB_PASSWORD },
   );
+  assert.deepEqual(CONFIG.fetchApi, { baseUrl: 'http://localhost:3000', timeoutMs: 9_000 });
+  assert.deepEqual(CONFIG.collections, {
+    abandonedAfterMs: 24 * 60 * 60 * 1000,
+    abandonedCheckIntervalMs: 60 * 60 * 1000,
+    minFailedInARow: 2,
+    confirmedNextLinkHosts: ['urbania.pe'],
+  });
+  assert.deepEqual(CONFIG.runCheck, {
+    failedShare: 0.5,
+    newHomesShare: 0.2,
+    deadlineMs: 6 * 60 * 60 * 1000,
+    minEarlierRuns: 3,
+    minMedianNewHomes: 10,
+    submissionSettleMs: 30 * 60 * 1000,
+    lookbackMs: 48 * 60 * 60 * 1000,
+  });
 });

@@ -3,6 +3,16 @@ import * as cheerio from 'cheerio';
 const WHOLE_NUMBER = /^\d+$/;
 const PAGE_SLOT = '{{page}}';
 const PAGER_NUMBER = /^PAGING_(\d+)$/;
+const FIRST_PAGE = 1;
+
+export function hasConfirmedNextLinks(search: string, confirmedHosts: readonly string[]): boolean {
+  if (!URL.canParse(search)) return false;
+  const hostname = new URL(search).hostname.toLowerCase();
+  return confirmedHosts.some((domain) => {
+    const normalized = domain.toLowerCase();
+    return hostname === normalized || hostname.endsWith(`.${normalized}`);
+  });
+}
 
 export function hasNextPage(html: string, url: string, page: number, pageParam?: string): boolean {
   const $ = cheerio.load(html);
@@ -22,15 +32,23 @@ export function isPageOfSearch(url: string, search: string, pageParam?: string):
   return path === trimSlash(new URL(search).pathname) || pagesInPath(path, pageParam).length > 0;
 }
 
+export function isFirstPageAddress(url: string, pageParam?: string): boolean {
+  return pagesInAddress(new URL(url), pageParam).every((page) => page <= FIRST_PAGE);
+}
+
 function pagesLinkedBy(href: string, url: string, pageParam?: string): number[] {
   if (!URL.canParse(href, url)) return [];
   const link = new URL(href, url);
   const { hostname, pathname } = new URL(url);
   if (link.hostname !== hostname) return [];
-  if (pageParam?.includes(PAGE_SLOT)) return pagesInPath(trimSlash(link.pathname), pageParam);
-  if (link.pathname !== pathname) return [];
+  if (!pageParam?.includes(PAGE_SLOT) && link.pathname !== pathname) return [];
+  return pagesInAddress(link, pageParam);
+}
 
-  const values = pageParam ? link.searchParams.getAll(pageParam) : [...link.searchParams.values()];
+function pagesInAddress(address: URL, pageParam?: string): number[] {
+  if (pageParam?.includes(PAGE_SLOT)) return pagesInPath(trimSlash(address.pathname), pageParam);
+
+  const values = pageParam ? address.searchParams.getAll(pageParam) : [...address.searchParams.values()];
   return values.filter((value) => WHOLE_NUMBER.test(value)).map(Number);
 }
 

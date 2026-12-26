@@ -44,13 +44,15 @@ export class PageProcessor extends PassLoop {
 
   private async storeRecords(page: WaitingPage, state: PendingState): Promise<PageOutcome> {
     if (state === 'reprocess') {
-      if (page.kind === 'readable') return this.outcomes.recordReprocessed(page.result);
+      if (page.kind === 'readable') return this.outcomes.recordReprocessed(page.result, page.job.collection);
 
       await this.outcomes.recordFailure({ jobId: page.job.jobId, url: page.job.url }, page.reason, page.statusCode);
       return { state: 'failed', reason: page.reason, parserVersion: null };
     }
 
-    if (page.kind === 'readable') return this.outcomes.recordFetched(page.result, page.job.collection);
+    if (page.kind === 'readable') {
+      return this.outcomes.recordFetched(page.result, page.job.collection, page.job.nextPages);
+    }
 
     await this.outcomes.recordFailure(page.job, page.reason, page.statusCode);
     return { state: 'failed', reason: page.reason, parserVersion: null };

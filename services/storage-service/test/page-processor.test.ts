@@ -83,8 +83,20 @@ async function setUpTurso(t: TestContext) {
   await migrate(client, MIGRATIONS);
   const raw = fakeCollection();
   const store = new RawPageStore(raw.pages, raw.database, LIMITS);
-  const stores = [new TursoProductStore(client), new TursoHomeStore(client), new TursoCollectionStore(client)] as const;
-  const processor = new PageProcessor(store, new JobOutcomeService(...stores), () => client.execute('SELECT 1'));
+  const stores = [
+    new TursoProductStore(client),
+    new TursoHomeStore(client),
+    new TursoCollectionStore(client, {
+      abandonedAfterMs: 24 * 60 * 60 * 1000,
+      minFailedInARow: 2,
+      confirmedNextLinkHosts: ['urbania.pe'],
+    }),
+  ] as const;
+  const processor = new PageProcessor(
+    store,
+    new JobOutcomeService(...stores, { request: async () => null }),
+    () => client.execute('SELECT 1'),
+  );
   t.after(() => processor.stop());
   const rowsOf = async (table: string) => (await client.execute(`SELECT * FROM ${table}`)).rows.map((row) => ({ ...row }));
   const rows = async () => ({
@@ -121,7 +133,11 @@ test('three complete collections mark a missing listing inactive', async (t) => 
   const runs = [[2, CARDS], [3, oneCard], [4, oneCard], [5, oneCard]] as const;
   const collected = runs.flatMap(([number, html]) =>
     [firstPage, html, html].map((pageHtml, index) => ({
-      result: page(`run-${number}-${index}`, { html: pageHtml, fetchedAt: new Date(day(number).getTime() + index) }),
+      result: page(`run-${number}-${index}`, {
+        url: index === 0 ? SEARCH : `${SEARCH}?page=${index + 1}`,
+        html: pageHtml,
+        fetchedAt: new Date(day(number).getTime() + index),
+      }),
       collection: { search: SEARCH, startedAt: day(number).toISOString(), page: index + 1, pages: 3, pageParam: 'page' },
     })),
   );
@@ -339,6 +355,19 @@ test('reprocessing an older page after a waiting newer page skips the seen listi
   assert.deepEqual(outcomeOf('old'), COMPLETED);
 });
 
+test('a reprocessed page that ended at page 1 keeps needing review for the same reason', async (t) => {
+  const { store, pages, processor, outcomeOf } = await setUpTurso(t);
+  await store.save(page('a'), { ...COLLECTION, page: 2 });
+  await processor.run();
+  const marked = outcomeOf('a');
+
+  await pages.updateOne({ _id: 'a' }, { $set: { state: 'reprocess' } });
+  await processor.run();
+
+  assert.deepEqual([marked.state, marked.reason], ['needs_review', 'page 2 ended at page 1']);
+  assert.deepEqual(outcomeOf('a'), marked);
+});
+
 test('an unreadable reprocessed page ends as failed without touching collections', async (t) => {
   const { store, pages, processor, rows, outcomeOf } = await setUpTurso(t);
   await store.save(page('corrupt', { fetchedAt: day(1) }), COLLECTION);
@@ -351,4 +380,54 @@ test('an unreadable reprocessed page ends as failed without touching collections
   assert.deepEqual(collectionPages, []);
   assert.equal(outcomeOf('corrupt').state, 'failed');
   assert.equal(outcomeOf('corrupt').parserVersion, null);
+});
+
+test('a page whose next-page request fails stays waiting and passes nextPages on retry', async (t) => {
+  const nextPages = [{ url: `${SEARCH}?page=2`, collection: { ...COLLECTION, page: 2 } }];
+  const received: (typeof nextPages | undefined)[] = [];
+  let fail = true;
+  const { store, processor, records } = setUp(t, async (_result, _collection, next) => {
+    received.push(next);
+    if (fail) throw new Error('fetch-api down');
+    return COMPLETED;
+  });
+  await store.save(page('a'), COLLECTION, nextPages);
+
+  await processor.run();
+  assert.equal(records()[0].state, 'waiting');
+
+  fail = false;
+  await processor.run();
+  assert.equal(records()[0].state, 'completed');
+  assert.deepEqual(received, [nextPages, nextPages]);
+});
+
+test('a saved failed job stays waiting when requesting its next page fails, then retries', async (t) => {
+  silence(t);
+  const nextPages = [{ url: `${SEARCH}?page=2`, collection: { ...COLLECTION, page: 2 } }];
+  const raw = fakeCollection();
+  const store = new RawPageStore(raw.pages, raw.database, LIMITS);
+  const received: (typeof nextPages | undefined)[] = [];
+  let fail = true;
+  const processor = new PageProcessor(
+    store,
+    {
+      recordFetched: async () => COMPLETED,
+      recordReprocessed: async () => COMPLETED,
+      recordFailure: async (job) => {
+        received.push(job.nextPages);
+        if (fail) throw new Error('fetch-api down');
+      },
+    },
+    tursoAnswers,
+  );
+  await store.saveFailure({ jobId: 'failed-a', url: SEARCH, collection: COLLECTION, nextPages }, 'timeout', 504);
+
+  await processor.run();
+  assert.equal(raw.records()[0].state, 'waiting');
+
+  fail = false;
+  await processor.run();
+  assert.equal(raw.records()[0].state, 'failed');
+  assert.deepEqual(received, [nextPages, nextPages]);
 });

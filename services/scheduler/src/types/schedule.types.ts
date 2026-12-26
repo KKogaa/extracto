@@ -51,6 +51,13 @@ export interface CollectionPage {
   pageParam?: string;
 }
 
+export interface PageRequest {
+  url: string;
+  actions?: Action[];
+  options?: Record<string, any>;
+  collection: CollectionPage;
+}
+
 export interface JobSubmissionResult {
   success: boolean;
   jobId?: string;

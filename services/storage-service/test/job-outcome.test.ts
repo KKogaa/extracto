@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, TestContext } from 'node:test';
+import { whyIncomplete } from '../src/services/collection-completeness';
 import { JobOutcomeService } from '../src/services/job-outcome.service';
-import type { PageReading } from '../src/turso/collection-store';
-import type { CollectionPage, FetchResult } from '../src/types';
+import type { PageReading, RunDecisionInput } from '../src/turso/collection-store';
+import type { CollectionPage, FetchResult, PageRequest } from '../src/types';
 import type { Product } from '../src/types/product.types';
 import type { RealEstateListing } from '../src/types/real-estate.types';
 
@@ -23,14 +24,24 @@ const kettle = {
   prices: [{ type: 'internetPrice', price: ['99.90'], symbol: 'S/ ', crossed: false }],
 };
 
-function setUp(t: TestContext, storeError?: Error) {
+function setUp(
+  t: TestContext,
+  storeError?: Error,
+  options: {
+    recordPageResult?: boolean;
+    requestResult?: string | null;
+    requestError?: Error;
+  } = {},
+) {
   const log = t.mock.method(console, 'log', () => {});
   const errors = t.mock.method(console, 'error', () => {});
   const products: { ids: string[]; observedAt: string }[] = [];
   const correctedProducts: { ids: string[]; observedAt: string }[] = [];
   const listings: { ids: string[]; observedAt: string }[] = [];
   const correctedListings: { ids: string[]; observedAt: string }[] = [];
-  const pages: { collection: CollectionPage; reading: PageReading; observedAt: Date }[] = [];
+  const pages: { collection: CollectionPage; reading: PageReading; observedAt: Date; run: RunDecisionInput }[] = [];
+  const unaccepted: { collection: CollectionPage; reason: string }[] = [];
+  const requested: PageRequest[][] = [];
   const outcomes = new JobOutcomeService(
     {
       saveProducts: async (saved: Product[], observedAt) => {
@@ -57,8 +68,19 @@ function setUp(t: TestContext, storeError?: Error) {
       },
     },
     {
-      recordPage: async (collection, reading, observedAt) => {
-        pages.push({ collection, reading, observedAt });
+      recordPage: async (collection, reading, observedAt, run) => {
+        pages.push({ collection, reading, observedAt, run });
+        return options.recordPageResult ?? false;
+      },
+      closeUnaccepted: async (collection, reason) => {
+        unaccepted.push({ collection, reason });
+      },
+    },
+    {
+      request: async (nextPages) => {
+        requested.push(nextPages);
+        if (options.requestError) throw options.requestError;
+        return options.requestResult ?? null;
       },
     },
   );
@@ -67,14 +89,28 @@ function setUp(t: TestContext, storeError?: Error) {
     html: string,
     extractedData?: FetchResult['extractedData'],
     collection?: CollectionPage,
+    nextPages?: PageRequest[],
   ) => {
     const result = { jobId: 'job', url, html, extractedData, statusCode: 200, fetchedAt: FETCHED_AT };
-    return outcomes.recordFetched(result as unknown as FetchResult, collection);
+    return outcomes.recordFetched(result as unknown as FetchResult, collection, nextPages);
   };
   const lines = () => log.mock.calls.map(({ arguments: [line] }) => String(line));
   const logged = () => lines().filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
 
-  return { outcomes, fetched, products, correctedProducts, listings, correctedListings, pages, errors, lines, logged };
+  return {
+    outcomes,
+    fetched,
+    products,
+    correctedProducts,
+    listings,
+    correctedListings,
+    pages,
+    unaccepted,
+    requested,
+    errors,
+    lines,
+    logged,
+  };
 }
 
 const outcomeOf = (url: string, facts: object) => ({
@@ -218,11 +254,13 @@ test('a page of a collection is recorded with its listings, the unread ones and 
       collection: COLLECTION,
       reading: { problem: null, listings: [...CARD_KEYS, unreadKey], unread: [unreadKey], hasNextPage: true },
       observedAt: new Date(FETCHED_AT),
+      run: { hasNextPages: false, isRefused: false },
     },
     {
       collection: COLLECTION,
       reading: { problem: null, listings: [], unread: [], hasNextPage: false },
       observedAt: new Date(FETCHED_AT),
+      run: { hasNextPages: false, isRefused: false },
     },
   ]);
 });
@@ -271,6 +309,81 @@ test('a page past the end that redirects to the last one repeats its listings an
 
   const lastPage = { problem: null, listings: CARD_KEYS, unread: [], hasNextPage: false };
   assert.deepEqual(pages.map(({ reading }) => reading), [lastPage, lastPage]);
+});
+
+test('a later page that ends at page 1 needs review, keeps its listings and leaves the run incomplete', async (t) => {
+  const inPath = 'https://www.adondevivir.com/invented.html';
+  const byPath = { search: inPath, pageParam: '/invented-pagina-{{page}}.html' };
+  const cases = [
+    { ...byPath, url: inPath },
+    { ...byPath, url: 'https://www.adondevivir.com/invented-pagina-1.html' },
+    { search: SEARCH, pageParam: 'page', url: SEARCH },
+    { search: SEARCH, pageParam: 'page', url: `${SEARCH}?page=1` },
+  ];
+  const { fetched, pages, listings, logged } = setUp(t);
+
+  for (const { url, search, pageParam } of cases) {
+    const collection = { ...COLLECTION, search, pageParam, page: 3, pages: 10 };
+    const outcome = await fetched(url, CARDS, undefined, collection);
+
+    assert.equal(outcome.state, 'needs_review', url);
+    assert.equal(outcome.reason, 'page 3 ended at page 1', url);
+  }
+
+  assert.equal(listings.length, cases.length);
+  assert.deepEqual(
+    logged().map(({ state, reason, saved }) => [state, reason, saved]),
+    cases.map(() => ['needs_review', 'page 3 ended at page 1', 2]),
+  );
+  assert.deepEqual(
+    pages.map(({ reading }) => [reading.problem, reading.hasNextPage]),
+    cases.map(() => ['page 3 ended at page 1', false]),
+  );
+  assert.equal(whyIncomplete([{ ...pages[0].reading, page: 3 }], false), 'page 3: page 3 ended at page 1');
+});
+
+test('a later page that ends at page 1 without listings says so, not that it is empty', async (t) => {
+  const { fetched, pages } = setUp(t);
+
+  const outcome = await fetched(SEARCH, '<p>nothing here</p>', undefined, { ...COLLECTION, page: 2 });
+
+  assert.equal(outcome.reason, 'page 2 ended at page 1');
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), ['page 2 ended at page 1']);
+});
+
+test('the first page of a run may end at the search address', async (t) => {
+  const { fetched, pages } = setUp(t);
+
+  for (const page of [0, 1]) {
+    const outcome = await fetched(SEARCH, CARDS, undefined, { ...COLLECTION, page });
+    assert.equal(outcome.state, 'completed');
+  }
+
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), [null, null]);
+});
+
+test('a later page outside the search keeps that as its problem', async (t) => {
+  const { fetched, pages } = setUp(t);
+  const collection = { ...COLLECTION, page: 2 };
+
+  await fetched('https://www.adondevivir.com/', CARDS, undefined, collection);
+  await fetched('https://urbania.pe/buscar/invented-general-results', CARDS, undefined, collection);
+
+  assert.deepEqual(pages.map(({ reading }) => reading.problem), [
+    'the page left the site of the search',
+    'the page left the search',
+  ]);
+});
+
+test('a reprocessed page that ended at page 1 still needs review', async (t) => {
+  const { outcomes, correctedListings } = setUp(t);
+  const result = { jobId: 'job', url: SEARCH, html: CARDS, statusCode: 200, fetchedAt: new Date(FETCHED_AT) };
+
+  const outcome = await outcomes.recordReprocessed(result, { ...COLLECTION, page: 2 });
+
+  assert.equal(outcome.state, 'needs_review');
+  assert.equal(outcome.reason, 'page 2 ended at page 1');
+  assert.equal(correctedListings.length, 1);
 });
 
 test('a page after the first that does not exist is empty, not a problem', async (t) => {
@@ -348,4 +461,68 @@ test('recordReprocessed uses the correction stores and never calls save or recor
   assert.deepEqual(pages, []);
   assert.deepEqual(correctedListings, [{ ids: ['900000001', '900000002'], observedAt: FETCHED_AT }]);
   assert.deepEqual(correctedProducts, [{ ids: ['900001'], observedAt: FETCHED_AT }]);
+});
+
+test('asks for the next page only when the collection store says to continue', async (t) => {
+  const nextPages: PageRequest[] = [{ url: `${SEARCH}?page=2`, collection: { ...COLLECTION, page: 2 } }];
+  const stop = setUp(t, undefined, { recordPageResult: false });
+  await stop.fetched(SEARCH, CARDS, undefined, COLLECTION, nextPages);
+  assert.deepEqual(stop.requested, []);
+  assert.deepEqual(stop.pages[0].run, { hasNextPages: true, isRefused: false });
+
+  const go = setUp(t, undefined, { recordPageResult: true });
+  await go.fetched(SEARCH, CARDS, undefined, COLLECTION, nextPages);
+  assert.deepEqual(go.requested, [nextPages]);
+});
+
+test('treats 403 as a refusal and 404 after page 1 as not refused', async (t) => {
+  const nextPages: PageRequest[] = [{ url: `${SEARCH}?page=3`, collection: { ...COLLECTION, page: 3 } }];
+  const page2 = { ...COLLECTION, page: 2 };
+  const refused = setUp(t, undefined, { recordPageResult: false });
+  await refused.outcomes.recordFailure({ jobId: 'job', url: SEARCH, collection: page2, nextPages }, 'HTTP 403', 403);
+  assert.deepEqual(refused.pages[0].run, { hasNextPages: true, isRefused: true });
+
+  const pastEnd = setUp(t, undefined, { recordPageResult: false });
+  await pastEnd.outcomes.recordFailure({ jobId: 'job', url: SEARCH, collection: page2, nextPages }, 'HTTP 404', 404);
+  assert.deepEqual(pastEnd.pages[0].run, { hasNextPages: true, isRefused: false });
+  assert.equal(pastEnd.pages[0].reading.problem, null);
+});
+
+test('closes the collection when the next page is not accepted and propagates request errors', async (t) => {
+  const nextPages: PageRequest[] = [{ url: `${SEARCH}?page=2`, collection: { ...COLLECTION, page: 2 } }];
+  const rejected = setUp(t, undefined, { recordPageResult: true, requestResult: 'blocked' });
+  await rejected.fetched(SEARCH, CARDS, undefined, COLLECTION, nextPages);
+  assert.deepEqual(rejected.unaccepted, [{ collection: COLLECTION, reason: 'page 2 was not accepted: blocked' }]);
+
+  const down = setUp(t, undefined, { recordPageResult: true, requestError: new Error('fetch-api down') });
+  await assert.rejects(down.fetched(SEARCH, CARDS, undefined, COLLECTION, nextPages), /fetch-api down/);
+});
+
+test('non-real-estate searches keep requesting next pages unless refused, and reprocessing requests nothing', async (t) => {
+  const productCollection: CollectionPage = {
+    search: CATEGORY,
+    startedAt: '2026-01-02T03:00:00.000Z',
+    page: 1,
+    pages: 2,
+  };
+  const nextPages: PageRequest[] = [{ url: `${CATEGORY}?page=2`, collection: { ...productCollection, page: 2 } }];
+  const ok = setUp(t);
+  await ok.fetched(CATEGORY, '', { productData: JSON.stringify([kettle]) }, productCollection, nextPages);
+  assert.deepEqual(ok.requested, [nextPages]);
+
+  const refused = setUp(t);
+  await refused.outcomes.recordFailure(
+    { jobId: 'job', url: CATEGORY, collection: productCollection, nextPages },
+    'HTTP 403',
+    403,
+  );
+  assert.deepEqual(refused.requested, []);
+
+  const reprocessed = setUp(t, undefined, { recordPageResult: true });
+  await reprocessed.outcomes.recordReprocessed(
+    { jobId: 'job', url: SEARCH, html: CARDS, statusCode: 200, fetchedAt: new Date(FETCHED_AT) },
+    COLLECTION,
+  );
+  assert.deepEqual(reprocessed.requested, []);
+  assert.deepEqual(reprocessed.pages, []);
 });

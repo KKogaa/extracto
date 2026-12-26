@@ -16,7 +16,7 @@ graph TD
     H -->|No| J[job_outcome log line]
     I --> J
     J --> L{Property page of a collection?}
-    L -->|Yes| M[Record the page, judge the collection when all its pages are in]
+    L -->|Yes| M[Record the page; stop and judge when the run ends, else POST next page]
     L -->|No| O[The page's record gets its outcome]
     M --> O
 ```
@@ -43,10 +43,12 @@ and a price row is added only when the price changes.
 
 ## Collections
 
-The scheduler tags every page of a run with its `collection`: the search, the start time, the
-page and the number of pages. Fetch API checks the tag and the job carries it to Storage
-Service, which also records the pages of failed jobs. Links are delisted only by
+The scheduler submits each search's first page tagged with its `collection` and carrying the
+remaining pages in `nextPages`. Fetch API checks both tags and the job carries them to Storage
+Service, which records each page (including failed jobs), stops as soon as the search reaches its
+end, and otherwise posts the next page to Fetch API. Links are delisted only by
 [complete collections](../services/storage-service/README.md#when-a-link-is-delisted).
+Runs still `open` after 24 hours are closed as `incomplete` by an hourly sweep.
 
 ## Log output
 

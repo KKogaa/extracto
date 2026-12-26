@@ -65,7 +65,8 @@ for (const { name, domain, fixture } of SITES) {
     const outcomes = new JobOutcomeService(
       { saveProducts: save, correctProducts: save },
       { saveListings: save, correctListings: save },
-      { recordPage: save },
+      { recordPage: save, closeUnaccepted: save },
+      { request: async () => null },
     );
 
     await outcomes.recordFetched({ jobId: 'job', url: search, html: '<p>nothing here</p>', fetchedAt: new Date() });

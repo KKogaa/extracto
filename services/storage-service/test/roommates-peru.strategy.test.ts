@@ -173,7 +173,11 @@ test('ends a page that was not rendered as needs_review', async () => {
       saveListings: async () => assert.fail('nothing to store'),
       correctListings: async () => assert.fail('nothing to store'),
     },
-    { recordPage: async () => assert.fail('not part of a collection') },
+    {
+      recordPage: async () => assert.fail('not part of a collection'),
+      closeUnaccepted: async () => assert.fail('not part of a collection'),
+    },
+    { request: async () => assert.fail('no next page') },
   );
 
   await outcomes.recordFetched({

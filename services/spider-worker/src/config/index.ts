@@ -16,6 +16,10 @@ export const CONFIG = {
     backlogCheckIntervalMs: 5_000,
     maxEvents: 10,
     concurrency: parseInt(process.env.QUEUE_CONCURRENCY || '5', 10),
+    limiter: {
+      max: 3,
+      duration: 8_000,
+    },
   },
   browser: {
     // The full Chromium build: the default headless shell names itself in its client hints.
