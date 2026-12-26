@@ -113,6 +113,11 @@ other failure is retried, and a refusal never is.
 - `pageParam`: if the search has pages, the page's query parameter, or the path of a page with
   `{{page}}` for its number
 
+`nextPages` is optional. It carries the remaining pages of the same search so the storage service
+can post them one after the other while the search continues. It must be an array and requires
+`collection` (otherwise `400`). An empty `nextPages` is omitted from the queued job. Each page in
+`nextPages` is validated and checked for permission when it is posted to `POST /fetch`.
+
 ### Check Job Status
 
 ```bash

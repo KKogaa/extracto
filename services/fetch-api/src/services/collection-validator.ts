@@ -12,6 +12,13 @@ export function collectionErrors(collection: unknown, jobUrl: string): string[] 
   return checks.filter(([passes]) => !passes).map(([, error]) => error);
 }
 
+export function nextPagesErrors(nextPages: unknown, collection: unknown): string[] {
+  if (nextPages === undefined) return [];
+  if (!Array.isArray(nextPages)) return ['nextPages must be an array'];
+  if (collection === undefined) return ['nextPages requires collection'];
+  return [];
+}
+
 function isOnHostOf(search: unknown, jobUrl: string): boolean {
   return typeof search === 'string' && URL.canParse(search) && new URL(search).hostname === new URL(jobUrl).hostname;
 }

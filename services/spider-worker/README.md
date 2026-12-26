@@ -97,6 +97,11 @@ The returned `FetchResult` is picked up by the
 [storage service](../storage-service), which persists it and extracts
 products / real-estate listings from `extractedData`.
 
+### Pace
+
+The worker enforces a queue-wide BullMQ limiter of at most 3 jobs per 8 seconds across all plans
+and workers, because pages are queued from both the scheduler and the storage service.
+
 ### Retries
 
 A job that fails because the page timed out while loading (`navigate` or `waitForNavigation`)

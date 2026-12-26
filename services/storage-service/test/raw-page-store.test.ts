@@ -445,3 +445,51 @@ test('a reprocess mark that gets no answer fails before 10 seconds', async (t: T
 
   assert.equal(failure?.message, 'Raw page reprocess mark failed: no answer in time');
 });
+
+test('nextPages survive storage, old records without them still load, and hasPageOf finds stored pages', async () => {
+  const { store, database, pages } = newStore();
+  const collection = { search: 'https://pages.invalid/search', startedAt: day(1).toISOString(), page: 1, pages: 3 };
+  const nextPages = [{ url: 'https://pages.invalid/search?page=2', collection: { ...collection, page: 2 } }];
+  const indexNames: string[] = [];
+  const indexedStore = new RawPageStore(
+    {
+      ...pages,
+      async createIndex(keys, options) {
+        indexNames.push(Object.keys(keys).join(','));
+        return pages.createIndex(keys, options);
+      },
+    },
+    database,
+    LIMITS,
+  );
+  await indexedStore.prepare();
+  assert.ok(indexNames.includes('collection.search,collection.startedAt,collection.page'));
+
+  await store.save(page('with-next'), collection, nextPages);
+  await store.save(page('legacy'), { ...collection, page: 2 });
+
+  const withNext = await store.waitingPage('with-next');
+  const legacy = await store.waitingPage('legacy');
+  assert.deepEqual(withNext?.job.nextPages, nextPages);
+  assert.equal(legacy?.job.nextPages, undefined);
+  assert.equal(await store.hasPageOf(collection), true);
+  assert.equal(await store.hasPageOf({ ...collection, page: 3 }), false);
+});
+
+test('saveFailure stores an unreadable waiting record with nextPages that is skipped by reprocess and size eviction', async () => {
+  const { store } = newStore();
+  const collection = { search: 'https://pages.invalid/search', startedAt: day(1).toISOString(), page: 2, pages: 4 };
+  const nextPages = [{ url: 'https://pages.invalid/search?page=3', collection: { ...collection, page: 3 } }];
+
+  await store.saveFailure({ jobId: 'failed-2', url: 'https://pages.invalid/2', collection, nextPages }, 'timeout', 504);
+
+  const waiting = await store.waitingPage('failed-2');
+  assert.deepEqual(waiting, {
+    kind: 'unreadable',
+    job: { jobId: 'failed-2', url: 'https://pages.invalid/2', collection, nextPages },
+    statusCode: 504,
+    reason: 'timeout',
+  });
+  assert.equal(await store.hasPageOf(collection), true);
+  assert.deepEqual(await store.previewReprocess('pages.invalid', 99, true), []);
+});

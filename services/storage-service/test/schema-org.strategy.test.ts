@@ -115,7 +115,8 @@ for (const { name, domain } of SITES) {
     const outcomes = new JobOutcomeService(
       { saveProducts: save, correctProducts: save },
       { saveListings: save, correctListings: save },
-      { recordPage: save },
+      { recordPage: save, closeUnaccepted: save },
+      { request: async () => null },
     );
 
     for (const html of unread) {

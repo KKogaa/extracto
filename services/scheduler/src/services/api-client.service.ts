@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, isAxiosError } from 'axios';
 import { CONFIG } from '../config';
-import type { Action, CollectionPage, JobSubmissionResult } from '../types/schedule.types';
+import type { Action, CollectionPage, JobSubmissionResult, PageRequest } from '../types/schedule.types';
 
 export class ApiClientService {
   private client: AxiosInstance;
@@ -17,9 +17,13 @@ export class ApiClientService {
     url: string,
     actions: Action[],
     options: Record<string, any> | undefined,
-    collection: CollectionPage
+    collection: CollectionPage,
+    nextPages?: PageRequest[]
   ): Promise<JobSubmissionResult> {
-    const page = { url, actions, options, collection };
+    const page =
+      nextPages && nextPages.length > 0
+        ? { url, actions, options, collection, nextPages }
+        : { url, actions, options, collection };
     for (let attempt = 1; attempt < CONFIG.fetchApi.submitAttempts; attempt++) {
       const { retryable, ...result } = await this.submitOnce(page);
       if (!retryable) return result;

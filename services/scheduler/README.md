@@ -165,25 +165,29 @@ Use https://crontab.guru to build expressions.
 1. **Load Schedules** - Reads JSON files from `src/schedules/`
 2. **Register Cron Jobs** - Creates cron tasks for enabled schedules
 3. **Execute on Schedule** - Runs scraping plans at specified times
-4. **Submit to Queue** - Sends jobs to fetch-api service
-5. **Log the outcome** - Prints pages submitted and failed
+4. **Submit to Queue** - Sends each search's first page to fetch-api, carrying the rest in `nextPages`
+5. **Log the outcome** - Prints searches submitted and failed
 
 ## 🔄 Execution Flow
 
 ```
 Scheduler → Fetch API → Spider Worker → Storage → Turso
   (Cron)      (Queue)     (Scraping)    (Extract)   (Turso)
+                                           └─ POST next page → Fetch API
 ```
 
 ## 📦 Pagination
 
 When `pagination.enabled = true`:
 
-1. Generates URLs for pages `startPage` to `endPage`
-2. Replaces `{{url}}` placeholder in actions
-3. Submits jobs in batches of `batchSize`
-4. Waits `delayBetweenBatches` ms (or `delayBetweenPages` if unset) between batches
+1. Builds requests for pages `startPage` to `endPage` (each with `{{url}}` replaced in its actions)
+2. Submits only the first page per search, carrying the remaining pages as `nextPages` (omitted when empty)
+3. Submits searches in batches of `batchSize`
+4. Waits `delayBetweenBatches` ms (or `delayBetweenPages` if unset) between batches of searches
 5. Logs each job ID
+
+The [storage service](../storage-service/README.md#when-a-link-is-delisted) requests each next
+page from `fetch-api` only while the search has not reached its end.
 
 `pageParam` says where the site puts the page number:
 
@@ -196,13 +200,13 @@ The first page of a run that starts at page 1 or 0 is always `baseUrl` itself.
 Every page of a search carries the same `collection`: the search's URL, the start time of the
 run and the number of pages. A property listing is delisted only by
 [complete collections](../storage-service/README.md#when-a-link-is-delisted), so start at
-page 1. A search of two pages or more can be complete when `endPage` is above its last page. One
-that `endPage` cuts short, or that fits on a single page, never is, so its listings are never
-delisted.
+page 1. A search can be complete when `endPage` is above its last page (including a one-page
+district whose second page is empty, or page 1 again on Urbania). One that `endPage` cuts short
+never is, so its listings are never delisted.
 
 **Example:**
 - `startPage: 1, endPage: 20, batchSize: 5`
-- Submits 4 batches of 5 pages = 20 total jobs
+- Submits 1 job for page 1 with pages 2–20 in `nextPages`
 
 ### Several searches in one plan
 

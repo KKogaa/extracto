@@ -5,6 +5,15 @@ const PAGE_SLOT = '{{page}}';
 const PAGER_NUMBER = /^PAGING_(\d+)$/;
 const FIRST_PAGE = 1;
 
+export function hasConfirmedNextLinks(search: string, confirmedHosts: readonly string[]): boolean {
+  if (!URL.canParse(search)) return false;
+  const hostname = new URL(search).hostname.toLowerCase();
+  return confirmedHosts.some((domain) => {
+    const normalized = domain.toLowerCase();
+    return hostname === normalized || hostname.endsWith(`.${normalized}`);
+  });
+}
+
 export function hasNextPage(html: string, url: string, page: number, pageParam?: string): boolean {
   const $ = cheerio.load(html);
   if ($('link[rel~="next"], a[rel~="next"], [data-qa="PAGING_NEXT"]').length > 0) return true;

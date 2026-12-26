@@ -35,7 +35,7 @@ export class QueueDrainer extends PassLoop {
       if (!job) return true;
 
       if (job.returnvalue) {
-        await this.pages.save(job.returnvalue, job.data.collection);
+        await this.pages.save(job.returnvalue, job.data.collection, job.data.nextPages);
       } else {
         await this.outcomes.recordFailure(job.data, 'The completed job holds no result');
       }

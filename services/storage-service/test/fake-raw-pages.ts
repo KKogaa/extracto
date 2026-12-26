@@ -63,9 +63,18 @@ export function fakeCollection() {
       const record = stored && read(stored);
       return record?.state === state ? record : null;
     },
-    async countDocuments({ state, fetchedAt }) {
+    async countDocuments(filter) {
       const records = [...documents.values()].map(read);
-      return records.filter((record) => record.state === state && record.fetchedAt < fetchedAt.$lt).length;
+      if ('state' in filter) {
+        return records.filter((record) => record.state === filter.state && record.fetchedAt < filter.fetchedAt.$lt)
+          .length;
+      }
+      return records.filter(
+        (record) =>
+          record.collection?.search === filter['collection.search'] &&
+          record.collection?.startedAt === filter['collection.startedAt'] &&
+          record.collection?.page === filter['collection.page']
+      ).length;
     },
     async findOneAndDelete({ state, compressedSize }) {
       const [oldest] = [...documents.values()]

@@ -18,8 +18,15 @@ export interface CollectionPage {
   pageParam?: string;
 }
 
+export interface PageRequest {
+  url: string;
+  collection: CollectionPage;
+  [field: string]: unknown;
+}
+
 export interface StoredJob extends Pick<FetchResult, 'jobId' | 'url'> {
   collection?: CollectionPage;
+  nextPages?: PageRequest[];
 }
 
 export interface ActionResult {

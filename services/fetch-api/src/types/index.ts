@@ -8,6 +8,13 @@ export interface CollectionPage {
   pageParam?: string;
 }
 
+export interface PageRequest {
+  url: string;
+  actions?: Action[];
+  options?: FetchJobData['options'];
+  collection: CollectionPage;
+}
+
 export interface FetchJobData {
   url: string;
   jobId: string;
@@ -19,6 +26,7 @@ export interface FetchJobData {
     headers?: Record<string, string>;
   };
   collection?: CollectionPage;
+  nextPages?: PageRequest[];
 }
 
 export interface FetchResult {
@@ -38,6 +46,7 @@ export interface JobRequest {
   actions?: Action[];
   options?: FetchJobData['options'];
   collection?: CollectionPage;
+  nextPages?: PageRequest[];
 }
 
 export * from './actions';

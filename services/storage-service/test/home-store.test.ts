@@ -101,7 +101,11 @@ const states = async (client: Client) => ({
 
 async function delistUnseenSince(t: TestContext, client: Client, day: number) {
   t.mock.method(console, 'log', () => {});
-  const collections = new TursoCollectionStore(client);
+  const collections = new TursoCollectionStore(client, {
+    abandonedAfterMs: 24 * 60 * 60 * 1000,
+    minFailedInARow: 2,
+    confirmedNextLinkHosts: ['urbania.pe'],
+  });
   const listings = (await linkRows(client)).map(({ domain, listing_id }) => [domain, listing_id] as ListingKey);
   const pages = [listings, [['one.example.test', 'on the last page'] as ListingKey], []];
   const readings = [0, 1, 2].flatMap((minute) => {
@@ -112,7 +116,9 @@ async function delistUnseenSince(t: TestContext, client: Client, day: number) {
       reading: { problem: null, listings: seen, unread: [], hasNextPage: index === 0 },
     }));
   });
-  for (const { page, reading, startedAt } of readings) await collections.recordPage(page, reading, startedAt);
+  for (const { page, reading, startedAt } of readings) {
+    await collections.recordPage(page, reading, startedAt, { hasNextPages: false, isRefused: false });
+  }
 }
 
 test('missing facts are stored as NULL', async (t) => {
