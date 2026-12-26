@@ -1,4 +1,5 @@
 import { contradicts, findHome } from '../services/home-matcher';
+import { isRoomLike } from '../services/listing-normalizer';
 import type { RealEstateListing } from '../types/real-estate.types';
 
 export type OfferFacts = Omit<RealEstateListing, 'listingId' | 'domain' | 'url' | 'cardOnly'>;
@@ -127,7 +128,14 @@ function nextFacts(
   { leads, shared, cardOnly }: { leads: boolean; shared: boolean; cardOnly?: true },
 ): OfferFacts {
   if (!shared && !cardOnly) return stated;
-  return leads ? fillMissing(stated, home) : fillMissing(home, stated);
+  const [preferred, other] = leads ? [stated, home] : [home, stated];
+  const facts = fillMissing(preferred, other);
+  if (!isRoomLike(facts)) return facts;
+  return { ...facts, bedrooms: null, bathrooms: null, areaM2: roomArea(preferred) ?? roomArea(other) };
+}
+
+function roomArea(facts: OfferFacts): number | null {
+  return isRoomLike(facts) ? facts.areaM2 : null;
 }
 
 function fillMissing(preferred: OfferFacts, other: OfferFacts): OfferFacts {

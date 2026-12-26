@@ -183,6 +183,22 @@ test('a room keeps every fact and is told apart by rental_unit', async (t) => {
   );
 });
 
+test('a list page is saved when its card says that a stored listing with bedrooms is a room', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat({ rentalUnit: 'unknown', bedrooms: 3 })], at(1));
+  const card = room({ cardOnly: true, areaM2: null, bathroomType: 'shared' });
+
+  await store.saveListings([card, { ...card, listingId: '900000002', bathroomType: null }], at(2));
+
+  assert.deepEqual(
+    (await homeRows(client)).map((row) => [row.rental_unit, row.bedrooms, row.bathrooms, row.area_m2, row.bathroom_type]),
+    [
+      ['private_room', null, null, null, 'shared'],
+      ['private_room', null, null, null, null],
+    ],
+  );
+});
+
 test('stored facts of a shared home are the same after another site is collected', async (t) => {
   const { client, store } = await emptyStore(t);
   const stated = flat({

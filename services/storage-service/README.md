@@ -152,7 +152,9 @@ Its WhatsApp button needs a login and has a bot check: never log in or pass it.
   has no area, address or date.
 - A card without a price is still saved.
 - Saving a card never erases what the listing's own page saved: it updates the price and what
-  the card states, and keeps what is already known about what is rented.
+  the card states, and keeps what is already known about what is rented. The exception is a card
+  that says a listing of `unknown` kind is a room: the bedrooms, bathrooms and area of the whole
+  home are removed.
 - When the page counts more or fewer listings than were read ("11 anuncios"), the listings
   read are saved, and the job's `reason` and the collection say so.
 
