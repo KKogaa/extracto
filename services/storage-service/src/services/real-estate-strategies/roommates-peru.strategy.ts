@@ -1,7 +1,6 @@
 import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
 import { plain, readLabelledFacts, toRoomCandidate } from './labelled-facts';
-import { readStatedCosts } from './stated-costs';
 
 type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyType'> & { bedrooms?: number };
 
@@ -13,6 +12,10 @@ const CARD_BATHROOMS = new Map([
   ['bano compartido', 'compartido'],
   ['bano propio dentro', 'propio'],
   ['bano propio fuera', 'propio'],
+]);
+const CARD_BILLS = new Map([
+  ['incluye agua y luz', ['water', 'electricity']],
+  ['incluye wifi', ['internet']],
 ]);
 const LOWERCASE_WORDS = ['de', 'del'];
 
@@ -82,7 +85,7 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
           .toArray()
           .map((span) => $(span).text());
         const bathroom = chips.map((chip) => CARD_BATHROOMS.get(plain(chip))).find(Boolean);
-        const { billsIncluded, billsCovered, billsCoveredBy } = readStatedCosts(chips.join('\n'));
+        const billsCovered = chips.flatMap((chip) => CARD_BILLS.get(plain(chip)) ?? []);
         const labels = new Map([
           ['precio', $(card).find('.price').text()],
           ['distrito', district],
@@ -99,9 +102,11 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
             url: `${origin}${pathname}`,
             operation: 'rent',
             cardOnly: true,
-            billsIncluded,
-            billsCovered,
-            billsCoveredBy,
+            ...(billsCovered.length > 0 && {
+              billsIncluded: billsCovered.includes('electricity') ? 'all' : 'some',
+              billsCovered,
+              billsCoveredBy: 'rent',
+            }),
           },
         ];
       });

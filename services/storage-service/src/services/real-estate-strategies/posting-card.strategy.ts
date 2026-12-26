@@ -2,7 +2,6 @@ import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate, RealEstateListing } from '../../types/real-estate.types';
 import { readFeatureLabels } from './feature-labels';
 import { isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
-import { readStatedCosts } from './stated-costs';
 type Card = ReturnType<CheerioAPI>;
 type WordTable<T> = [words: RegExp, value: T][];
 
@@ -23,16 +22,6 @@ const BEDROOMS = /^(\d+)\s*(?:dorm|hab)/i;
 const STUDIO = /^(?:monoambiente|studio)$/i;
 export const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
 const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
-
-const TOTAL_WITH = String.raw`(?:precio|alquiler|renta)(?: mensual)? (?:con|y|e|más|mas|\+)|con|sin|inclu\S*`;
-const SIGNED = String.raw`(?:${SOLES}|${DOLLARS})\s*${NUMBER}`;
-const MONTHLY = String.raw`(?:\s*(?:soles|aprox\w*(?:\.|(?!\.))|mensual(?:es)?|(?:al|por|x|el|cada|/)\s*mes))*`;
-const OTHER_UNIT = String.raw`(?:por|x|al|el|c/|cada|m2|m²|mts?|metro|anual|\w+mestral)`;
-const AMOUNT_END = String.raw`\s*(?:$|[.;!)+\n]|[(,-]\s*(?!${OTHER_UNIT})|(?:y|e|más|mas|con|que|no|inclu\S*|consumo|agua|luz)(?!\S))`;
-const STATED_MAINTENANCE = new RegExp(
-  String.raw`(?<!\b(?:${TOTAL_WITH}) (?:el )?)\bmantenimiento(?: (?:mensual|es|de|aprox\.?))*\s*:?\s*(${SIGNED}(?:\s*(?:-|–|a)\s*(?:${SIGNED}|${NUMBER}))?)(?![.,]?\d)(?=${MONTHLY}${AMOUNT_END})`,
-  'gi',
-);
 
 const MANY_HOMES = 'DEVELOPMENT';
 
@@ -100,7 +89,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 2;
+  readonly version = 1;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -139,9 +128,6 @@ export class PostingCardStrategy implements ExtractionStrategy {
 
     const structured = entity ? readSchemaOrgListing(entity) : {};
     const features = readFeatureLabels(labels);
-    const description = card.find('[data-qa="POSTING_CARD_DESCRIPTION"]').first().clone();
-    description.find('br').replaceWith('\n');
-    const { maintenanceIncluded, ...bills } = readStatedCosts(description.text());
 
     return {
       listingId,
@@ -150,10 +136,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
       operation: findWord(OPERATION_WORDS, [search.category, url]),
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url]),
       price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]')),
-      maintenance:
-        readMaintenance(textOf('[data-qa="expensas"]')) ??
-        (maintenanceIncluded ? 'included' : readStatedMaintenance(description.text())),
-      ...bills,
+      maintenance: readMaintenance(textOf('[data-qa="expensas"]')),
       areaM2: readLabel(labels, TOTAL_AREA) ?? readLabel(labels, BUILT_AREA) ?? structured.areaM2,
       bedrooms:
         readLabel(labels, BEDROOMS) ?? (labels.some((label) => STUDIO.test(label)) ? 0 : structured.bedrooms),
@@ -265,11 +248,6 @@ function readMaintenance(text: string): unknown {
   const money = readMoney(text);
   if (money && money.amount.length > 0) return money;
   return /inclu[ií]d[oa]/i.test(text) && !/\bno\b/i.test(text) ? 'included' : undefined;
-}
-
-function readStatedMaintenance(description: string): unknown {
-  const amounts = [...description.matchAll(STATED_MAINTENANCE)].map(([, amount]) => amount);
-  return amounts.length > 0 ? readMoney(amounts.join(' ; ')) : undefined;
 }
 
 export function readOffer(offers: unknown): unknown {
