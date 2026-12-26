@@ -3,10 +3,12 @@ import type { PageReading, RunDecisionInput, TursoCollectionStore } from '../tur
 import type { TursoHomeStore } from '../turso/home-store';
 import type { TursoProductStore } from '../turso/product-store';
 import type { CollectionPage, FetchResult, PageRequest, StoredJob } from '../types';
+import type { ListingGallery } from '../types/listing-photos.types';
 import type { ListingKey } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import { firstPageAgain } from './collection-completeness';
 import type { RejectionReason } from './listing-normalizer';
+import type { GalleryPage, ListingPhotosService } from './listing-photos.service';
 import { hasNextPage, isFirstPageAddress, isPageOfSearch } from './next-page';
 import { logJobOutcome, type JobOutcome } from './outcome-log';
 import type { PageRequester } from './page-requester';
@@ -31,12 +33,14 @@ interface CleanRecords {
   rejections: Rejection[];
   save: (observedAt: Date) => Promise<number>;
   page?: PageListings;
+  galleries?: ListingGallery[];
 }
 
 interface NoRecords extends Pick<JobOutcome, 'state' | 'reason' | 'rejections'> {
   kind: 'none';
   parserVersion: number | null;
   page?: PageListings;
+  galleries?: ListingGallery[];
 }
 
 type Reading = CleanRecords | NoRecords;
@@ -51,7 +55,8 @@ export class JobOutcomeService {
     private readonly productStore: Pick<TursoProductStore, 'saveProducts' | 'correctProducts'>,
     private readonly homeStore: Pick<TursoHomeStore, 'saveListings' | 'correctListings'>,
     private readonly collectionStore: Pick<TursoCollectionStore, 'recordPage' | 'closeUnaccepted'>,
-    private readonly pageRequester: Pick<PageRequester, 'request'>
+    private readonly pageRequester: Pick<PageRequester, 'request'>,
+    private readonly listingPhotos: Pick<ListingPhotosService, 'saveFetched' | 'saveReprocessed'>
   ) {}
 
   async recordFetched(
@@ -73,12 +78,17 @@ export class JobOutcomeService {
         await this.requestNextPage(collection, nextPages);
       }
     }
+    const galleryPage = this.galleryPageOf(result, reading, collection);
+    if (galleryPage) await this.listingPhotos.saveFetched(galleryPage);
     return outcome;
   }
 
   async recordReprocessed(result: FetchResult, collection?: CollectionPage): Promise<PageOutcome> {
     const reading = this.checkAskedPage(result.url, this.readRecords(result, 'correct'), collection);
-    return this.storeRecords(result, reading);
+    const outcome = await this.storeRecords(result, reading);
+    const galleryPage = this.galleryPageOf(result, reading, collection);
+    if (galleryPage) await this.listingPhotos.saveReprocessed(galleryPage);
+    return outcome;
   }
 
   async recordFailure(
@@ -152,6 +162,17 @@ export class JobOutcomeService {
     return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pages > 1 ? pageParam : undefined) };
   }
 
+  private galleryPageOf(
+    { jobId, url, fetchedAt }: FetchResult,
+    { galleries }: Reading,
+    collection?: CollectionPage
+  ): GalleryPage | null {
+    const site = this.realEstateExtractor.realEstateSiteOf(url);
+    if (!site || !galleries || !collection || !this.isSameSite(url, collection.search)) return null;
+    if (!isPageOfSearch(url, collection.search, collection.pageParam)) return null;
+    return { jobId, fetchedAt, site, collection, galleries };
+  }
+
   private checkAskedPage(url: string, reading: Reading, collection?: CollectionPage): Reading {
     if (!collection || !reading.page || reading.state === 'failed') return reading;
 
@@ -211,7 +232,7 @@ export class JobOutcomeService {
   }
 
   private readListings({ html, url }: FetchResult, mode: WriteMode): Reading {
-    const { listings, rejections, unread, metadata } = this.realEstateExtractor.extractListings(html, url);
+    const { listings, rejections, unread, galleries, metadata } = this.realEstateExtractor.extractListings(html, url);
     const errors = metadata.errors?.join('; ');
     const unidentified = rejections.find(({ reason }) => UNIDENTIFIED_LISTING.has(reason));
     const page: PageListings = {
@@ -221,7 +242,7 @@ export class JobOutcomeService {
     };
 
     return listings.length === 0
-      ? { ...needsReview(errors ?? 'no listings on the page', metadata.parserVersion, rejections), page }
+      ? { ...needsReview(errors ?? 'no listings on the page', metadata.parserVersion, rejections), page, galleries }
       : {
           kind: 'records',
           state: 'completed',
@@ -229,6 +250,7 @@ export class JobOutcomeService {
           parserVersion: metadata.parserVersion,
           rejections,
           page,
+          galleries,
           save: (observedAt) =>
             mode === 'correct'
               ? this.homeStore.correctListings(listings, observedAt)

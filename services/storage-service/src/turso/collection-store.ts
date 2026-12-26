@@ -7,6 +7,7 @@ import {
   type PageRecord,
 } from '../services/collection-completeness';
 import { hasConfirmedNextLinks } from '../services/next-page';
+import type { PagePhotoCounts } from '../services/photo-counts';
 import type { CollectionPage } from '../types';
 import type { ListingKey } from '../types/real-estate.types';
 
@@ -65,6 +66,14 @@ export class TursoCollectionStore {
     const reason = whyIncomplete(open.rows, hasConfirmedNextLinks(page.search, this.settings.confirmedNextLinkHosts));
     await this.close(page, reason, countPages(open.rows));
     return false;
+  }
+
+  async recordPhotoCounts({ search, startedAt, page }: CollectionPage, counts: PagePhotoCounts): Promise<void> {
+    await this.client.execute({
+      sql: `UPDATE collections SET photo_counts = json_set(COALESCE(photo_counts, '{}'), '$."' || ? || '"', json(?))
+        WHERE search = ? AND started_at = ?`,
+      args: [String(page), JSON.stringify(counts), search, startedAt],
+    });
   }
 
   async closeUnaccepted(page: CollectionPage, reason: string): Promise<void> {

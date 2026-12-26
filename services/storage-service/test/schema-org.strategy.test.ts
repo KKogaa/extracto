@@ -136,6 +136,7 @@ for (const { name, domain } of SITES) {
       { saveListings: save, correctListings: save },
       { recordPage: save, closeUnaccepted: save },
       { request: async () => null },
+      { saveFetched: async () => {}, saveReprocessed: async () => {} },
     );
 
     for (const html of unread) {
