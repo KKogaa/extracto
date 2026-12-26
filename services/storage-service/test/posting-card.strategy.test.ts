@@ -236,7 +236,7 @@ for (const { name, domain } of SITES) {
 
   test(`${name}: never stores or logs the title or the description that says it is furnished`, () => {
     const log = mock.method(console, 'log', () => {});
-    const texts = { name: 'Departamento amoblado Titulillo', description: 'Amoblado. Textillo inventado' };
+    const texts = { name: 'Departamento amoblado, Titulillo', description: 'Amoblado. Textillo inventado' };
     const card = postingCard('/inmueble/invented-900000001').replace('Aviso inventado', texts.description);
 
     const pages = [structured(texts) + card, structured(texts)];

@@ -305,13 +305,17 @@ together, sentence by sentence:
 
 - "Amoblado", "totalmente amoblado" and "amueblado" give 1. "Sin muebles", "sin amoblar" and "no
   amoblado" give 0.
-- A partial, optional or unclear offer gives null: "semi amoblado", "con o sin muebles", "amoblado
-  opcional", "consultar".
+- They count only when every word before them is known ("alquilo departamento en Lince de 2 dormitorios,
+  amoblado") and what follows is a known continuation. With any other word there, the mention states
+  nothing. If it also has a "no" or a "sin", it makes the whole advert null.
+- A partial, optional or unclear offer makes the advert null too: "semi amoblado", "con o sin muebles",
+  "amoblado opcional", "consultar".
 - Words about one room or a shared space say nothing about the home: "cocina amoblada", "muebles de
   cocina", "lobby amoblado". Neither does "cocina equipada".
 - Texts that contradict each other, or that offer more than one home, give null.
 - The last sentence of a text that ends in "…" was cut by the site and is not read.
-- If a form turns out to be read wrongly, remove it instead of adding an exception. Add the text to
+- Most unusual wordings give null, on purpose: a wrong value is worse than an empty one. If a form turns
+  out to be read wrongly, remove it instead of adding an exception. Add the text to
   `stated-equipment.test.ts`, rewritten so that it isn't a real advert.
 
 ## Roomver needs written permission

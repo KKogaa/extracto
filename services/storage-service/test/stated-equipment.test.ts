@@ -35,12 +35,19 @@ const FURNISHED = [
   'Departamento con 2 dormitorios amoblado',
   'Con balcón, amoblado',
   'Departamento con terraza, amoblado',
-  '100% amoblado',
   'Amoblado: Sí, Mascotas: No permitidas',
   'Departamento amoblado, no incluye servicios',
   'Sin mascotas, amoblado',
   'Departamento amoblado de 1 dormitorio, más cochera',
   'Departamento de un dormitorio amplio, amoblado',
+  'Departamento en Miraflores amoblado',
+  'Departamento Amoblado Miraflores',
+  'Hermoso y moderno departamento amoblado en alquiler',
+  'Departamento con cochera y terraza, amoblado',
+  'Alquilo depa S/2,500 amoblado',
+  'Departamento amoblado con 2 dormitorios',
+  'Departamento amoblado de 120 m²',
+  'Departamento amoblado para 2 personas',
 ];
 
 const NOT_FURNISHED = [
@@ -66,6 +73,8 @@ const NOT_FURNISHED = [
   'Departamento de un dormitorio amplio sin muebles',
   'No incluye servicios ni muebles',
   'Departamento con terraza, sin muebles',
+  'Departamento sin amoblar en Lince',
+  'Casa sin amoblar en alquiler',
 ];
 
 const NOT_STATED = [
@@ -217,6 +226,20 @@ const NOT_STATED = [
   'Listo para ser amoblado a tu gusto',
   'Departamento amoblado con cochera… Leer más',
   'Departamento amoblado con cochera... Ver mas',
+  'Amoblado NO / Cochera SI',
+  'Amoblado = No, Cochera = Sí',
+  'Con, o sin muebles',
+  'Amoblado en algunos ambientes',
+  'Casi todo amoblado',
+  'Nunca amoblado',
+  'Muebles y artefactos no incluidos',
+  'Departamento en edificio moderno sin muebles',
+  'No incluye luz, con agua y muebles',
+  'Edificio amoblado',
+  'Departamento amoblado de ser necesario',
+  'Departamento amoblado con previo acuerdo',
+  'Departamento amoblado para quien lo pida',
+  'Departamento amoblado disponible por 200 dólares más',
 ];
 
 const EXPECTED: [furnished: boolean | undefined, texts: string[]][] = [
@@ -252,6 +275,29 @@ test('a label counts when the title and the description do not contradict it', (
 
 test('a title and a description that contradict each other state nothing', () => {
   assert.equal(furnished([], 'Departamento amoblado', 'Dos ambientes, sin amoblar'), undefined);
+});
+
+test('a denial that is not understood still contradicts a furnished label or title', () => {
+  const denials = [
+    'Departamento en edificio moderno sin muebles',
+    'Departamento en zona tranquila sin amoblar',
+    'Muebles y artefactos no incluidos',
+    'Cocina amplia sin muebles',
+  ];
+
+  for (const description of denials) {
+    assert.equal(furnished(['Amoblado'], undefined, description), undefined, description);
+    assert.equal(furnished([], 'Departamento amoblado', description), undefined, description);
+  }
+});
+
+test('other words about furniture do not erase what the title says', () => {
+  const descriptions = ['Elegante y cálido depa amoblado', 'Cocina amoblada', 'Fotos del departamento amoblado', 'Con muebles nuevos'];
+
+  for (const description of descriptions) {
+    assert.equal(furnished([], 'Departamento amoblado', description), true, description);
+    assert.equal(furnished([], undefined, description), undefined, description);
+  }
 });
 
 test('an advert about several homes states nothing, not even by its label', () => {

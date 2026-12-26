@@ -86,7 +86,7 @@ test('reads if a rental is furnished from its amenities and its title', () => {
 test('never stores or logs the title', () => {
   const log = mock.method(console, 'log', () => {});
 
-  const result = extract(PAGE.replace('Casa en Alquiler', 'Casa amoblada Titulillo en Alquiler'));
+  const result = extract(PAGE.replace('Casa en Alquiler', 'Casa amoblada en Alquiler, Titulillo'));
 
   assert.equal(result.listings[0].furnished, true);
   const output = JSON.stringify([result, log.mock.calls.map((call) => call.arguments)]);

@@ -2,6 +2,7 @@ import { load, type CheerioAPI } from 'cheerio';
 import type { ExtractionStrategy, ListingCandidate } from '../../types/real-estate.types';
 import { readGallery } from '../photo-candidates';
 import { readFeatureLabels } from './feature-labels';
+import { LIMA_DISTRICTS } from './lima-districts';
 import {
   BATHROOMS,
   findWord,
@@ -23,17 +24,6 @@ const PROJECT = /^proyecto$/i;
 const PROJECT_TITLE = /^lima,/i;
 export const PROPERATI_CARD_SELECTOR = 'article.snippet';
 const GALLERY_SELECTOR = '[data-test="snippet__image"] img, img[data-test="snippet__image"]';
-const LIMA_DISTRICTS = new Set(
-  [
-    'Ancón', 'Ate', 'Ate Vitarte', 'Barranco', 'Breña', 'Carabayllo', 'Chaclacayo', 'Chorrillos', 'Cieneguilla', 'Comas',
-    'El Agustino', 'Independencia', 'Jesús María', 'La Molina', 'La Victoria', 'Lima', 'Lima Cercado', 'Cercado de Lima',
-    'Lince', 'Los Olivos', 'Lurigancho', 'Chosica Lurigancho', 'Lurigancho Chosica', 'Lurín', 'Magdalena',
-    'Magdalena del Mar', 'Miraflores', 'Pachacámac', 'Pucusana', 'Pueblo Libre', 'Puente Piedra', 'Punta Hermosa',
-    'Punta Negra', 'Rímac', 'San Bartolo', 'San Borja', 'San Isidro', 'San Juan de Lurigancho', 'San Juan de Miraflores',
-    'San Luis', 'San Martín de Porres', 'San Miguel', 'Santa Anita', 'Santa María del Mar', 'Santa Rosa',
-    'Santiago de Surco', 'Surco', 'Surquillo', 'Villa El Salvador', 'Villa María del Triunfo',
-  ].map(plain),
-);
 
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
@@ -95,5 +85,5 @@ function districtOf(location: string): string | undefined {
   if (parts.length !== 4) return undefined;
 
   const [first, second] = parts;
-  return [second, first].find((part) => LIMA_DISTRICTS.has(plain(part)));
+  return [second, first].find((part) => LIMA_DISTRICTS.includes(plain(part)));
 }
