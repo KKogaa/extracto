@@ -292,7 +292,8 @@ reach encaja: withdraw the source there too.
 ## Turning the scheduler on
 
 The scheduler is on (`replicas: 1` in `services/scheduler/k8s/deployment.yaml`), so it starts each
-enabled plan at its next start time for any site that has a permission record.
+enabled plan at its next start time for any site that has a permission record. A run that was due in the
+last 2 hours is [resumed at start](../services/scheduler/README.md#-restarts).
 
 To turn it back off, set `replicas: 0` in `services/scheduler/k8s/deployment.yaml`, make
 `deploy/check.sh` and `deploy/check.test.sh` require 0 instead of 1, update this page, the main

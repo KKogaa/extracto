@@ -101,8 +101,9 @@ listings. A wrong field is answered with `400`.
 }
 ```
 
-The job's id is made from `search`, `startedAt` and `page`, so the same page of a run
-submitted again adds nothing while the first job is still in Redis.
+The job's id is made from `search`, `startedAt` and `page`, and the same page of a run is
+accepted once in 24 hours. Submitted again, it adds nothing, even after its job left Redis: the
+answer is `200` with the same `jobId` and `"status": "already_submitted"`.
 
 A page that times out while loading is tried again after 60 seconds, at most twice more. No
 other failure is retried, and a refusal never is.

@@ -4,7 +4,7 @@ import { ApiClientService } from '../src/services/api-client.service';
 import { ExecutorService } from '../src/services/executor.service';
 import type { Action, CollectionPage, PageRequest, ScrapeSchedule } from '../src/types/schedule.types';
 
-const submissions = async (scrapeConfig: Partial<ScrapeSchedule['scrapeConfig']>, answers: { success: boolean; error: string }[] = []) => {
+const submissions = async (scrapeConfig: Partial<ScrapeSchedule['scrapeConfig']>, answers: { success: boolean; error: string }[] = [], startedAt?: Date) => {
   const submit = mock.method(ApiClientService.prototype, 'submitScrapeJob', async () => answers.shift() ?? { success: true, jobId: 'job-test' });
   mock.method(console, 'log', () => {});
   const schedule: ScrapeSchedule = {
@@ -20,7 +20,7 @@ const submissions = async (scrapeConfig: Partial<ScrapeSchedule['scrapeConfig']>
     },
   };
 
-  await new ExecutorService().executeSchedule(schedule);
+  await new ExecutorService().executeSchedule(schedule, startedAt);
 
   submit.mock.restore();
   return submit.mock.calls.map(
@@ -143,4 +143,12 @@ test('a schedule without pagination submits a collection of one page with no nex
   assert.equal(new Date(startedAt).toISOString(), startedAt);
   assert.deepEqual(collection, { search: url, page: 1, pages: 1 });
   assert.equal(nextPages, undefined);
+});
+
+test('a run given its start time names it on every page', async () => {
+  const startedAt = new Date('2026-01-02T05:00:00.000Z');
+  const [[, , , collection, nextPages]] = await submissions({ pagination: { enabled: true, startPage: 1, endPage: 3 } }, [], startedAt);
+
+  const names = [collection, ...(nextPages ?? []).map((page) => page.collection)].map((page) => page.startedAt);
+  assert.deepEqual(names, Array(3).fill('2026-01-02T05:00:00.000Z'));
 });

@@ -1,6 +1,8 @@
 import { SchedulerService } from './services/scheduler.service';
 import { CONFIG } from './config';
 
+const RUN_NOW_FLAGS = ['--execute-now', '--run-on-startup'];
+
 async function main() {
   console.log('\n🕷️  Extracto Scheduler Service\n');
   console.log(`Environment: ${CONFIG.nodeEnv}`);
@@ -38,6 +40,10 @@ async function main() {
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+
+  if (!RUN_NOW_FLAGS.includes(process.argv[2])) {
+    scheduler.resumeRuns().catch(console.error);
+  }
 }
 
 main().catch(console.error);
