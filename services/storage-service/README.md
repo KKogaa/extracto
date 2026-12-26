@@ -344,6 +344,9 @@ A home is in the view only when all of this is true at the moment it is read:
   days. To use another number, add a migration that creates the view again.
 - It states at least one fact: rent, maintenance, area, bedrooms, district or a feature.
 
+The 7 days count for the home, not for each link: `url` and the rent can come from the first site while
+only another site still shows the home.
+
 `url` is null when the link is longer than 2,048 characters, holds an `@`, has a query field that
 starts with `phone`, `tel`, `cel` or `whatsapp`, or leads to WhatsApp, Telegram or `goo.gl`.
 `district` is null when it is longer than 60 characters, holds a digit or an `@`, or is misencoded.

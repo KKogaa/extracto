@@ -193,6 +193,15 @@ test('a permission counts on its first and last day, in UTC, and not the day aft
   assert.deepEqual(await codes(client), []);
 });
 
+test('a permission date that is not a real day is refused', async (t) => {
+  const client = await emptyDatabase(t);
+
+  for (const date of ['unknown', '2026-02-30', '2026-1-5', '2026-01-05T00:00:00.000Z']) {
+    await assert.rejects(permit(client, SEARCH, date, day(30)), /CHECK constraint failed/);
+    await assert.rejects(permit(client, SEARCH, day(-30), date), /CHECK constraint failed/);
+  }
+});
+
 test('a withdrawn permission hides its homes at once', async (t) => {
   const client = await permittedDatabase(t);
   await addHome(client, 'home');

@@ -6,7 +6,8 @@ export const encajaHomes: Migration = {
   statements: [
     `CREATE TABLE search_permissions (
   search TEXT NOT NULL, starts_on TEXT NOT NULL, ends_on TEXT NOT NULL,
-  UNIQUE (search, starts_on, ends_on)
+  UNIQUE (search, starts_on, ends_on),
+  CHECK (starts_on IS date(starts_on) AND ends_on IS date(ends_on))
 ) STRICT`,
     `CREATE INDEX home_source_searches_listing ON home_source_searches (domain, listing_id, search)`,
     `CREATE VIEW encaja_homes_v1 AS
