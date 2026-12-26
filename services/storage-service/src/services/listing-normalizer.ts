@@ -5,7 +5,7 @@ import { detectRental, type AdvertText } from './roommate-detector';
 
 export type RejectionReason = 'no stable id' | 'no link of its own' | 'no price, area or bedrooms';
 type RoomFacts = RealEstateListing & { roomAreaM2: number | null };
-type AddressFacts = RoomFacts & { address: string | null };
+type AddressFacts = RoomFacts & { rawAddress: string | null };
 type ListingFacts = AddressFacts & AdvertText & { rentalStated: boolean };
 type SharedArea = NonNullable<RealEstateListing['sharedAreas']>[number];
 type Bill = NonNullable<RealEstateListing['billsCovered']>[number];
@@ -57,7 +57,7 @@ const CONTACT_DIGITS = 6;
 const NUMBER_TEXT = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/;
 const ISO_DATE = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/;
 const LINK_OR_EMAIL = /@|:\/\/|www\.|\S\.\p{L}{2,}/iu;
-const PHONE_NUMBER = /\p{Nd}(?:[\s().-]*\p{Nd}){5,}/u;
+const PHONE_NUMBER = /\p{Nd}(?:[\s()./-]*\p{Nd}){5,}/u;
 
 export function normalizeListings(candidates: ListingCandidate[]): {
   listings: RealEstateListing[];
@@ -130,6 +130,7 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     addressKey: null,
     ...(candidate.cardOnly === true && { cardOnly: true }),
     address: readAddress(candidate.address),
+    rawAddress: readText(candidate.address),
     roomAreaM2: readPositive(candidate.roomAreaM2),
     rentalStated: readOption(RENTAL_UNITS, candidate.rentalUnit) !== null || rental.roommateOption !== null,
     category: readText(candidate.category),
@@ -169,9 +170,9 @@ function fillRental({ rentalStated, category, title, description, ...facts }: Li
   return rentalStated ? facts : { ...facts, ...detectRental({ category, title, description }) };
 }
 
-function fillAddressKey(facts: AddressFacts): RoomFacts {
+function fillAddressKey({ rawAddress, ...facts }: AddressFacts): RoomFacts {
   return facts.rentalUnit === 'whole_home'
-    ? { ...facts, addressKey: addressKey(facts.address, facts.district) }
+    ? { ...facts, addressKey: addressKey(rawAddress, facts.district) }
     : facts;
 }
 

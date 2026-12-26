@@ -162,6 +162,7 @@ test('leaves the address null when absent, blank, non-text, over 300 chars or co
     'Av. Ejemplo 123 foo@example.test',
     'Av. Ejemplo 123, tel 987 654 321',
     'Calle Uno 987-654',
+    'Av. Ejemplo 987/654/321',
     'Av. Ejemplo 987654321',
   ]) {
     assert.equal(normalize({ address }).address, null, String(address));
@@ -169,6 +170,19 @@ test('leaves the address null when absent, blank, non-text, over 300 chars or co
 
   assert.equal(normalize({ address: 'A'.repeat(300) }).address, 'A'.repeat(300));
   assert.equal(normalize({ address: 'Av. Ejemplo 1234, Dpto 502' }).address, 'Av. Ejemplo 1234, Dpto 502');
+});
+
+test('still computes addressKey from the unfiltered address when the readable address is dropped', () => {
+  const input = {
+    address: 'Av.Arequipa 1234 Dpto 502',
+    district: 'Valle Inventado',
+    category: 'departamentos',
+    title: 'Aviso inventado',
+  };
+  const listing = normalize(input);
+
+  assert.equal(listing.address, null);
+  assert.equal(listing.addressKey, addressKey(input.address, input.district));
 });
 
 test('gives a whole home the fingerprint of its address and keeps the cleaned address', () => {
