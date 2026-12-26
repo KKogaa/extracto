@@ -78,7 +78,7 @@ spec:
           value: production
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/fetch-api:f505c4b76341
+        image: ghcr.io/kkogaa/extracto/fetch-api:c0dfc553e240
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
@@ -142,7 +142,7 @@ spec:
           value: America/Lima
         - name: NODE_ENV
           value: production
-        image: ghcr.io/kkogaa/extracto/scheduler:f505c4b76341
+        image: ghcr.io/kkogaa/extracto/scheduler:c0dfc553e240
         imagePullPolicy: IfNotPresent
         name: scheduler
         resources:
