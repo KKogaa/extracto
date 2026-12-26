@@ -1,6 +1,6 @@
 import { createRawPageStore, type MongoConfig } from './raw-pages/client';
 import type { RawPageStore } from './raw-pages/raw-page-store';
-import { formatPhotoSurvey, surveyPhotos, type SurveyPage } from './services/photo-survey';
+import { createPhotoSurvey, formatPhotoSurvey } from './services/photo-survey';
 import { POSTING_CARD_SELECTOR } from './services/real-estate-strategies/posting-card.strategy';
 import { PROPERATI_CARD_SELECTOR } from './services/real-estate-strategies/properati.strategy';
 import { ROOMMATES_PERU_CARD_SELECTOR } from './services/real-estate-strategies/roommates-peru.strategy';
@@ -41,17 +41,15 @@ export async function runPhotoSurveyCli(
   const cardSelector = selectors.get(site) ?? null;
   const store = openStore(mongodb);
   try {
-    const stored = await store.newest(site, pages);
-    const readable: SurveyPage[] = [];
+    const survey = createPhotoSurvey(site, cardSelector);
     let unreadable = 0;
 
-    for (const page of stored) {
-      if (page.kind === 'readable') readable.push({ url: page.result.url, html: page.result.html });
+    for await (const page of store.newest(site, pages)) {
+      if (page.kind === 'readable') survey.addPage({ url: page.result.url, html: page.result.html });
       else unreadable++;
     }
 
-    const report = surveyPhotos(site, readable, cardSelector);
-    for (const line of formatPhotoSurvey(report)) {
+    for (const line of formatPhotoSurvey(survey.report())) {
       log(line);
     }
     if (unreadable > 0) log(`Skipped ${unreadable} unreadable pages.`);

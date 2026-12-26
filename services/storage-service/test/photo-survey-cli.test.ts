@@ -105,7 +105,7 @@ test('surveys newest pages with default limit 20 and custom --pages N, skipping 
 test('closes store when reading MongoDB fails', async () => {
   let closed = false;
   const failing: PhotoSurveyStore = {
-    newest: async () => {
+    async *newest() {
       throw new Error('Raw page list newest failed: MongoServerError NetworkTimeout');
     },
     close: async () => {

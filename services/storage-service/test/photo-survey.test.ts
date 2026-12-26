@@ -254,3 +254,23 @@ test('never prints paths, full addresses, alt text, listing ids, page text or un
   assert.match(output, /- img\.example: 1/);
   assert.match(output, /- -NxN\.jpg: 1/);
 });
+
+test('hides control characters, percent-encoded @ and relative paths in data-qa/data-test while keeping Tailwind classes', () => {
+  const html = `
+    <div data-to-posting="/alquiler/1">
+      <div data-qa="alquiler/departamento-miraflores" data-test="owner%40mail.example" class="w-1/2 ctrl\u001b[31m pct%40tok">
+        <img src="https://img.example/photo.jpg" />
+      </div>
+    </div>
+  `;
+
+  const report = surveyPhotos('urbania.pe', [{ url: 'https://urbania.pe/alquiler', html }], 'div[data-to-posting]');
+  const output = formatPhotoSurvey(report).join('\n');
+
+  assert.equal(output.includes('alquiler/departamento-miraflores'), false);
+  assert.equal(output.includes('%40'), false);
+  assert.equal(output.includes('\u001b'), false);
+  assert.match(output, /\[data-qa="\(hidden\)"\]/);
+  assert.match(output, /\[data-test="\(hidden\)"\]/);
+  assert.match(output, /\.w-1\/2\.\(hidden\)/);
+});

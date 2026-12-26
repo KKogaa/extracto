@@ -54,7 +54,7 @@ const SIZE_QUERY_KEYS = new Set(['w', 'h', 'width', 'height', 'q', 'quality', 'd
 
 const SAFE_TAG = /^[a-z][a-z0-9-]*$/;
 const SAFE_HOST = /^[a-z0-9.-]+$/;
-const UNSAFE_TOKEN = /[@\s"'<>`\r\n?=&]|:\/\/|^(?:mailto|tel|data):|^\//i;
+const UNSAFE_TOKEN = /[@\s"'<>`\u0000-\u001f\u007f-\u009f?=&]|%40|:\/\/|^(?:mailto|tel|data):|^\//i;
 const LONG_DIGITS = /\d{6,}/;
 const NON_HTTP_SCHEME = /^(?:data|blob|javascript|mailto|tel):/i;
 const SRCSET_SEPARATOR = /,(?=\s*(?:https?:\/\/|\/\/|\/|data:|\.{1,2}\/))/i;
@@ -69,7 +69,13 @@ const TRANSFORM_TOKEN = /(?:^|[\/,])(w|h|q|dpr)_\d+(?:\.\d+)?(?=[\/,]|$)/gi;
 const NUMERIC_VALUE = /^\d+(?:\.\d+)?$/;
 const DIMENSION_VALUE = /^\d+x\d+$/i;
 
-export function surveyPhotos(site: string, pages: SurveyPage[], cardSelector: string | null): PhotoSurveyReport {
+export interface PhotoSurvey {
+  addPage(page: SurveyPage): void;
+  report(): PhotoSurveyReport;
+}
+
+export function createPhotoSurvey(site: string, cardSelector: string | null): PhotoSurvey {
+  let pages = 0;
   const counts: SurveyCounts = {
     cards: 0,
     cardPlaces: new Map(),
@@ -78,45 +84,58 @@ export function surveyPhotos(site: string, pages: SurveyPage[], cardSelector: st
     sizeForms: new Map(),
   };
 
-  for (const page of pages) {
-    surveyPage(page, cardSelector, counts);
-  }
-
-  const cardPlaceStats = toPlaceStats(counts.cardPlaces, 'card', counts.cards);
-  const pagePlaceStats = toPlaceStats(counts.pagePlaces, 'page', pages.length);
-
   return {
-    site,
-    pages: pages.length,
-    cards: counts.cards,
-    places: [...cardPlaceStats, ...pagePlaceStats].sort((a, b) => b.images - a.images || a.place.localeCompare(b.place)),
-    hosts: toSortedCounts(counts.hosts),
-    sizeForms: toSortedCounts(counts.sizeForms),
+    addPage(page: SurveyPage): void {
+      pages++;
+      surveyPage(page, cardSelector, counts);
+    },
+    report(): PhotoSurveyReport {
+      const cardPlaceStats = toPlaceStats(counts.cardPlaces, 'card', counts.cards);
+      const pagePlaceStats = toPlaceStats(counts.pagePlaces, 'page', pages);
+
+      return {
+        site,
+        pages,
+        cards: counts.cards,
+        places: [...cardPlaceStats, ...pagePlaceStats].sort((a, b) => b.images - a.images || a.place.localeCompare(b.place)),
+        hosts: toSortedCounts(counts.hosts),
+        sizeForms: toSortedCounts(counts.sizeForms),
+      };
+    },
   };
 }
 
-export function formatPhotoSurvey(report: PhotoSurveyReport): string[] {
-  const lines = [`${report.site}: ${report.pages} pages, ${report.cards} cards`, '', 'Places:'];
-  if (report.places.length === 0) {
-    lines.push('- (none)');
-  } else {
-    for (const stat of report.places) {
-      const unit = stat.scope === 'card' ? 'cards' : 'pages';
-      lines.push(
-        `- ${stat.place} | images: ${stat.images} | in: ${stat.inCount}/${stat.totalCount} ${unit} | min: ${stat.min} | median: ${formatMedian(stat.median)} | max: ${stat.max}`,
-      );
-    }
+export function surveyPhotos(site: string, pages: SurveyPage[], cardSelector: string | null): PhotoSurveyReport {
+  const survey = createPhotoSurvey(site, cardSelector);
+  for (const page of pages) {
+    survey.addPage(page);
   }
+  return survey.report();
+}
 
-  lines.push('', 'Image hosts:');
-  if (report.hosts.length === 0) lines.push('- (none)');
-  else for (const entry of report.hosts) lines.push(`- ${entry.value}: ${entry.count}`);
+export function formatPhotoSurvey(report: PhotoSurveyReport): string[] {
+  const placeLines =
+    report.places.length === 0 ? ['- (none)'] : report.places.map(formatPlaceLine);
+  return [
+    `${report.site}: ${report.pages} pages, ${report.cards} cards`,
+    '',
+    'Places:',
+    ...placeLines,
+    '',
+    ...formatCountSection('Image hosts:', report.hosts),
+    '',
+    ...formatCountSection('Size forms:', report.sizeForms),
+  ];
+}
 
-  lines.push('', 'Size forms:');
-  if (report.sizeForms.length === 0) lines.push('- (none)');
-  else for (const entry of report.sizeForms) lines.push(`- ${entry.value}: ${entry.count}`);
+function formatPlaceLine(stat: PlaceStats): string {
+  const unit = stat.scope === 'card' ? 'cards' : 'pages';
+  return `- ${stat.place} | images: ${stat.images} | in: ${stat.inCount}/${stat.totalCount} ${unit} | min: ${stat.min} | median: ${formatMedian(stat.median)} | max: ${stat.max}`;
+}
 
-  return lines;
+function formatCountSection(title: string, entries: CountEntry[]): string[] {
+  if (entries.length === 0) return [title, '- (none)'];
+  return [title, ...entries.map((entry) => `- ${entry.value}: ${entry.count}`)];
 }
 
 function surveyPage(page: SurveyPage, cardSelector: string | null, counts: SurveyCounts): void {
@@ -245,9 +264,13 @@ function parseHttpUrl(raw: string, pageUrl: string): URL | null {
 function recordUrls(urls: URL[], counts: SurveyCounts): void {
   for (const parsed of urls) {
     increment(counts.hosts, sanitizeHost(parsed.hostname), 1);
-    for (const form of extractSizeForms(parsed)) {
-      increment(counts.sizeForms, form, 1);
-    }
+    recordSizeForms(parsed, counts.sizeForms);
+  }
+}
+
+function recordSizeForms(parsed: URL, sizeForms: Map<string, number>): void {
+  for (const form of extractSizeForms(parsed)) {
+    increment(sizeForms, form, 1);
   }
 }
 
@@ -299,8 +322,8 @@ function formatElement(element: Element): string {
   const dataTest = element.attribs['data-test'];
   const classAttr = element.attribs.class;
 
-  const qaPart = dataQa !== undefined ? `[data-qa="${sanitizeValue(dataQa)}"]` : '';
-  const testPart = dataTest !== undefined ? `[data-test="${sanitizeValue(dataTest)}"]` : '';
+  const qaPart = dataQa !== undefined ? `[data-qa="${sanitizeAttrValue(dataQa)}"]` : '';
+  const testPart = dataTest !== undefined ? `[data-test="${sanitizeAttrValue(dataTest)}"]` : '';
   const classPart = classAttr ? sanitizeClasses(classAttr) : '';
   return `${tag}${qaPart}${testPart}${classPart}`;
 }
@@ -308,6 +331,11 @@ function formatElement(element: Element): string {
 function sanitizeTag(tagName: string): string {
   const lower = tagName.toLowerCase();
   return SAFE_TAG.test(lower) ? lower : HIDDEN;
+}
+
+function sanitizeAttrValue(raw: string): string {
+  const sanitized = sanitizeValue(raw);
+  return sanitized.includes('/') ? HIDDEN : sanitized;
 }
 
 function sanitizeValue(raw: string): string {

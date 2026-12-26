@@ -56,7 +56,7 @@ export function fakeCollection() {
       filter: { state: PendingState } | NewestFilter,
       options:
         | { sort: { fetchedAt: 1; _id: 1 }; projection: { _id: 1 } }
-        | { sort: { fetchedAt: -1; _id: -1 }; limit: number }
+        | { sort: { fetchedAt: -1; _id: -1 }; projection: { _id: 1 }; limit: number }
     ) {
       return {
         async toArray() {
@@ -66,19 +66,21 @@ export function fakeCollection() {
             return all
               .filter((record) => matchesNewest(record, filter))
               .sort((a, b) => b.fetchedAt.getTime() - a.fetchedAt.getTime() || b._id.localeCompare(a._id))
-              .slice(0, limit);
+              .slice(0, limit)
+              .map(({ _id }) => ({ _id }));
           }
           return all
             .filter((record) => record.state === filter.state)
             .sort((a, b) => a.fetchedAt.getTime() - b.fetchedAt.getTime() || a._id.localeCompare(b._id))
             .map(({ _id }) => ({ _id }));
         },
-      } as { toArray(): Promise<RawPageRecord[]> };
+      };
     },
     async findOne({ _id, state }) {
       const stored = documents.get(_id);
       const record = stored && read(stored);
-      return record?.state === state ? record : null;
+      if (!record) return null;
+      return state === undefined || record.state === state ? record : null;
     },
     async countDocuments(filter) {
       const records = [...documents.values()].map(read);
