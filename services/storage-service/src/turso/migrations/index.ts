@@ -6,6 +6,7 @@ import { collectionPageCounts } from './005-collection-page-counts';
 import { runSummaries } from './006-run-summaries';
 import { encajaHomesAddress } from './007-encaja-homes-address';
 import { homePhotos } from './008-home-photos';
+import { encajaRooms } from './009-encaja-rooms';
 
 export interface Migration {
   version: number;
@@ -22,4 +23,5 @@ export const MIGRATIONS: Migration[] = [
   runSummaries,
   encajaHomesAddress,
   homePhotos,
+  encajaRooms,
 ];

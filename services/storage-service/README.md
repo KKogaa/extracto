@@ -652,6 +652,39 @@ starts with `phone`, `tel`, `cel` or `whatsapp`, or leads to WhatsApp, Telegram 
 SELECT count(*) FROM encaja_homes_v1;
 ```
 
+## The rooms view encaja reads
+
+encaja reads rooms and shared homes from the separate view `encaja_rooms_v1` so a running encaja that
+only knows `encaja_homes_v1` never receives a room as a whole home. Its columns are never renamed or
+removed and never change meaning. A breaking change is a new view.
+
+| Column | Meaning |
+|---|---|
+| `code`, `url`, `district`, `address`, `last_seen_at` | As in `encaja_homes_v1` |
+| `rental_unit` | `private_room`, `shared_room`, or `unknown` (offered to share, kind not stated) |
+| `rent_amount`, `rent_currency`, `maintenance_included`, `maintenance_amount`, `maintenance_currency` | As in `encaja_homes_v1` |
+| `bills_included`, `bills_covered`, `bills_covered_by` | As in `encaja_homes_v1` |
+| `area_m2` | Area of the room, or null |
+| `balcony`, `parking`, `pets_allowed`, `furnished` | 1, 0 or null (not stated) |
+| `bathroom_type` | `private`, `shared`, or null |
+| `max_occupants`, `current_housemates`, `minimum_stay_months` | Number or null |
+| `tenant_preference` | One of `mujeres`, `solo mujeres`, `hombres`, `solo hombres`, `estudiantes`, `solo estudiantes`, `indistinto`; any other text is null |
+
+It uses the same `url`, `district`, `address`, amount, 7-day and `search_permissions` rules as
+`encaja_homes_v1`, with these differences:
+
+- It keeps active listings for monthly rent where `rental_unit` is `private_room` or `shared_room`, or
+  `unknown` with `roommate_option = 1`. Every other `unknown` (offices, shops, land) and every
+  `whole_home` stays out.
+- There is no `bedrooms` column.
+- It must state at least one fact from the `encaja_homes_v1` list without `bedrooms`.
+
+No advertiser or housemate name or contact is in the view.
+
+```sql
+SELECT rental_unit, count(*) FROM encaja_rooms_v1 GROUP BY rental_unit;
+```
+
 ## The photos encaja reads
 
 encaja reads the photos of a home from `encaja_home_photos_v1`, with one row per photo. It is a separate
@@ -660,14 +693,14 @@ Columns are never renamed or removed and never change meaning. A breaking change
 
 | Column | Meaning |
 |---|---|
-| `code` | `home_id`, the same as `encaja_homes_v1.code` |
+| `code` | `home_id`, the same as `encaja_homes_v1.code` or `encaja_rooms_v1.code` |
 | `position` | Order of the photo, from 1 without gaps, at most 50 |
 | `url` | The site's own address of the photo |
 | `source` | Domain of the site the photo comes from |
 
 Which homes have rows:
 
-- Only homes that are in `encaja_homes_v1` at that moment. A home that is delisted, not seen for 7 days, or
+- Only homes that are in `encaja_homes_v1` or `encaja_rooms_v1` at that moment. A home that is delisted, not seen for 7 days, or
   hidden because a link lost its permission has none. A home without photos has none either.
 - All photos of a home come from one link: the active one with the most photos among those whose photos
   are [permitted](#permitted-dates) today (UTC). On a tie it is the link seen first, then the domain in

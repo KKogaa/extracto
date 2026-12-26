@@ -164,3 +164,13 @@ test('a home taken down shows no photos, also from a link that joins later', asy
 
   assert.deepEqual(await readView(client), []);
 });
+
+test('a room has photos when its site allows them, and none when permission ends', async (t) => {
+  const client = await setUp(t, [ONE]);
+  await addHome(client, 'room-allowed', { rental_unit: 'private_room', property_type: 'room' });
+  await addLink(client, 'room-allowed', ONE, ['bed', 'desk']);
+  await addHome(client, 'room-denied', { rental_unit: 'shared_room', property_type: 'room' });
+  await addLink(client, 'room-denied', TWO, ['bed']);
+
+  assert.deepEqual(await readView(client), rowsOf('room-allowed', ONE, ['bed', 'desk']));
+});
