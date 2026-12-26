@@ -14,5 +14,7 @@ export const CONFIG = {
     name: 'fetch-queue',
     pageAttempts: 3,
     pageRetryDelayMs: 60_000,
+    submittedPagePrefix: 'extracto:submitted:',
+    submittedPageTtlSeconds: 24 * 60 * 60,
   },
 } as const;

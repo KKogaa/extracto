@@ -4,7 +4,7 @@ import { CONFIG } from './config';
 import type { JobRequest, FetchJobData } from './types';
 import { ActionValidator } from './services/action-validator.service';
 import { collectionErrors, nextPagesErrors } from './services/collection-validator';
-import { fetchJobIdentity } from './services/fetch-job';
+import { submitPage } from './services/page-submission';
 import { permissionRefusal, requestedUrls } from './permissions/permission-records';
 
 const MAX_QUEUE_EVENTS = 10;
@@ -65,24 +65,18 @@ fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
     return reply.code(403).send({ error: refusal });
   }
 
-  const identity = fetchJobIdentity(collection);
   const queuedNextPages = nextPages && nextPages.length > 0 ? nextPages : undefined;
-  const job = await fetchQueue.add(
-    'fetch-page',
-    {
-      url,
-      jobId: identity.jobId,
-      actions,
-      options,
-      collection,
-      ...(queuedNextPages ? { nextPages: queuedNextPages } : {}),
-    },
-    identity.options
-  );
+  const { jobId, status } = await submitPage(fetchQueue, await fetchQueue.client, {
+    url,
+    actions,
+    options,
+    collection,
+    ...(queuedNextPages ? { nextPages: queuedNextPages } : {}),
+  });
 
   return {
-    jobId: job.id,
-    status: 'queued',
+    jobId,
+    status,
     url,
     actionsCount: actions?.length || 0,
   };
