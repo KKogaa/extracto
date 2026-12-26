@@ -38,6 +38,16 @@ The longest run assumes one worker and 33 seconds per page (a 30-second load lim
 the four large ones run once a day. Each run ends before the next one starts, also with every
 property plan on.
 
+**Retries make a run longer.** A page that times out while loading is tried again after a minute,
+at most twice more, so it can take the worker about 100 seconds instead of 33. Other pages are
+fetched during the pause. A plan of 43 × 10 pages still ends before the next one starts while
+fewer than about 60 of its pages need both retries. If every page timed out it would take about
+11 hours, and the next plan's pages would wait behind it in the queue.
+
+The scheduler also submits a page again, 10 seconds apart and at most twice more, when the Fetch
+API doesn't answer, refuses the connection or answers 5xx. A page lost after that is logged with
+its address and the last error. A 4xx answer is not submitted again.
+
 Roomver is off until its owner permits collection in writing. Nexo Inmobiliario is off because it
 only has projects for sale. To turn a plan on, set `"enabled": true` in its file and update
 `test/schedules.test.ts`, which lists the enabled plans.

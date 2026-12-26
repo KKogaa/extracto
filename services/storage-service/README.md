@@ -134,6 +134,8 @@ Its listings are saved, but its record says `needs_review`, and so does the same
 reprocessed. On a site that sends pages past the end to page 1, a search that fits on one page
 is incomplete.
 
+A page that times out is tried again by the queue, and only its last failure is recorded.
+
 A page after the first that answers `404` counts as empty, not as failed, so `endPage` can be
 above the last page of the search.
 

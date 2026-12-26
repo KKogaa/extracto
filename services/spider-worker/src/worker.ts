@@ -1,7 +1,7 @@
 import { Queue, Worker, Job } from 'bullmq';
 import { CONFIG } from './config';
 import { BacklogGate } from './services/backlog-gate';
-import { CollectionError } from './services/collection-error';
+import { asJobError, CollectionError } from './services/collection-error';
 import { FetchService } from './services/fetch.service';
 import type { FetchJobData, FetchResult } from './types';
 
@@ -20,7 +20,7 @@ async function processFetchJob(job: Job<FetchJobData>): Promise<FetchResult> {
       // A failed job returns no result, so the status reaches storage as job progress.
       await job.updateProgress({ statusCode: error.statusCode });
     }
-    throw error;
+    throw asJobError(error);
   }
 }
 

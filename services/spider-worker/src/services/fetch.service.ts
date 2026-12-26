@@ -1,10 +1,10 @@
-import { chromium, Browser, BrowserContext, Page } from 'playwright';
+import { chromium, errors, Browser, BrowserContext, Page } from 'playwright';
 import { CONFIG } from '../config';
 import type { FetchJobData, FetchResult } from '../types';
 import { NavigationGuard } from '../permissions/navigation-guard';
 import { permissionRefusal, requestedUrls } from '../permissions/permission-records';
 import { ActionExecutor } from './action-executor.service';
-import { watchSiteStatus } from './collection-error';
+import { PageTimeoutError, watchSiteStatus } from './collection-error';
 
 export class FetchService {
   private browser: Browser | null = null;
@@ -102,7 +102,9 @@ export class FetchService {
       assertAccepted();
 
       if (navigation.status === 'rejected') {
-        throw navigation.reason;
+        throw navigation.reason instanceof errors.TimeoutError
+          ? new PageTimeoutError(navigation.reason.message)
+          : navigation.reason;
       }
       const response = navigation.value;
       if (!response) {

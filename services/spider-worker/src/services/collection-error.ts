@@ -1,3 +1,4 @@
+import { UnrecoverableError } from 'bullmq';
 import type { Page } from 'playwright';
 
 export class CollectionError extends Error {
@@ -5,6 +6,14 @@ export class CollectionError extends Error {
     super(message);
     this.name = 'CollectionError';
   }
+}
+
+export class PageTimeoutError extends CollectionError {}
+
+// The queue tries a failed job again unless its error is unrecoverable.
+export function asJobError(error: unknown): Error {
+  if (error instanceof PageTimeoutError) return error;
+  return new UnrecoverableError(error instanceof Error ? error.message : String(error));
 }
 
 export function watchSiteStatus(page: Page): () => void {

@@ -6,6 +6,8 @@ export const CONFIG = {
   fetchApi: {
     baseUrl: process.env.FETCH_API_URL || 'http://localhost:3000',
     scrapeEndpoint: '/fetch',
+    submitAttempts: 3,
+    submitRetryDelayMs: 10_000,
   },
   scheduler: {
     schedulesDir: process.env.SCHEDULES_DIR || './src/schedules',

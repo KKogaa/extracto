@@ -1,6 +1,10 @@
-import { Page, BrowserContext } from 'playwright';
+import { Page, BrowserContext, errors } from 'playwright';
 import type { Action, ActionResult } from '../types/actions';
-import { CollectionError, watchSiteStatus } from './collection-error';
+import { CollectionError, PageTimeoutError, watchSiteStatus } from './collection-error';
+
+const RETRY_ON_TIMEOUT_STEPS: ReadonlySet<Action['type']> = new Set<Action['type']>(['navigate', 'waitForNavigation']);
+
+type Attempt = ActionResult & { pageTimedOut?: boolean };
 
 export class ActionExecutor {
   async executeActions(
@@ -20,7 +24,8 @@ export class ActionExecutor {
       assertAccepted();
 
       if (!result.success) {
-        throw new CollectionError(
+        const Failure = result.pageTimedOut ? PageTimeoutError : CollectionError;
+        throw new Failure(
           `Step ${index + 1} of ${actions.length} (${action.type}) failed: ${result.error}`
         );
       }
@@ -38,7 +43,7 @@ export class ActionExecutor {
     page: Page,
     context: BrowserContext,
     action: Action
-  ): Promise<ActionResult> {
+  ): Promise<Attempt> {
     const startTime = Date.now();
 
     try {
@@ -181,6 +186,7 @@ export class ActionExecutor {
         success: false,
         action,
         error: error instanceof Error ? error.message : String(error),
+        pageTimedOut: error instanceof errors.TimeoutError && RETRY_ON_TIMEOUT_STEPS.has(action.type),
         duration: Date.now() - startTime,
       };
     }
