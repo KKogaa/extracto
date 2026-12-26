@@ -127,8 +127,9 @@ storage-service README.
 
 The Fetch API and the Spider Worker each need `PERMISSION_RECORDS_PATH`, the path of a
 JSON file they read at every check, so a change applies without a restart. The Storage
-Service reads the same file only for the [export](#export-for-encaja); it starts and
-stores without it.
+Service reads the same file for the [export](#export-for-encaja), and every minute to keep the
+[permitted dates of each search](./services/storage-service/README.md#permitted-dates) in Turso;
+it starts and stores without it.
 [`permissions.example.json`](./permissions.example.json) is an invented example. Keep the
 real file, and any agreement or contact detail, out of the repo.
 

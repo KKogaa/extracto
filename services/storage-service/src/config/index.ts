@@ -28,6 +28,7 @@ export const CONFIG = {
   },
   nodeEnv: process.env.NODE_ENV || 'development',
   permissionRecordsPath: process.env.PERMISSION_RECORDS_PATH || '',
+  permissionCheckIntervalMs: 60 * 1000,
   queue: {
     name: 'fetch-queue',
   },

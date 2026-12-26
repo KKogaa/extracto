@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@libsql/client';
 import { CONFIG } from './config';
+import { startPermissionCheck } from './permissions/permission-check';
 import { JobOutcomeService } from './services/job-outcome.service';
 import { QueueListenerService } from './services/queue-listener.service';
 import { createTursoClient } from './turso/client';
@@ -8,6 +9,7 @@ import { TursoCollectionStore } from './turso/collection-store';
 import { TursoHomeStore } from './turso/home-store';
 import { assertMigrated } from './turso/migrate';
 import { MIGRATIONS } from './turso/migrations';
+import { TursoPermissionStore } from './turso/permission-store';
 import { TursoProductStore } from './turso/product-store';
 
 const SHUTDOWN_WAIT_MS = 10_000;
@@ -33,6 +35,11 @@ async function main() {
 
   try {
     await assertMigrated(client, MIGRATIONS);
+    void startPermissionCheck(
+      new TursoPermissionStore(client),
+      CONFIG.permissionRecordsPath,
+      CONFIG.permissionCheckIntervalMs,
+    );
 
     const productStore = new TursoProductStore(client);
     const homeStore = new TursoHomeStore(client);
