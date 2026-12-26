@@ -48,6 +48,14 @@ const FURNISHED = [
   'Departamento amoblado con 2 dormitorios',
   'Departamento amoblado de 120 m²',
   'Departamento amoblado para 2 personas',
+  'Mini departamento amoblado',
+  '<b>Amoblado:</b> Sí',
+  'Amoblado\nNo se aceptan mascotas',
+  'Alquilo departamento amoblado, coordinar visitas',
+  'Departamento amoblado, visitas previa cita',
+  'Departamento amoblado, mantenimiento bajo',
+  'Departamento amoblado, solo parejas',
+  'Departamento amoblado. No se aceptan mascotas.',
 ];
 
 const NOT_FURNISHED = [
@@ -75,6 +83,10 @@ const NOT_FURNISHED = [
   'Departamento con terraza, sin muebles',
   'Departamento sin amoblar en Lince',
   'Casa sin amoblar en alquiler',
+  'Departamento sin amoblar con cochera',
+  'Departamento sin muebles y sin electrodomésticos',
+  'Características:\nNo amoblado',
+  'Detalles:\nNo incluye muebles',
 ];
 
 const NOT_STATED = [
@@ -240,6 +252,42 @@ const NOT_STATED = [
   'Departamento amoblado con previo acuerdo',
   'Departamento amoblado para quien lo pida',
   'Departamento amoblado disponible por 200 dólares más',
+  'Amoblado:<br>No',
+  '<b>Amoblado:</b> No',
+  'Amoblado:\nNo tiene',
+  'Amoblado\nNo',
+  'Departamento amoblado, bajo pedido',
+  'Amoblado, previo acuerdo',
+  'Departamento amoblado, según contrato',
+  'Departamento amoblado, solo cocina',
+  'Amoblado:\n- No',
+  'Amoblado:\n• No',
+  'Amoblado:\nOpcional',
+  'Amoblado:\nParcial',
+  'Amoblado:\nConsultar',
+  'Amoblado:\nSolo cocina',
+  'Amoblado:\nSegún contrato',
+  'Amoblado\n• No',
+  'Amoblado\nOpcional',
+  'Amoblado. Opcional.',
+  'Amoblado | No',
+  'Departamento amoblado, a requerimiento',
+  'Departamento amoblado, solamente cocina',
+  'Departamento amoblado, solo los dormitorios',
+  'Departamento amoblado, solo una habitación',
+  'Departamento amoblado, previa solicitud',
+  'Departamento amoblado, previo pago',
+  'Departamento amoblado, según se acuerde',
+  'Departamento amoblado, a coordinar',
+  'Departamento amoblado, muebles a coordinar',
+  'Amoblado: cama no incluida',
+  'Amoblado: si se requiere',
+  'Amoblado\n(No)',
+  'Amoblado\nNo!',
+  'Amoblado\nSemi',
+  'Amoblado\nSolo cocina',
+  'Amoblado; No',
+  'Amoblado. A pedido.',
 ];
 
 const EXPECTED: [furnished: boolean | undefined, texts: string[]][] = [
@@ -308,4 +356,13 @@ test('an advert about several homes states nothing, not even by its label', () =
 test('a cut description only loses its last sentence', () => {
   assert.equal(furnished([], 'Departamento amoblado', 'Vista al parque. Departamento sin mue...'), true);
   assert.equal(furnished([], undefined, 'Sin muebles. Cerca al par…'), false);
+});
+
+test('a long text with repeated words is read at once', () => {
+  const words = ['Lima Cercado de Lima, ', 'Lurigancho Chosica Lurigancho ', 'con sala, comedor, ', 'no incluye agua luz, ', 'amoblado ', '<'];
+  const started = performance.now();
+
+  for (const word of words) furnished([], undefined, `${word.repeat(400)}xyz amoblado`);
+
+  assert.ok(performance.now() - started < 1000);
 });

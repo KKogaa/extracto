@@ -29,13 +29,13 @@ export interface AdvertTexts {
 }
 
 const HOME =
-  '(?:departamento|depa|depto|dpto|dep|minidepartamento|casa|flat|duplex|triplex|loft|estudio|monoambiente|penthouse|inmueble|vivienda|propiedad)';
+  '(?:departamento|depa|depto|dpto|dep|mini ?departamento|mini ?depa|casa|flat|duplex|triplex|loft|estudio|monoambiente|penthouse|inmueble|vivienda|propiedad)';
 const HOMES =
   '(?:departamentos|depas|deptos|dptos|minidepartamentos|casas|flats|lofts|estudios|inmuebles|viviendas|propiedades)';
 const ROOM =
   '(?:lobby|hall|comedor|bano|dormitorio|cuarto|closet|patio|balcon|sum|coworking|gimnasio|kitchen|kitchenet(?:te)?|living|family room|estar|escritorio|ambiente|jardin|salon|edificio|condominio|primer piso|rooftop|roof garden|cocina|sala|terraza|habitacion|lavanderia|recepcion|azotea|oficina|cocineta|zona|area|piscina|parrilla|suite|torre)';
 const ARTICLE = '(?:(?:el|la|los|las|un|una|tu|su) )?';
-const DISTRICT = `(?:${LIMA_DISTRICTS.join('|')})`;
+const DISTRICT = `(?:${[...LIMA_DISTRICTS].sort((a, b) => b.length - a.length).join('|')})`;
 
 const EQUIPMENT: Record<Equipment, Words> = {
   furnished: {
@@ -66,7 +66,7 @@ const KNOWN_WORDS = [
   '(?:sin|no|no se (?:admiten|aceptan)) (?:mascotas|garantia)',
   `con ${THING}(?:(?:, | y | )${THING})*(?=,)`,
 ].join('|');
-const LEAD = `^(?:(?:${KNOWN_WORDS}),? )*`;
+const LEAD = `^(?:(?=((?:${KNOWN_WORDS}),? ))\\1)*`;
 const LISTED = '(?:(?!(?:con|incluyen?|si|pero|solo|tiene|trae|sino|y|e|o|ni)\\b)[a-z]+)';
 const NOT_INCLUDED = `no (?:se )?incluyen?:? (?:${LISTED}(?: ${LISTED})?(?:, | ni | y | e | o |, ni ))*`;
 const PLACE = `(?:${ARTICLE}(?:${HOME}|edificio|condominio|residencial|zona|alquiler|renta|piso|avenida|av|calle|urbanizacion|corazon)|excelente|pleno|\\d|${DISTRICT})`;
@@ -80,9 +80,9 @@ const GOES_ON = [
   'disponible(?= (?:desde|ya|inmediat[ao]|para|en)\\b|,|$)',
 ].join('|');
 const AFTER_YES = new RegExp(
-  `^(?:$|:$|: ?si\\b|, (?!no,)| - (?!no\\b)| si(?:$|,)| (?:#|\\d|s/|us\\$|\\$)| a (?:estrenar|pasos|\\d|una?|media)\\b| en ${PLACE}\\b| (?:${GOES_ON}|${DISTRICT})(?![a-z\\d]))`,
+  `^(?:$|: ?(?:si(?! (?:se|es|el|la|lo)\\b)|(?:refrigeradora|lavadora|cama|sofa|muebles)(?! no\\b))\\b|, (?!no,)| - (?!no\\b)| si(?:$|,)| (?:#|\\d|s/|us\\$|\\$)| a (?:estrenar|pasos|\\d|una?|media)\\b| en ${PLACE}\\b| (?:${GOES_ON}|${DISTRICT})(?![a-z\\d]))`,
 );
-const AFTER_NO = new RegExp(`^(?:$|,| ni | #| en (?:alquiler|renta|${DISTRICT})\\b)`);
+const AFTER_NO = new RegExp(`^(?:$|,| ni | y sin | con | #| en (?:alquiler|renta|${DISTRICT})\\b)`);
 const NOT_INCLUDED_AFTER = /^ no (?:(?:estan? )?incluid[oa]s?|se incluyen?)(?:$|,)/;
 const DENIED_BEFORE = /\b(?:no|ni|sin|nunca|tampoco)\b/;
 const DENIED_AFTER = /^(?: ?[-:=/])? ?no\b(?! incluye)|\bno (?:(?:estan? )?incluid|se incluye)/;
@@ -92,8 +92,8 @@ const DOUBT = new RegExp(
     String.raw`\?|\bopcion|\bposibilidad|\bsemi|\bparcial(?:mente)?\b|\b(?:medio|casi|medianamente|en parte|para ser) (?:amob|amueb)`,
     String.raw`\b(?!100 ?%)\d+ ?% (?:amob|amueb)|\ba medias\b|\bcosto\b|\d mas\b|\bvaci[oa]\b|\b[ou] no\b`,
     String.raw`\bpued[eo]n?\b|\bpodria|\bsi (?:lo )?(?:desea|prefiere|requiere|necesita|gusta|quiere)`,
-    String.raw`\ba (?:eleccion|tratar|solicitud|pedido)\b|\bnegocia|\bconsult|\badicional|\bextra\b`,
-    String.raw`\bse vend|\bvendo\b|\bventa de\b|\bproxima|\ben caso\b|\b(?:excepto|salvo|menos|falta)\b|\bno$`,
+    String.raw`\ba (?:eleccion|tratar)\b|\bnegocia|\bconsult|\b(?:a|bajo|segun|previo|mediante) (?:pedido|solicitud|requerimiento|acuerdo|contrato|coordinacion)\b|lad[oa],? (?:previ[oa]|segun|a coordinar|a peticion|por acordar|se coordina)\b|\bmuebles a coordinar|\bcoordinar (?:los )?muebles|\bdepend|\badicional|\bextra\b`,
+    String.raw`\bse vend|\bvendo\b|\bventa de\b|\bproxima|\ben caso\b|\b(?:excepto|salvo|menos|falta)\b|lad[oa],? (?:solo|solamente|unicamente) (?:(?:en|el|la|los|las|una?|muebles|de) )*(?:sala|living|cocina|comedor|dormitorio|habitacion|cuarto|bano|closet|cama)|\bno$`,
   ].join('|'),
 );
 const DENIED_HEADING = /\b(?:sin|no)\b/;
@@ -128,7 +128,9 @@ export function readStatedEquipment({ labels, title, description }: AdvertTexts)
 
 function sentencesOf(text: string): string[] {
   const whole = text
-    .replace(/<[^>]*>/g, '\n')
+    .replace(/<[^<>]*>/g, '\n')
+    .replace(/(?<=lad[oa]):[\s•*✓✔–-]+/gi, ': ')
+    .replace(/(?<![\s•*✓✔|.!;("–-])[\s•*✓✔|.!;("–-]+(no|opcional|parcial|parcialmente|semi|solo cocina|a consultar|a pedido)[\s!)"]*(?=$|[\n.,;|])/gi, ' $1')
     .replace(/\b(dpto|depto|dep|nro|s\/)\./gi, '$1')
     .replace(/\.{2,}/g, '…')
     .replace(/\?/g, '?\n')

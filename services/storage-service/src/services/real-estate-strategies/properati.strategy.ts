@@ -24,11 +24,38 @@ const PROJECT = /^proyecto$/i;
 const PROJECT_TITLE = /^lima,/i;
 export const PROPERATI_CARD_SELECTOR = 'article.snippet';
 const GALLERY_SELECTOR = '[data-test="snippet__image"] img, img[data-test="snippet__image"]';
+const districtSet = (names: string[]) => new Set(names.map(plain));
+const CALLAO_DISTRICTS = districtSet([
+  'Bellavista', 'Callao', 'Callao Cercado', 'Cercado del Callao', 'Carmen de la Legua',
+  'Carmen de la Legua Reynoso', 'La Perla', 'La Punta', 'Mi Perú', 'Ventanilla',
+]);
+const CANETE_DISTRICTS = districtSet([
+  'Asia', 'Calango', 'Cañete', 'Cerro Azul', 'Chilca', 'Coayllo', 'Imperial', 'Lunahuaná', 'Mala', 'Nuevo Imperial',
+  'Pacarán', 'Quilmaná', 'San Antonio', 'San Luis', 'San Vicente de Cañete', 'Santa Cruz de Flores', 'Zúñiga',
+]);
+const HUARAL_DISTRICTS = districtSet([
+  'Atavillos Alto', 'Atavillos Bajo', 'Aucallama', 'Chancay', 'Huaral', 'Ihuarí', 'Lampián', 'Pacaraos',
+  'San Miguel de Acos', 'Santa Cruz de Andamarca', 'Sumbilca', 'Veintisiete de Noviembre', '27 de Noviembre',
+]);
+const HUAROCHIRI_DISTRICTS = districtSet([
+  'Antioquía', 'Callahuanca', 'Carampoma', 'Chicla', 'Cuenca', 'Huachupampa', 'Huanza', 'Huarochirí', 'Lahuaytambo',
+  'Langa', 'Laraos', 'Mariatana', 'Matucana', 'Ricardo Palma', 'San Andrés de Tupicocha', 'San Antonio',
+  'San Bartolomé', 'San Damián', 'San Juan de Iris', 'San Juan de Tantaranche', 'San Lorenzo de Quinti', 'San Mateo',
+  'San Mateo de Otao', 'San Pedro de Casta', 'San Pedro de Huancayre', 'Sangallaya', 'Santa Cruz de Cocachacra',
+  'Santa Eulalia', 'Santiago de Anchucaya', 'Santiago de Tuna', 'Santo Domingo de los Olleros', 'Surco',
+]);
+const DISTRICTS_IN_LIMA = new Map<string, ReadonlySet<string>>([
+  ['lima', new Set(LIMA_DISTRICTS)],
+  ['callao', CALLAO_DISTRICTS],
+  ['canete', CANETE_DISTRICTS],
+  ['huaral', HUARAL_DISTRICTS],
+  ['huarochiri', HUAROCHIRI_DISTRICTS],
+]);
 
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
   readonly domain = 'properati.com.pe';
-  readonly version = 4;
+  readonly version = 5;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -82,8 +109,14 @@ export class ProperatiStrategy implements ExtractionStrategy {
 
 function districtOf(location: string): string | undefined {
   const parts = location.split(',').map((part) => part.trim());
-  if (parts.length !== 4) return undefined;
+  if (parts.length !== 4 || parts.some((part) => part === '')) return undefined;
 
-  const [first, second] = parts;
-  return [second, first].find((part) => LIMA_DISTRICTS.includes(plain(part)));
+  const [first, second, third, fourth] = parts;
+  const districts = districtsFor(plain(third), plain(fourth));
+  return districts ? [second, first].find((part) => districts.has(plain(part))) : undefined;
+}
+
+function districtsFor(province: string, department: string): ReadonlySet<string> | undefined {
+  if (department === 'callao') return province === 'callao' ? CALLAO_DISTRICTS : undefined;
+  return department === 'lima' ? DISTRICTS_IN_LIMA.get(province) : undefined;
 }

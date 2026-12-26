@@ -13,7 +13,7 @@ const SOURCE_ID = /^\d+$/;
 const COMPARE_ID = /(?:^|\s)compare-(\d+)(?:\s|$)/;
 const SOMEONE_LOOKING = /\b(?:busco|buscando)\b/;
 const DISTRICT_PATH = /^\/distrito\/([^/]+)/i;
-const MONTHLY_SOLES = /^([\d.,]+) ?s\/\.? ?\/ ?mes$/;
+const MONTHLY_SOLES = /^s\/\.? ?([\d.,]+) ?\/ ?mes$/;
 const LOWERCASE_WORDS = ['de', 'del'];
 const ACCENTED_DISTRICTS = new Map([
   ['brena', 'Breña'],
@@ -50,7 +50,7 @@ const UNKNOWN_KIND: Kind = {
 export class RoomverStrategy implements ExtractionStrategy {
   readonly name = 'Roomver';
   readonly domain = 'roomver.com';
-  readonly version = 2;
+  readonly version = 3;
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
