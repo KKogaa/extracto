@@ -5,7 +5,7 @@ import { PermissionCheck } from './permissions/permission-check';
 import { createRawPageStore } from './raw-pages/client';
 import type { RawPageStore } from './raw-pages/raw-page-store';
 import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
-import { LogAlertChannel } from './services/alert-channel';
+import { createAlertChannel } from './services/alert-channel';
 import { JobOutcomeService } from './services/job-outcome.service';
 import { PageProcessor } from './services/page-processor';
 import { PageRequester } from './services/page-requester';
@@ -104,7 +104,7 @@ async function main() {
     const sites = new RealEstateExtractorService();
     running.runCheck = new RunCheck(
       new TursoRunStore(client),
-      new LogAlertChannel(),
+      createAlertChannel(CONFIG.telegramAlert),
       (search) => sites.realEstateSiteOf(search),
       CONFIG.runCheck,
     );

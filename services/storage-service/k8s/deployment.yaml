@@ -59,6 +59,18 @@ spec:
           value: "0.2"
         - name: RUN_ALERT_DEADLINE_HOURS
           value: "6"
+        - name: RUN_ALERT_TELEGRAM_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: telegram-alert-secret
+              key: RUN_ALERT_TELEGRAM_BOT_TOKEN
+              optional: true
+        - name: RUN_ALERT_TELEGRAM_CHAT_ID
+          valueFrom:
+            secretKeyRef:
+              name: telegram-alert-secret
+              key: RUN_ALERT_TELEGRAM_CHAT_ID
+              optional: true
         - name: PERMISSION_RECORDS_PATH
           value: "/etc/extracto/permissions.json"
         volumeMounts:

@@ -221,6 +221,46 @@ On a computer with `gh`, the status of the latest release must be `success`:
 gh api repos/KKogaa/extracto/commits/deploy/status --jq .state
 ```
 
+## Run alerts on Telegram
+
+Optional, and can be done at any time. Without it, a
+[flagged run](../services/storage-service/README.md#a-bad-run) is only written to the log.
+
+1. In Telegram, open a chat with `@BotFather`, send `/newbot` and follow its questions. It answers
+   with the bot's token. Keep the token out of the repo, commands and chats.
+2. Open a chat with the new bot and send it any message. A bot can't write to you first.
+3. On the Pi, run this alone. It waits for you to paste the token and shows nothing:
+
+```bash
+read -rs TOKEN
+```
+
+4. Find your chat id. The token reaches `curl` on its input, so it isn't in the command line:
+
+```bash
+printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$TOKEN" | curl -sS -K -
+```
+
+   The id is the number after `"chat":{"id":`. If `result` is empty, send the bot another message and
+   run it again. Then run this alone and type the number:
+
+```bash
+read -r CHAT_ID
+```
+
+5. Store both and restart the service, which reads them only when it starts:
+
+```bash
+printf 'RUN_ALERT_TELEGRAM_BOT_TOKEN=%s\nRUN_ALERT_TELEGRAM_CHAT_ID=%s\n' "$TOKEN" "$CHAT_ID" |
+  sudo kubectl -n extracto create secret generic telegram-alert-secret \
+    --from-env-file=/dev/stdin --dry-run=client -o yaml |
+  sudo kubectl apply -f -
+unset TOKEN CHAT_ID
+sudo kubectl -n extracto rollout restart deployment/extracto-storage-service
+```
+
+No message is sent until a run is flagged.
+
 ## Seeing a bad release
 
 The command above says `failure` when Flux gave up on the latest release. `pending` means there

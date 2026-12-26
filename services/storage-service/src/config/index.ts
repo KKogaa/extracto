@@ -45,6 +45,12 @@ export const CONFIG = {
     minFailedInARow: 2,
     confirmedNextLinkHosts: ['urbania.pe'],
   },
+  telegramAlert: {
+    apiUrl: 'https://api.telegram.org',
+    botToken: process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN || '',
+    chatId: process.env.RUN_ALERT_TELEGRAM_CHAT_ID || '',
+    timeoutMs: 9_000,
+  },
   runCheck: {
     failedShare: Number(process.env.RUN_ALERT_FAILED_SHARE || 0.5),
     newHomesShare: Number(process.env.RUN_ALERT_NEW_HOMES_SHARE || 0.2),
