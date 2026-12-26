@@ -17,12 +17,30 @@ const WHOLE_LISTING = '';
 
 const LISTED_KEYS = '(domain, listing_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
 
-const LINKS_OF_HOME = '(domain, listing_id) IN (SELECT domain, listing_id FROM home_sources WHERE home_id = ?)';
+const LINKS_OF_HOME = '(domain, listing_id) IN (SELECT domain, listing_id FROM home_sources WHERE home_id = :code)';
+
+const KEY_OF_PHOTO = `SELECT photo_key FROM listing_photos WHERE url = :url AND ${LINKS_OF_HOME}`;
+
+const TAKE_DOWN_PHOTO = `WITH
+  taken AS (
+    ${KEY_OF_PHOTO}
+    UNION SELECT photo_key FROM photo_takedowns WHERE photo_key <> '${WHOLE_LISTING}' AND ${LINKS_OF_HOME}
+  ),
+  links AS (
+    SELECT domain, listing_id FROM listing_photos WHERE photo_key IN (${KEY_OF_PHOTO}) AND ${LINKS_OF_HOME}
+    UNION SELECT domain, listing_id FROM photo_takedowns WHERE ${LINKS_OF_HOME}
+  )
+  INSERT INTO photo_takedowns (domain, listing_id, photo_key, taken_down_at)
+  SELECT domain, listing_id, photo_key, :takenDownAt FROM links CROSS JOIN taken WHERE true
+  ON CONFLICT DO NOTHING`;
+
+const DELETE_TAKEN_DOWN = `DELETE FROM listing_photos WHERE ${LINKS_OF_HOME}
+  AND (domain, listing_id, photo_key) IN (SELECT domain, listing_id, photo_key FROM photo_takedowns)`;
 
 const PHOTOS_WITHOUT_PERMISSION = `DELETE FROM listing_photos WHERE NOT EXISTS (
   SELECT 1 FROM home_source_searches f JOIN photo_permissions p USING (search)
   WHERE f.domain = listing_photos.domain AND f.listing_id = listing_photos.listing_id
-    AND date('now') BETWEEN p.starts_on AND p.ends_on)`;
+    AND ? BETWEEN p.starts_on AND p.ends_on)`;
 
 export class TursoPhotoStore {
   private lastWrite: Promise<unknown> = Promise.resolve();
@@ -37,8 +55,11 @@ export class TursoPhotoStore {
     });
   }
 
-  purge(): Promise<number> {
-    return this.inOrder(async () => (await this.client.execute(PHOTOS_WITHOUT_PERMISSION)).rowsAffected);
+  purge(today: string): Promise<number> {
+    return this.inOrder(async () => {
+      const { rowsAffected } = await this.client.execute({ sql: PHOTOS_WITHOUT_PERMISSION, args: [today] });
+      return rowsAffected;
+    });
   }
 
   async photosOfHome(code: string): Promise<HomePhotos | null> {
@@ -48,7 +69,7 @@ export class TursoPhotoStore {
         {
           sql: `SELECT domain AS source, url FROM listing_photos WHERE ${LINKS_OF_HOME}
             ORDER BY domain, listing_id, position`,
-          args: [code],
+          args: { code },
         },
         { sql: 'SELECT position, source, url FROM encaja_home_photos_v1 WHERE code = ? ORDER BY position', args: [code] },
       ],
@@ -70,27 +91,23 @@ export class TursoPhotoStore {
               SELECT domain, listing_id, ?, ? FROM home_sources WHERE home_id = ? ON CONFLICT DO NOTHING`,
             args: [WHOLE_LISTING, takenDownAt.toISOString(), code],
           },
-          { sql: `DELETE FROM listing_photos WHERE ${LINKS_OF_HOME}`, args: [code] },
+          { sql: `DELETE FROM listing_photos WHERE ${LINKS_OF_HOME}`, args: { code } },
         ],
         'write',
       );
     });
   }
 
-  takeDownPhoto(code: string, url: string, takenDownAt: Date): Promise<void> {
+  takeDownPhoto(code: string, url: string, takenDownAt: Date): Promise<number> {
     return this.inOrder(async () => {
-      await this.client.batch(
+      const [, deleted] = await this.client.batch(
         [
-          {
-            sql: `INSERT INTO photo_takedowns (domain, listing_id, photo_key, taken_down_at)
-              SELECT domain, listing_id, photo_key, ? FROM listing_photos WHERE url = ? AND ${LINKS_OF_HOME}
-              ON CONFLICT DO NOTHING`,
-            args: [takenDownAt.toISOString(), url, code],
-          },
-          { sql: `DELETE FROM listing_photos WHERE url = ? AND ${LINKS_OF_HOME}`, args: [url, code] },
+          { sql: TAKE_DOWN_PHOTO, args: { code, url, takenDownAt: takenDownAt.toISOString() } },
+          { sql: DELETE_TAKEN_DOWN, args: { code } },
         ],
         'write',
       );
+      return deleted.rowsAffected;
     });
   }
 

@@ -15,7 +15,7 @@ const HOME: HomePhotos = {
 function setUp(t: TestContext) {
   const lines: string[] = [];
   const takeDownHome = t.mock.fn(async (_code: string, _takenDownAt: Date) => {});
-  const takeDownPhoto = t.mock.fn(async (_code: string, _url: string, _takenDownAt: Date) => {});
+  const takeDownPhoto = t.mock.fn(async (_code: string, _url: string, _takenDownAt: Date) => 1);
   const close = t.mock.fn();
   const store = {
     photosOfHome: async (code: string) => (code === 'home' ? HOME : null),
@@ -28,7 +28,7 @@ function setUp(t: TestContext) {
     ...takeDownHome.mock.calls.map(({ arguments: [code] }) => [code]),
     ...takeDownPhoto.mock.calls.map(({ arguments: [code, url] }) => [code, url]),
   ];
-  return { cli, lines, writes, close };
+  return { cli, lines, writes, close, takeDownPhoto };
 }
 
 test('a home code takes down every photo, and a position takes down that one', async (t) => {
@@ -43,6 +43,16 @@ test('a home code takes down every photo, and a position takes down that one', a
     'The photo at position 2 was taken down. The next photo has that position now.',
   ]);
   assert.equal(close.mock.callCount(), 2);
+});
+
+test('a photo that changed before it was taken down is reported as a failure', async (t) => {
+  const { cli, lines, close, takeDownPhoto } = setUp(t);
+  takeDownPhoto.mock.mockImplementationOnce(async () => 0);
+
+  await assert.rejects(cli('home', '1'), /Nothing was taken down/);
+
+  assert.deepEqual(lines, []);
+  assert.equal(close.mock.callCount(), 1);
 });
 
 test('a dry run shows the photos and writes nothing', async (t) => {

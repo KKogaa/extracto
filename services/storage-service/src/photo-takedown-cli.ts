@@ -68,7 +68,8 @@ async function takeDownPhoto(
     log('Total: 1 photo would be taken down (nothing changed).');
     return;
   }
-  await store.takeDownPhoto(code, photo.url, new Date());
+  const deleted = await store.takeDownPhoto(code, photo.url, new Date());
+  if (deleted === 0) throw new Error('Nothing was taken down: the photos of the home just changed. Do the dry run again');
   log(`The photo at position ${position} was taken down. The next photo has that position now.`);
 }
 

@@ -53,7 +53,7 @@ export class PermissionCheck extends PassLoop {
     const allowed = JSON.stringify([...new Set(open)].sort());
     if (allowed === this.purgedFor) return;
 
-    const deleted = await this.photoStore.purge();
+    const deleted = await this.photoStore.purge(today);
     this.purgedFor = allowed;
     if (deleted > 0) console.log(`Photo addresses deleted because their permission ended: ${deleted}`);
   }

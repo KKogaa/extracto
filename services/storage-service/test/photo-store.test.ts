@@ -133,7 +133,7 @@ test('a purge deletes only the photos no search allows today', async (t) => {
   await insert('photo_permissions', { search: SEARCH, starts_on: day(-5), ends_on: day(5) });
   await insert('photo_permissions', { search: `${SEARCH}/ended`, starts_on: day(-5), ends_on: day(-1) });
 
-  assert.equal(await store.purge(), 1);
+  assert.equal(await store.purge(day(0)), 1);
 
   assert.deepEqual(await rows(), ['a1 one']);
   assert.equal((await client.execute('SELECT * FROM homes')).rows.length, 2);
@@ -153,6 +153,54 @@ test('a photo taken down leaves every link of the home and does not come back', 
 
   await store.save([photosOf('a', 'zero', 'two', 'three')], SEEN, allowed);
   assert.deepEqual(await rows(), ['a1 zero', 'a2 three']);
+});
+
+test('a photo taken down leaves the links that have it at another size', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('a', 'a-again');
+  const again = photosOf('a-again', 'one', 'three');
+  again.photos.push({ key: 'two', url: urlOf('two-large') });
+  const page = [photosOf('a', 'one', 'two'), again];
+  await store.save(page, SEEN, allowed);
+
+  await store.takeDownPhoto('a', urlOf('one'), new Date());
+  assert.equal(await store.takeDownPhoto('a', urlOf('two'), new Date()), 2);
+  await store.save(page, SEEN, allowed);
+
+  assert.deepEqual(await rows(), ['a-again2 three']);
+});
+
+test('a link with its first takedown also gets the earlier ones of the home', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('a', 'a-again');
+  await store.save([photosOf('a', 'one', 'two'), photosOf('a-again', 'one')], SEEN, allowed);
+  await store.takeDownPhoto('a', urlOf('two'), new Date());
+  await store.save([photosOf('a', 'one'), photosOf('a-again', 'one', 'two', 'three')], SEEN, allowed);
+
+  await store.takeDownPhoto('a', urlOf('one'), new Date());
+
+  assert.deepEqual(await rows(), ['a-again3 three']);
+});
+
+test('a photo that a link gets after its takedown stays away', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('a', 'a-again');
+  await store.save([photosOf('a', 'one', 'two'), photosOf('a-again', 'one')], SEEN, allowed);
+  await store.takeDownPhoto('a', urlOf('one'), new Date());
+  await store.takeDownPhoto('a', urlOf('two'), new Date());
+
+  await store.save([photosOf('a', 'one', 'two'), photosOf('a-again', 'one', 'two', 'three')], SEEN, allowed);
+
+  assert.deepEqual(await rows(), ['a-again1 three']);
+});
+
+test('taking down an address the home no longer has changes nothing', async (t) => {
+  const { store, rows } = await setUp(t);
+  await store.save([photosOf('a', 'one'), photosOf('b', 'two')], SEEN, allowed);
+
+  assert.equal(await store.takeDownPhoto('a', urlOf('two'), new Date()), 0);
+
+  assert.deepEqual(await rows(), ['a1 one', 'b1 two']);
 });
 
 test('a home taken down keeps every photo away, and the other homes keep theirs', async (t) => {

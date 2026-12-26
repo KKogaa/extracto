@@ -40,7 +40,7 @@ function setUp(t: TestContext) {
     table.dates = dates;
     table.photoDates = photoDates;
   });
-  const purge = t.mock.fn(async () => 0);
+  const purge = t.mock.fn(async (_today: string) => 0);
   const clock = { today: '2026-06-10' };
   const now = () => new Date(`${clock.today}T12:00:00.000Z`);
   const check = new PermissionCheck({ read, replace }, { purge }, path, now);
@@ -209,6 +209,7 @@ test('the photos are purged when the last allowed day has passed', async (t) => 
   await nextMinute();
 
   assert.equal(purge.mock.callCount(), 2);
+  assert.equal(purge.mock.calls[1].arguments[0], clock.today);
 });
 
 test('a purge that fails is tried again at the next check', async (t) => {

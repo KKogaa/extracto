@@ -215,7 +215,8 @@ Right after it, a `run_photos` line adds up what the run's new pages gave: `list
 `listingsWithPhotos`, `photosKept` and the photos `dropped` by reason, never an address. `allowed` is
 true when any page allowed photos, false when none did, and null when no page was counted. The counts
 are kept in `collections.photo_counts`. Reprocessed pages don't change them, and the last page is
-missing when its photos could not be saved before the run was summarised.
+missing when its photos could not be saved before the run was summarised. `photosKept` counts the photos
+that passed the rules on the page, also those taken down, which are never stored.
 
 A flagged run is sent once to the alert channel. It is always written to the log: one
 `run_alert` line with the site, the run's start, the counts and a short reason from a fixed list.
@@ -664,10 +665,12 @@ node dist/photo-takedown-cli.js <home code> [position] [--dry-run]
   running it twice takes down two photos. Use `--dry-run` first: it prints the site and address and
   changes nothing.
 - Without a position, it takes down every photo of the home.
-- A photo taken down does not come back when it is collected again.
+- A photo taken down leaves every link of the home that can be shown, at any size, and does not come back
+  when it is collected again.
 - After any takedown the home shows photos only from links that have a takedown of their own, so a
   link that joins the home later does not bring the photo back.
-- An unknown code or position exits with 1 and changes nothing.
+- An unknown code or position, or a photo whose address changed since the command read it, exits with 1
+  and changes nothing.
 
 ## Adding a New Site Strategy
 
