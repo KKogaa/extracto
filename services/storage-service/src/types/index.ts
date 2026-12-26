@@ -32,12 +32,4 @@ export interface ActionResult {
 
 export type JobState = 'completed' | 'failed' | 'needs_review' | 'unknown';
 
-export interface StoredResult extends FetchResult {
-  _id?: string;
-  storedAt: Date;
-  state: JobState;
-  domain: string;
-  failureReason?: string;
-}
-
 export * from './product.types';
