@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { test, TestContext } from 'node:test';
+import type { Client, InValue } from '@libsql/client';
+import { createTursoClient } from '../src/turso/client';
+import { migrate } from '../src/turso/migrate';
+import { MIGRATIONS } from '../src/turso/migrations';
+
+type Facts = Record<string, InValue>;
+
+const ONE = 'one.example.test';
+const TWO = 'two.example.test';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
+const day = (offset: number) => daysAgo(-offset).slice(0, 10);
+const searchOf = (domain: string) => `https://${domain}/search`;
+const photoOf = (domain: string, name: string) => `https://photos.example.com/${domain}/${name}.jpg`;
+
+function insert(client: Client, table: string, row: Facts) {
+  const columns = Object.keys(row);
+  return client.execute({
+    sql: `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+    args: Object.values(row),
+  });
+}
+
+function permit(client: Client, table: string, domain: string, startsOn = day(-30), endsOn = day(30)) {
+  return insert(client, table, { search: searchOf(domain), starts_on: startsOn, ends_on: endsOn });
+}
+
+async function setUp(t: TestContext, photoDomains = [ONE, TWO]): Promise<Client> {
+  const client = createTursoClient({ url: ':memory:', authToken: '' });
+  t.after(() => client.close());
+  await migrate(client, MIGRATIONS);
+  await Promise.all([ONE, TWO].map((domain) => permit(client, 'search_permissions', domain)));
+  await Promise.all(photoDomains.map((domain) => permit(client, 'photo_permissions', domain)));
+  return client;
+}
+
+async function addHome(client: Client, code: string, facts: Facts = {}) {
+  await insert(client, 'homes', {
+    home_id: code,
+    operation: 'rent',
+    property_type: 'apartment',
+    price_amount: 2500,
+    price_currency: 'PEN',
+    rental_unit: 'whole_home',
+    active: 1,
+    first_seen_at: daysAgo(1),
+    last_seen_at: daysAgo(0),
+    ...facts,
+  });
+}
+
+async function addLink(client: Client, code: string, domain: string, photos: string[], facts: Facts = {}) {
+  const key = { domain, listing_id: code };
+  await insert(client, 'home_sources', {
+    ...key,
+    home_id: code,
+    url: `https://${domain}/${code}`,
+    active: 1,
+    first_seen_at: daysAgo(1),
+    last_seen_at: daysAgo(0),
+    ...facts,
+  });
+  await insert(client, 'home_source_searches', { ...key, search: searchOf(domain) });
+  await Promise.all(
+    photos.map((name, index) =>
+      insert(client, 'listing_photos', { ...key, position: index + 1, photo_key: name, url: photoOf(domain, name) }),
+    ),
+  );
+}
+
+function takeDown(client: Client, code: string, domain: string, photoKey: string) {
+  return insert(client, 'photo_takedowns', {
+    domain,
+    listing_id: code,
+    photo_key: photoKey,
+    taken_down_at: daysAgo(0),
+  });
+}
+
+async function readView(client: Client) {
+  const { rows } = await client.execute('SELECT * FROM encaja_home_photos_v1 ORDER BY code, position');
+  return rows.map((row) => ({ ...row }));
+}
+
+const rowsOf = (code: string, domain: string, names: string[]) =>
+  names.map((name, index) => ({ code, position: index + 1, url: photoOf(domain, name), source: domain }));
+
+test('a home with allowed photos has one row per photo, in the order of the site', async (t) => {
+  const client = await setUp(t);
+  await addHome(client, 'home');
+  await addLink(client, 'home', ONE, ['front', 'kitchen', 'patio']);
+
+  assert.deepEqual(await readView(client), rowsOf('home', ONE, ['front', 'kitchen', 'patio']));
+});
+
+test('a home on several sites takes every photo from the link that has the most', async (t) => {
+  const client = await setUp(t);
+  await addHome(client, 'home');
+  await addLink(client, 'home', ONE, ['front'], { first_seen_at: daysAgo(3) });
+  await addLink(client, 'home', TWO, ['front', 'kitchen']);
+
+  assert.deepEqual(await readView(client), rowsOf('home', TWO, ['front', 'kitchen']));
+});
+
+test('a tie goes to the link seen first', async (t) => {
+  const client = await setUp(t);
+  await addHome(client, 'home');
+  await addLink(client, 'home', ONE, ['front']);
+  await addLink(client, 'home', TWO, ['patio'], { first_seen_at: daysAgo(3) });
+
+  assert.deepEqual(await readView(client), rowsOf('home', TWO, ['patio']));
+});
+
+test('a link that is inactive or whose site does not allow photos is not chosen', async (t) => {
+  const client = await setUp(t, [ONE]);
+  await addHome(client, 'other-site');
+  await addLink(client, 'other-site', ONE, ['front']);
+  await addLink(client, 'other-site', TWO, ['front', 'kitchen']);
+  await addHome(client, 'inactive-link');
+  await addLink(client, 'inactive-link', ONE, ['front'], { active: 0 });
+
+  assert.deepEqual(await readView(client), rowsOf('other-site', ONE, ['front']));
+});
+
+test('photos leave the view outside their permitted dates while the home stays', async (t) => {
+  const client = await setUp(t, []);
+  await permit(client, 'photo_permissions', ONE, day(-30), day(-1));
+  await permit(client, 'photo_permissions', ONE, day(1), day(30));
+  await addHome(client, 'home');
+  await addLink(client, 'home', ONE, ['front']);
+
+  assert.deepEqual(await readView(client), []);
+  assert.equal((await client.execute('SELECT code FROM encaja_homes_v1')).rows.length, 1);
+});
+
+test('a home that is delisted or not seen for more than seven days has no photos', async (t) => {
+  const client = await setUp(t);
+  await addHome(client, 'delisted', { active: 0, delisted_at: daysAgo(0) });
+  await addLink(client, 'delisted', ONE, ['front']);
+  await addHome(client, 'old', { last_seen_at: daysAgo(8) });
+  await addLink(client, 'old', ONE, ['front'], { last_seen_at: daysAgo(8) });
+
+  assert.deepEqual(await readView(client), []);
+});
+
+test('a photo taken down leaves no gap in the positions', async (t) => {
+  const client = await setUp(t);
+  await addHome(client, 'home');
+  await addLink(client, 'home', ONE, ['front', 'kitchen', 'patio']);
+  await takeDown(client, 'home', ONE, 'kitchen');
+
+  assert.deepEqual(await readView(client), rowsOf('home', ONE, ['front', 'patio']));
+});
+
+test('a home taken down shows no photos, also from a link that joins later', async (t) => {
+  const client = await setUp(t);
+  await addHome(client, 'home');
+  await addLink(client, 'home', ONE, ['front', 'kitchen']);
+  await takeDown(client, 'home', ONE, '');
+  await addLink(client, 'home', TWO, ['front', 'kitchen', 'patio']);
+
+  assert.deepEqual(await readView(client), []);
+});
