@@ -4,6 +4,13 @@ const WHOLE_NUMBER = /^\d+$/;
 const PAGE_SLOT = '{{page}}';
 const PAGER_NUMBER = /^PAGING_(\d+)$/;
 const FIRST_PAGE = 1;
+const CONFIRMED_NEXT_LINK_HOST = 'urbania.pe';
+
+export function hasConfirmedNextLinks(search: string): boolean {
+  if (!URL.canParse(search)) return false;
+  const hostname = new URL(search).hostname.toLowerCase();
+  return hostname === CONFIRMED_NEXT_LINK_HOST || hostname.endsWith(`.${CONFIRMED_NEXT_LINK_HOST}`);
+}
 
 export function hasNextPage(html: string, url: string, page: number, pageParam?: string): boolean {
   const $ = cheerio.load(html);
