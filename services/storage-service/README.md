@@ -164,11 +164,22 @@ Its WhatsApp button needs a login and has a bot check: never log in or pass it.
 
 | Site | Maintenance | Utilities |
 |---|---|---|
-| Urbania, Adondevivir | The card's own field | Not read: only the description states them |
+| Urbania, Adondevivir | The card's own field; without it, the description ("Mantenimiento: S/ 999", "incluye mantenimiento") | The description |
 | RoommatesPeru | The listing's own page | The card; the listing's own page says only all, some or none |
 | Properati | Not on its cards | Not on its cards |
 
-- `all` needs water and electricity to be covered; any other covered utility is `some`.
+The description is read one statement at a time and is never saved or logged. What decides is who
+includes what ("el mantenimiento incluye agua") or what is paid apart ("luz independiente"), not a word
+such as "luz" or "gas" anywhere in the text.
+
+- `all`: the advert says every utility is covered, or names water and electricity as covered and none
+  as separate. `some`: any other covered utility. `none`: stated separate and none covered.
+- A utility in an "incluye" list counts only when every item of the list is a known cost or a known feature
+  of the home ("cochera", "limpieza") and no amount, cap or other payer follows it, and a maintenance amount
+  only when what follows it can't be another unit or period. New wordings give null, not a guess.
+- Unclear or contradictory adverts give null: a wrong "included" is worse than an empty one. "El
+  departamento incluye internet" is a feature, "luz de áreas comunes" is not the home's bill, and
+  "incluye agua, luz aparte" doesn't say whether the water is apart too.
 - The three utilities facts always come from the same advert. A source that says nothing about them
   keeps what another source of the same home said.
 

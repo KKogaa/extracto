@@ -127,6 +127,68 @@ test('Adondevivir: the number before .html ties a card to its structured data', 
   assert.equal(candidate.publishedAt, '2026-03-04');
 });
 
+for (const { name, domain } of SITES) {
+  const read = (description: string, field = '') => {
+    const card = `<div data-id="900000001" data-to-posting="/inmueble/invented-900000001">
+      <div data-qa="POSTING_CARD_PRICE">S/ 1,500</div><div data-qa="expensas">${field}</div>
+      <div data-qa="POSTING_CARD_DESCRIPTION">${description}</div>
+    </div>`;
+    const search = `https://${domain}/buscar/alquiler-de-departamentos-en-valle-inventado`;
+    return new RealEstateExtractorService().extractListings(card, search).listings[0];
+  };
+
+  test(`${name}: reads the utilities from the description, line by line`, () => {
+    const bills = (description: string) => {
+      const { billsIncluded, billsCovered, billsCoveredBy } = read(description);
+      return [billsIncluded, billsCovered, billsCoveredBy];
+    };
+
+    assert.deepEqual(bills('El mantenimiento incluye:<br>- Agua<br>- Limpieza'), ['some', ['water'], 'maintenance']);
+    assert.deepEqual(bills('Precio incluye mantenimiento, luz y agua'), ['all', ['electricity', 'water'], 'rent']);
+    assert.deepEqual(bills('Luz independiente<br>Agua independiente'), ['none', null, null]);
+    assert.deepEqual(bills('Terma a gas, luz natural'), [null, null, null]);
+  });
+
+  test(`${name}: takes the maintenance from the description only when the card's own field has none`, () => {
+    const soles = (amount: number) => ({ amount, currency: 'PEN' });
+
+    assert.deepEqual(read('Mantenimiento: S/ 222', 'S/ 111 Mantenimiento').maintenance, soles(111));
+    assert.deepEqual(read('Incluye mantenimiento', 'S/ 111 Mantenimiento').maintenance, soles(111));
+    assert.deepEqual(read('Mantenimiento: S/ 222 aprox. (incluye agua)').maintenance, soles(222));
+    assert.deepEqual(read('Alquiler S/ 1,500 + mantenimiento S/. 222').maintenance, soles(222));
+    assert.equal(read('Precio incluye mantenimiento').maintenance, 'included');
+    assert.equal(read('Precio con mantenimiento S/ 1,722').maintenance, null);
+    assert.equal(read('Mantenimiento: S/ 222 a S/ 333').maintenance, null);
+    assert.equal(read('Mantenimiento: desde S/ 222').maintenance, null);
+    assert.equal(read('No incluye mantenimiento').maintenance, null);
+    assert.equal(read('Precio sin mantenimiento S/ 1,500').maintenance, null);
+  });
+
+  test(`${name}: reads a maintenance amount only when it is known to be the monthly one`, () => {
+    const monthly = ['', ' soles', ' mensual', ' al mes', '/mes', ' el mes', ', 90 m2', '<br>90 m2', ' + luz', ' consumo de agua aparte', ' • 90 m2', ' | 90 m2'];
+    const other = ['por m2', 'x mt2', 'el m2', 'mts2', 'por cada m2', 'c/m2', '/m2', '(por m2)', 'el metro cuadrado'];
+    const otherMonths = ['anual', 'al año', 'trimestral', 'aprox. por m2', 'mensual por m2'];
+
+    const afterMark = [', por m2', '- por m2', ', anual', '- anual', '(pago anual)', '(precio por m2)', ', aprox. por m2', ', el metro cuadrado'];
+
+    for (const words of monthly) {
+      assert.deepEqual(read(`Mantenimiento S/ 250${words}`).maintenance, { amount: 250, currency: 'PEN' }, words);
+    }
+    for (const words of [...other, ...otherMonths, ...afterMark]) {
+      assert.equal(read(`Mantenimiento S/ 2,400 ${words}`).maintenance, null, words);
+    }
+  });
+
+  test(`${name}: never stores or logs the description`, () => {
+    const log = mock.method(console, 'log', () => {});
+
+    const listing = read('Precio incluye agua. Contacto inventado: 900 000 000');
+
+    const output = JSON.stringify([listing, log.mock.calls.map((call) => call.arguments)]);
+    assert.doesNotMatch(output, /Contacto|900 000 000/);
+  });
+}
+
 test('each posting card site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 1);
+  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 2);
 });

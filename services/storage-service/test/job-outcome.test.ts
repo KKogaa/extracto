@@ -164,7 +164,7 @@ test('a failed extraction is logged as one and does not reach the caller', async
 test('the caller gets the state, the reason and the parser version of a page', async (t) => {
   const { fetched } = setUp(t);
 
-  assert.deepEqual(await fetched(SEARCH, CARDS), { state: 'completed', reason: null, parserVersion: 1 });
+  assert.deepEqual(await fetched(SEARCH, CARDS), { state: 'completed', reason: null, parserVersion: 2 });
   assert.deepEqual(await fetched(CATEGORY, '', { data: [kettle] }), { state: 'completed', reason: null, parserVersion: 1 });
   assert.deepEqual(await fetched('https://shop.example.test/list', '', { data: [] }), {
     state: 'needs_review',
