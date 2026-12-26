@@ -253,6 +253,7 @@ Copy `.env.example` to `.env` and set:
 | `TURSO_DATABASE_URL` | none, required | `libsql://…` for Turso, or `file:local.db` for a local database |
 | `TURSO_AUTH_TOKEN` | empty | Required for a remote database |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | The queue |
+| `PERMISSION_RECORDS_PATH` | empty | The [permission records](../../README.md#permission-records) file. Without it no search is permitted in Turso; pages are stored anyway |
 | `MONGODB_URL` | none, required | `mongodb://host:port` of the raw page store, without user or password |
 | `MONGODB_USER`, `MONGODB_PASSWORD` | none, required | The raw page store's login, a user of its `admin` database |
 | `RAW_PAGES_RETENTION_DAYS` | `14` | Days after it was stored that a raw page is deleted, processed or not |
@@ -331,7 +332,7 @@ exactly one row, so collecting it again updates that row.
 | `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why |
 | `collection_pages` | page of a run not judged yet | listing ids, problem, whether there is a next page; deleted once judged |
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
-| `search_permissions` | search and permitted dates | first and last permitted day, UTC; nothing writes it yet, so encaja's view has no rows |
+| `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
 | `schema_migrations` | migration | version, name, when it was applied |
 
 The lead link is the active one seen first. Price changes on another link are not kept,
@@ -349,6 +350,21 @@ compressed is recorded as `failed` without its content.
 
 Nothing reads a processed page again yet: after a parser is fixed, that is
 [#84](https://github.com/KKogaa/extracto/issues/84).
+
+## Permitted dates
+
+When the service starts, and every minute after, it reads the
+[permission records](../../README.md#permission-records) and makes `search_permissions` hold the first
+and last permitted day of each search in `collections`. Nothing else of a record reaches Turso or the
+log.
+
+- A record covers a search by the same host and path rule that decides what may be collected. Its last
+  day is `endDate`, or the day before `withdrawnDate` when that is earlier.
+- Each record that covers a search counts on its own: withdrawing one leaves the others.
+- When the file is missing, unreadable or invalid, the table is emptied, so encaja's view has no rows.
+  The log says why once, not every minute. Pages are still stored.
+- The table is replaced in one transaction, and only when a date changed.
+- When Turso can't be reached, the table stays as it was and the next check tries again.
 
 ## The view encaja reads
 
@@ -430,6 +446,7 @@ extracto-storage-service/
 │   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings)
 │   │   ├── extraction-strategies/             # falabella / generic / base
 │   │   └── real-estate-strategies/            # one per property portal
+│   ├── permissions/                           # permission records, and their dates in Turso
 │   ├── raw-pages/                             # MongoDB store of fetched pages
 │   ├── turso/                                 # client, migrations, stores
 │   ├── types/
