@@ -143,9 +143,16 @@ real file, and any agreement or contact detail, out of the repo.
 | `collect` | Path prefixes that may be collected; `/` is the whole site |
 | `startDate`, `endDate` | First and last day, `YYYY-MM-DD` in UTC |
 | `withdrawnDate` | Optional. The record stops permitting from this day |
+| `photos` | Optional, `true` or `false`. `true` when the owner agreed to their photos being copied and shown, not only read. Without it photos are off |
 
 - Each record counts on its own: to withdraw a source, mark every record it has.
 - An unset path, a missing or invalid file, or an unknown field rejects every job.
+- **Add `photos` to the real file only after the release that knows it
+  ([#114](https://github.com/KKogaa/extracto/issues/114)) runs on the Pi.** Older releases refuse the
+  whole file for a field they don't know, and that stops every collection. Before you roll back to
+  one, take `photos` out. The example file already has it.
+- Photos of a search are allowed while at least one current record that covers it has
+  `"photos": true`. A permission to collect a site never includes its photos.
 - The API answers `403` with the reason. The worker checks again, and fails the job if a
   redirect, click, script or popup heads anywhere without permission, before the request
   is sent. No content from that job is saved.

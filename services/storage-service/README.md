@@ -512,6 +512,9 @@ log.
 - A record covers a search by the same host and path rule that decides what may be collected. Its last
   day is `endDate`, or the day before `withdrawnDate` when that is earlier.
 - Each record that covers a search counts on its own: withdrawing one leaves the others.
+- A record's `photos` changes none of these dates. Photos of a search are allowed only on the days of a
+  record that covers it and has `"photos": true`; with a missing or invalid file they never are.
+  Nothing reads photos yet.
 - When the file is missing, unreadable or invalid, the table is emptied, so encaja's view has no rows.
   The log says why once, not every minute. Pages are still stored.
 - The table is replaced in one transaction, and only when a date changed.

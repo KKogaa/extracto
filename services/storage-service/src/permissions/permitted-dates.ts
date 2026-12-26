@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { permissionRefusal } from './permission-records';
+import { recordsProblem } from './permission-records';
 
 export interface PermissionRecord {
   source: string;
@@ -7,6 +7,7 @@ export interface PermissionRecord {
   startDate: string;
   endDate: string;
   withdrawnDate?: string;
+  photos?: boolean;
 }
 
 export interface PermittedDates {
@@ -20,8 +21,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function readPermissionRecords(path: string): { records: PermissionRecord[]; problem?: string } {
   try {
     const records: PermissionRecord[] = JSON.parse(readFileSync(path, 'utf8'));
-    const isValid = permissionRefusal(path, []) === undefined;
-    return isValid ? { records } : { records: [], problem: 'the file is not a list of valid permission records' };
+    const problem = recordsProblem(records);
+    return problem === undefined ? { records } : { records: [], problem };
   } catch (error) {
     return { records: [], problem: problemWith(error) };
   }
@@ -35,6 +36,11 @@ export function permittedDates(records: PermissionRecord[], searches: string[]):
   );
   const possible = dates.filter(({ startsOn, endsOn }) => startsOn <= endsOn);
   return [...new Map(possible.map((range) => [keyOf(range), range])).values()];
+}
+
+export function arePhotosAllowed(records: PermissionRecord[], search: string, day: string): boolean {
+  const withPhotos = records.filter((record) => record.photos === true);
+  return permittedDates(withPhotos, [search]).some(({ startsOn, endsOn }) => startsOn <= day && day <= endsOn);
 }
 
 export function areSameDates(some: PermittedDates[], others: PermittedDates[]): boolean {

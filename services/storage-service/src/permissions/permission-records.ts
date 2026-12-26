@@ -6,9 +6,12 @@ interface PermissionRecord {
   startDate: string;
   endDate: string;
   withdrawnDate?: string;
+  photos?: boolean;
 }
 
-const FIELDS = ['source', 'collect', 'startDate', 'endDate', 'withdrawnDate'];
+const FIELDS = ['source', 'collect', 'startDate', 'endDate', 'withdrawnDate', 'photos'];
+const INVALID_RECORDS = 'the file is not a list of valid permission records';
+const INVALID_PHOTOS = 'the field "photos" of a permission record must be true or false';
 
 function isDate(value: unknown): boolean {
   const time = typeof value === 'string' ? Date.parse(value) : NaN;
@@ -17,6 +20,10 @@ function isDate(value: unknown): boolean {
 
 function isHost(value: unknown): boolean {
   return typeof value === 'string' && URL.canParse(`http://${value}`) && new URL(`http://${value}`).hostname === value;
+}
+
+function isOptionalFlag(value: unknown): boolean {
+  return value === undefined || typeof value === 'boolean';
 }
 
 function isRecord(value: any): value is PermissionRecord {
@@ -30,14 +37,25 @@ function isRecord(value: any): value is PermissionRecord {
     value.collect.every((prefix: unknown) => typeof prefix === 'string' && prefix.startsWith('/')) &&
     isDate(value.startDate) &&
     isDate(value.endDate) &&
-    (value.withdrawnDate === undefined || isDate(value.withdrawnDate))
+    (value.withdrawnDate === undefined || isDate(value.withdrawnDate)) &&
+    isOptionalFlag(value.photos)
   );
+}
+
+function areRecords(value: unknown): value is PermissionRecord[] {
+  return Array.isArray(value) && value.every(isRecord);
+}
+
+export function recordsProblem(value: unknown): string | undefined {
+  if (areRecords(value)) return undefined;
+  const hasInvalidPhotos = Array.isArray(value) && value.some((record) => !isOptionalFlag(record?.photos));
+  return hasInvalidPhotos ? INVALID_PHOTOS : INVALID_RECORDS;
 }
 
 function readRecords(path: string): PermissionRecord[] {
   const records: unknown = JSON.parse(readFileSync(path, 'utf8'));
-  if (!Array.isArray(records) || !records.every(isRecord)) {
-    throw new Error('the file is not a list of valid permission records');
+  if (!areRecords(records)) {
+    throw new Error(recordsProblem(records));
   }
   return records;
 }
