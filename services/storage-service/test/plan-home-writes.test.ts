@@ -132,6 +132,17 @@ test('a card that says a listing of unknown kind is a room takes away the facts 
   assert.deepEqual([silent.rentalUnit, silent.bedrooms, silent.bathrooms, silent.areaM2], ['unknown', 3, 2, 90]);
 });
 
+test('a card keeps the bedrooms, bathrooms and area of a whole home or studio', () => {
+  for (const bedrooms of [0, 2]) {
+    const [home] = homesAfter(plan([], 1, listing({ bedrooms })));
+    const card = listing({ cardOnly: true, bedrooms: null, bathrooms: null, areaM2: null });
+
+    const [after] = plan([home], 2, card).changedHomes;
+
+    assert.deepEqual([after.bedrooms, after.bathrooms, after.areaM2], [bedrooms, 1, 60.5]);
+  }
+});
+
 test('a card keeps the area of the room and the bathroom type it does not state', () => {
   const room = { rentalUnit: 'private_room', roommateOption: true, bedrooms: null, bathrooms: null } as const;
   const [home] = homesAfter(plan([], 1, listing({ ...room, areaM2: 12, bathroomType: 'private' })));
