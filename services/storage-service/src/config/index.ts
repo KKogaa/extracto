@@ -45,4 +45,13 @@ export const CONFIG = {
     minFailedInARow: 2,
     confirmedNextLinkHosts: ['urbania.pe'],
   },
+  runCheck: {
+    failedShare: Number(process.env.RUN_ALERT_FAILED_SHARE || 0.5),
+    newHomesShare: Number(process.env.RUN_ALERT_NEW_HOMES_SHARE || 0.2),
+    deadlineMs: Number(process.env.RUN_ALERT_DEADLINE_HOURS || 6) * 60 * 60 * 1000,
+    minEarlierRuns: 3,
+    minMedianNewHomes: 10,
+    settleMs: 30 * 60 * 1000,
+    lookbackMs: 48 * 60 * 60 * 1000,
+  },
 } as const;

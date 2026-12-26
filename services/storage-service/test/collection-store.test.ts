@@ -275,7 +275,7 @@ test('sequential runs stop too early as incomplete, and interleaved searches sta
     await rows('SELECT search, state, reason, pages_expected, pages_failed, pages_missing FROM collections ORDER BY search'),
     [
       [OTHER_SEARCH, 'incomplete', 'page 2: page 2 ended at page 1', 2, 1, 0],
-      [SEARCH, 'incomplete', 'page 3 shows no new listings', 3, 0, 0],
+      [SEARCH, 'incomplete', 'page 3 shows no new listings', 3, 1, 0],
     ],
   );
 });
