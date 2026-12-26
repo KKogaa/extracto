@@ -41,6 +41,7 @@ const MONEY = 'monto';
 const SERVICES = 'servicios';
 const EVERY_SERVICE = 'todoservicio';
 const UNRELATED = ' otro ';
+const LIMIT = 'limite';
 
 const PAYERS = new Map<string, Payer>([
   [MAINTENANCE, 'maintenance'],
@@ -56,7 +57,9 @@ const MARKERS = new Set<string>([
   'APARTE',
 ] satisfies Marker[]);
 
+const NEGATIONS = new Set(['no', 'ni', 'sin', 'ningun', 'tampoco']);
 const SEPARATORS = new Set([',', ':', '(', ')', '+', '/', 'y', 'e', 'o', 'ni']);
+const CONTINUES = new Set([',', 'y', 'e', '+']);
 const FILLERS = new Set(
   (
     'el la los las lo de del su sus al a por x mes mensual mensuales es son esta estan se paga pagan va van ' +
@@ -86,7 +89,7 @@ const LIST_ITEM_START = /\n[ \t]*[-–•·*]?|(?<=\s)[-–]|[•·*]/g;
 const SENTENCE_END = /\.(?!\d)|[;!?\n•·*|]|(?<=\s|^)[-–—](?=\s|\p{L})|\p{Extended_Pictographic}/u;
 
 const WORDS: Rewrite[] = [
-  [/¿[^?\n]*\?/g, '.'],
+  [/(?:¿[^?\n]*|[^.;!?¿\n]*)\?/g, '.'],
   [/\.{2,}|…/g, ' '],
   [/\bs\/\./g, 's/'],
   [/\b(aprox|dpto|depto|dept)\./g, '$1'],
@@ -99,6 +102,8 @@ const TOKENS: Rewrite[] = [
   [/\b(?:luz|gas|agua) (?:y \w+ )?(?:natural|solar|directa|led|caliente)\b|\ba gas\b/g, UNRELATED],
   [new RegExp(`\\b${FIXTURE} (?:\\w+ )?(?:de|a|para) (?:el |la )?${BILL_LIST}\\b`, 'g'), UNRELATED],
   [new RegExp(`\\b${BILL_LIST} (?:del?|en|para) (?:el |las? |los )?${SHARED_PLACE}\\b`, 'g'), UNRELATED],
+  [new RegExp(`\\b${BILL_LIST} (?:de uso )?comun(?:es)?\\b|\\bservicios comunes de ${BILL_LIST}\\b`, 'g'), UNRELATED],
+  [new RegExp(`\\bhasta +(?=${MONEY}\\b)|\\bprimer(?:os)? (?:\\w+ )?mes(?:es)?\\b|\\bsolo (?:para|si|en)\\b`, 'g'), ` ${LIMIT} `],
   [/\bdel? (?:este |mismo )?(?:departamento|depa|dpto|depto|dept|inmueble|edificio)\b/g, ' '],
   [new RegExp(`\\bservicios (?:basicos )?de (?=(?:el |la )?${BILL}\\b)`, 'g'), ' '],
   [/\bcomercios y servicios\b|\bservicios independientes\b/g, UNRELATED],
@@ -112,11 +117,12 @@ const TOKENS: Rewrite[] = [
   [/\binclu(?:yen?|yendo)\b/g, ' INCLUYE '],
   [/\bincluid[oa]\b/g, ' INCLUIDO '],
   [/\bincluid[oa]s\b/g, ' INCLUIDOS '],
-  [/(?:\bexcepto|\bsalvo|(?:,|\bpero|\bmas|\by) no)\b/g, ' EXCEPTO '],
+  [/(?:\bexcepto|\bsalvo|\bmenos|\bsin|\b(?:a|con) excepcion de|(?:,|\bpero|\bmas|\by) no)\b/g, ' EXCEPTO '],
   [/\baparte de\b/g, UNRELATED],
-  [/\baparte\b|\bpor separado\b|\bindependientes?\b|\badicional(?:es)?\b/g, ' APARTE '],
+  [/\baparte\b|\bpor separado\b|\bopcional(?:es)?\b|\bindependientes?\b|\badicional(?:es)?\b/g, ' APARTE '],
   [/\bsegun (?:el |su |tu )?(?:consumo|servicios|medidor|recibo|lectura)\b/g, ' APARTE '],
-  [new RegExp(`\\b(?:por|a) cuenta del? (?:la )?${TENANT}\\b`, 'g'), ' APARTE '],
+  [new RegExp(`\\b(?:corren? )?(?:por|a) (?:cuenta|cargo) del? (?:la )?${TENANT}\\b`, 'g'), ' APARTE '],
+  [/\b(?:corren? )?(?:por|de|a) (?:tu|su) cuenta\b/g, ' APARTE '],
   [new RegExp(`\\b(?:pagan?|asumen?) (?:el |la )?${TENANT}\\b`, 'g'), ' APARTE '],
   [/[,:()+/]/g, ' $& '],
 ];
@@ -137,14 +143,15 @@ function readMaintenance(covered: Set<string>, separate: Set<string>): StatedCos
 function readBills(claims: Claim[], covered: Set<string>, separate: Set<string>): StatedCosts {
   const bills = [...BILLS.keys()].filter((word) => covered.has(word));
   const everyBill = covered.has(EVERY_SERVICE);
-  const contradicts = bills.some((word) => separate.has(word)) || (everyBill && [SERVICES, EVERY_SERVICE].some((word) => separate.has(word)));
+  const all = everyBill || (covered.has('agua') && covered.has('luz'));
+  const excluded = all ? [...bills, SERVICES, EVERY_SERVICE] : bills;
+  const contradicts = excluded.some((word) => separate.has(word));
   if (contradicts || claims.some(({ unclear }) => unclear)) return {};
 
   const someSeparate = [...separate].some(isBill);
   if (bills.length === 0 && !everyBill) return someSeparate && !covered.has(SERVICES) ? { billsIncluded: 'none' } : {};
 
   const payers = new Set(claims.filter((claim) => claim.covered.some(isBill)).map(({ payer }) => payer));
-  const all = everyBill || (covered.has('agua') && covered.has('luz'));
   return {
     billsIncluded: all && !someSeparate ? 'all' : 'some',
     billsCovered: bills.length > 0 ? bills.flatMap((word) => BILLS.get(word) ?? []).sort() : undefined,
@@ -170,16 +177,24 @@ function readStatements(tokens: string[], index: number, sentences: string[][]):
   const sentenceBefore = sentences[index - 1] ?? [];
   const statements: Statement[] = [];
   for (const [order, at] of marks.entries()) {
+    const next = tokens[marks[order + 1]] as Marker | undefined;
     statements.push({
       marker: tokens[at] as Marker,
       before: tokens.slice(order === 0 ? 0 : marks[order - 1] + 1, at),
-      after: tokens.slice(at + 1, marks[order + 1]),
-      next: tokens[marks[order + 1]] as Marker | undefined,
+      after: withoutNextSubject(tokens.slice(at + 1, marks[order + 1]), next),
+      next,
       previous: statements.at(-1),
       sentenceBefore: sentenceBefore.some((token) => MARKERS.has(token)) ? [] : sentenceBefore,
     });
   }
   return statements;
+}
+
+function withoutNextSubject(tokens: string[], next?: Marker): string[] {
+  const separators = tokens.map((token) => SEPARATORS.has(token));
+  const subject = tokens.slice(separators.lastIndexOf(true) + 1).filter((token) => !FILLERS.has(token));
+  if (!next?.endsWith('INCLUYE') || !separators.includes(true) || !subject.includes(MAINTENANCE)) return tokens;
+  return tokens.slice(0, separators.lastIndexOf(true));
 }
 
 function readClaim(statement: Statement): Claim {
@@ -209,7 +224,12 @@ function readIncluding(statement: Statement): Claim {
   const payer = payerOf(statement) ?? (saysWhatIsPaid(statement, costs) ? 'rent' : undefined);
   const takenByNext = next === 'APARTE' || next === 'NO_INCLUIDO' ? costsIn(listAtEnd(after)).filter(isBill) : [];
   const covered = costs.filter((cost) => !takenByNext.includes(cost)).map((cost) => coveredBy(payer, cost));
-  return { covered, separate: [], payer, unclear: takenByNext.length > 1 };
+  const unclear = takenByNext.length > 1 || after.includes(LIMIT) || itemsOf(after).some(namesBillLate);
+  return { covered, separate: [], payer, unclear };
+}
+
+function namesBillLate(item: string[]): boolean {
+  return !COSTS.has(item[0]) && item.some(isBill);
 }
 
 function coveredBy(payer: Payer | undefined, cost: string): string {
@@ -217,7 +237,10 @@ function coveredBy(payer: Payer | undefined, cost: string): string {
   return payer === 'maintenance' && BILLS.has(cost) ? cost : SERVICES;
 }
 
-function readIncluded({ marker, before, after, sentenceBefore }: Statement): Claim {
+function readIncluded({ marker, before, after, previous, sentenceBefore }: Statement): Claim {
+  const negated = previous?.marker === 'EXCEPTO' || before.some((token) => NEGATIONS.has(token));
+  if (negated) return { covered: [], separate: [], unclear: [...before, ...after].some(isBill) };
+
   const [next, ...place] = after;
   const placePayer = PAYERS.get(place.find((token) => !FILLERS.has(token)) ?? '');
   if (next === 'en' && !placePayer) return { covered: [], separate: [] };
@@ -236,16 +259,19 @@ function readIncluded({ marker, before, after, sentenceBefore }: Statement): Cla
     covered,
     separate: [],
     payer: next === 'en' ? placePayer : nearPayer,
-    unclear: following.some(isBill),
+    unclear: following.some(isBill) || after.includes(LIMIT),
   };
 }
 
 function payerOf({ before, previous, sentenceBefore }: Statement): Payer | undefined {
+  if (previous?.marker === 'NO_INCLUIDO' && before[0] === 'en') return undefined;
   const stated = payerIn(before);
-  if (stated) return stated;
-  if (!previous) return before.every(isLink) ? payerIn(sentenceBefore) : undefined;
+  if (!previous) return stated ?? (before.every(isLink) ? payerIn(sentenceBefore) : undefined);
+
   const [last = ','] = before.filter((token) => !FILLERS.has(token)).slice(-1);
-  return SEPARATORS.has(last) ? payerOf(previous) : undefined;
+  const continued = SEPARATORS.has(last) ? payerOf(previous) : undefined;
+  if (!stated) return continued;
+  return CONTINUES.has(last) && continued !== stated ? undefined : stated;
 }
 
 function payerIn(tokens: string[]): Payer | undefined {

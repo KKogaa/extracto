@@ -161,6 +161,10 @@ for (const { name, domain } of SITES) {
     assert.equal(read('Mantenimiento: S/ 222 a S/ 333').maintenance, null);
     assert.equal(read('Mantenimiento: desde S/ 222').maintenance, null);
     assert.equal(read('No incluye mantenimiento').maintenance, null);
+    assert.equal(read('Precio sin mantenimiento S/ 1,500').maintenance, null);
+    assert.equal(read('Mantenimiento S/ 5 por m2').maintenance, null);
+    assert.equal(read('Mantenimiento S/ 2,400 anual').maintenance, null);
+    assert.equal(read('Mantenimiento S/ 2,400 al año').maintenance, null);
   });
 
   test(`${name}: never stores or logs the description`, () => {

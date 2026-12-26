@@ -24,10 +24,10 @@ const STUDIO = /^(?:monoambiente|studio)$/i;
 export const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
 const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
-const TOTAL_WITH = String.raw`(?:precio|alquiler|renta)(?: mensual)? (?:con|y|e|más|mas|\+)|con|inclu\S*`;
+const TOTAL_WITH = String.raw`(?:precio|alquiler|renta)(?: mensual)? (?:con|y|e|más|mas|\+)|con|sin|inclu\S*`;
 const SIGNED = String.raw`(?:${SOLES}|${DOLLARS})\s*${NUMBER}`;
 const STATED_MAINTENANCE = new RegExp(
-  String.raw`(?<!\b(?:${TOTAL_WITH}) (?:el )?)\bmantenimiento(?: (?:mensual|es|de|aprox\.?))*\s*:?\s*(${SIGNED}(?:\s*(?:-|–|a)\s*(?:${SIGNED}|${NUMBER}))?)`,
+  String.raw`(?<!\b(?:${TOTAL_WITH}) (?:el )?)\bmantenimiento(?: (?:mensual|es|de|aprox\.?))*\s*:?\s*(${SIGNED}(?:\s*(?:-|–|a)\s*(?:${SIGNED}|${NUMBER}))?)(?![.,]?\d|\s*(?:(?:por|x|al|/)\s*)?(?:m2|m²|metro|año|anual|semestral|trimestral))`,
   'gi',
 );
 
