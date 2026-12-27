@@ -10,6 +10,7 @@ import { encajaRooms } from './009-encaja-rooms';
 import { homeEquipment } from './010-home-equipment';
 import { offersByOperation } from './011-offers-by-operation';
 import { encajaSales } from './012-encaja-sales';
+import { encajaProjects } from './013-encaja-projects';
 
 export interface Migration {
   version: number;
@@ -30,4 +31,5 @@ export const MIGRATIONS: Migration[] = [
   homeEquipment,
   offersByOperation,
   encajaSales,
+  encajaProjects,
 ];

@@ -8,6 +8,7 @@ import type { PageReading, RunDecisionInput } from '../src/turso/collection-stor
 import type { GalleryPage } from '../src/services/listing-photos.service';
 import type { CollectionPage, FetchResult, PageRequest } from '../src/types';
 import type { Product } from '../src/types/product.types';
+import type { RealEstateProject } from '../src/types/project.types';
 import type { RealEstateListing } from '../src/types/real-estate.types';
 
 const SEARCH = 'https://urbania.pe/buscar/alquiler-de-departamentos-en-valle-inventado--ciudad-ficticia--ciudad-ficticia';
@@ -41,6 +42,7 @@ function setUp(
   const correctedProducts: { ids: string[]; observedAt: string }[] = [];
   const listings: { ids: string[]; observedAt: string }[] = [];
   const correctedListings: { ids: string[]; observedAt: string }[] = [];
+  const projects: { ids: string[]; observedAt: string }[] = [];
   const pages: { collection: CollectionPage; reading: PageReading; observedAt: Date; run: RunDecisionInput }[] = [];
   const unaccepted: { collection: CollectionPage; reason: string }[] = [];
   const requested: PageRequest[][] = [];
@@ -91,6 +93,13 @@ function setUp(
       },
     },
     { saveFetched: keepPhotos('fetched'), saveReprocessed: keepPhotos('reprocessed') },
+    {
+      saveProjects: async (saved: RealEstateProject[], observedAt) => {
+        if (storeError) throw storeError;
+        projects.push({ ids: saved.map(({ projectId }) => projectId), observedAt: observedAt.toISOString() });
+        return saved.length;
+      },
+    },
   );
   const fetched = (
     url: string,
@@ -112,6 +121,7 @@ function setUp(
     correctedProducts,
     listings,
     correctedListings,
+    projects,
     pages,
     unaccepted,
     requested,
@@ -573,4 +583,39 @@ test('photos that cannot be saved reach the caller after the homes, the page and
 
   assert.deepEqual([listings.length, pages.length], [1, 1]);
   assert.deepEqual(requested, [nextPages]);
+});
+
+const PROJECT_SEARCH = 'https://nexoinmobiliario.pe/departamentos/valle-inventado';
+const PROJECT_PAGE = readFileSync(join(__dirname, 'fixtures', 'nexoinmobiliario-projects.html'), 'utf-8');
+const PROJECT_COLLECTION: CollectionPage = { ...COLLECTION, search: PROJECT_SEARCH, pages: 1 };
+
+test('a page of projects saves projects, never listings or photos, and records its search', async (t) => {
+  const { fetched, projects, listings, photoPages, pages, logged } = setUp(t);
+
+  await fetched(PROJECT_SEARCH, PROJECT_PAGE, undefined, PROJECT_COLLECTION);
+
+  assert.deepEqual(projects, [{ ids: ['INV-1'], observedAt: FETCHED_AT }]);
+  assert.deepEqual([listings, photoPages], [[], []]);
+  assert.deepEqual(
+    pages.map(({ reading }) => [reading.problem, reading.listings, reading.unread]),
+    [['1 listings with no stable id', [['nexoinmobiliario.pe', 'INV-1', 'sale']], []]],
+  );
+  assert.equal(logged().at(-1).state, 'completed');
+});
+
+test('a page without structured projects ends as needs_review and as a failed page of its search', async (t) => {
+  const { fetched, projects, pages, logged } = setUp(t);
+
+  await fetched(PROJECT_SEARCH, '<p>Proyecto en venta</p>', undefined, PROJECT_COLLECTION);
+
+  const { state, reason } = logged().at(-1);
+  assert.deepEqual(
+    [state, reason],
+    ['needs_review', 'No listings extracted: no projects in the structured data of the page'],
+  );
+  assert.deepEqual(projects, []);
+  assert.deepEqual(
+    pages.map(({ reading }) => [reading.problem, reading.listings]),
+    [['no projects in the structured data of the page', []]],
+  );
 });

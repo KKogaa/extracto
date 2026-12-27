@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <title>Invented projects in structured data</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "item": {
+              "@type": "ApartmentComplex",
+              "identifier": { "@type": "PropertyValue", "value": "INV-1" },
+              "name": "Proyecto ficticio",
+              "description": "Edificio inventado para pruebas.",
+              "url": "/proyecto/invented-111",
+              "image": "/fotos/1.jpg",
+              "offers": { "@type": "AggregateOffer", "lowPrice": 345678, "highPrice": 765432, "priceCurrency": "PEN" },
+              "floorSize": { "@type": "QuantitativeValue", "minValue": 41.5, "maxValue": 98, "unitCode": "MTK" },
+              "numberOfBedrooms": { "@type": "QuantitativeValue", "minValue": 1, "maxValue": 3 },
+              "additionalProperty": [{ "@type": "PropertyValue", "name": "Etapa", "value": "En construcción" }],
+              "address": { "@type": "PostalAddress", "addressLocality": "Valle Inventado", "addressRegion": "Lima" }
+            }
+          },
+          {
+            "@type": "ListItem",
+            "item": {
+              "@type": "ApartmentComplex",
+              "name": "Proyecto ficticio sin identificador",
+              "url": "/proyecto/invented-222",
+              "offers": { "@type": "AggregateOffer", "lowPrice": 98765, "priceCurrency": "USD" }
+            }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body></body>
+</html>

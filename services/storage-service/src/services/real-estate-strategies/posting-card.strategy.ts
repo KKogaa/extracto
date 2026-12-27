@@ -6,7 +6,7 @@ import { amenityLabels, isJsonObject, readSchemaOrgListing, type JsonObject } fr
 import { readStatedCosts } from './stated-costs';
 import { readStatedEquipment } from './stated-equipment';
 type Card = ReturnType<CheerioAPI>;
-type WordTable<T> = [words: RegExp, value: T][];
+export type WordTable<T> = [words: RegExp, value: T][];
 
 interface Search {
   pageUrl: string;

@@ -184,6 +184,7 @@ test('ends a page that was not rendered as needs_review', async () => {
     },
     { request: async () => assert.fail('no next page') },
     { saveFetched: async () => {}, saveReprocessed: async () => {} },
+    { saveProjects: async () => assert.fail('not a project page') },
   );
 
   await outcomes.recordFetched({

@@ -179,6 +179,13 @@ function pageWrites(
       args: [search, listed],
     },
     {
+      sql: `INSERT INTO project_searches (domain, project_id, search)
+        SELECT domain, project_id, ? FROM projects
+          WHERE (domain, project_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))
+        ON CONFLICT DO NOTHING`,
+      args: [search, listed],
+    },
+    {
       sql: `UPDATE home_sources SET last_seen_at = ? WHERE last_seen_at < ? AND ${UNREAD_OFFERS}`,
       args: [observedAt, observedAt, JSON.stringify(unread), search],
     },

@@ -2,7 +2,7 @@
 
 Queue consumer that takes finished scraping jobs, saves their raw pages in MongoDB, then cleans
 what they hold and stores only the final records in [Turso](https://turso.tech) (libSQL):
-products, homes with all their links, and price changes.
+products, homes with all their links, price changes, and new building projects.
 
 ```
 Redis Queue (BullMQ)
@@ -12,6 +12,7 @@ Storage Service (this) ──► MongoDB raw_pages, then the job leaves Redis
       │  oldest waiting page, one at a time
       ├─► extract → clean → products, product_prices
       ├─► extract → clean → homes, home_sources, home_prices
+      ├─► extract → clean → projects, project_searches
       └─► one job_outcome log line per job
 ```
 
@@ -41,10 +42,10 @@ The queue listener inspects the scraped `url`:
 page. `roomver.com` is read from the cards of a district page (`/distrito/…`) or from the
 labels on a listing's page, and `roommatesperu.com` from the cards of its list pages (`/` and
 `/buscar`) or from the labels on a listing's page.
-`nexoinmobiliario.pe` is read only from schema.org structured data: a page without it ends as
-`needs_review`.
+`nexoinmobiliario.pe` lists new building projects, not single homes. It is read only from schema.org
+structured data, as [projects](#the-projects-view-encaja-reads): a page without it ends as `needs_review`.
 
-**Building projects are left out.** A card for a building with many units (Urbania and
+**Building projects are left out of the homes.** On the other sites, a card for a building with many units (Urbania and
 Adondevivir: `data-posting-type="DEVELOPMENT"`; Properati: "PROYECTO", a title "Lima, …" or a price "Desde …")
 shows a starting price and ranges, not the facts of one home. It is counted in the log as
 `no price, area or bedrooms` and does not fail the page.
@@ -207,7 +208,7 @@ site. If every run of a search is incomplete, its links are never delisted.
 A run is everything a site's searches were asked for at one time. Every minute the service looks
 for runs that are over: every district judged and at least 30 minutes old, or started 6 hours ago.
 It keeps one row per run in `run_summaries` and logs it as a `run_summary` line: pages expected,
-read, failed (also a page with a problem) and missing, listings saved, and new homes (homes this
+read, failed (also a page with a problem) and missing, listings saved (projects are not counted), and new homes (homes this
 site was the first to show).
 
 The most common reason is approximate: a district counts all its failed pages under the one reason
@@ -308,7 +309,6 @@ card says so, and never on Properati; `fridge` and `washing_machine` stay null f
 | Site | Labels | Title | Description |
 |---|---|---|---|
 | Urbania, Adondevivir | The card's features and the amenities of the structured data | The structured data's | The card's; the structured data's when the page has no cards |
-| Nexoinmobiliario | The amenities of the structured data | The structured data's | The structured data's |
 | Properati | The card's amenities | The card's | Not on its cards |
 
 `RoommatesPeru` and `Roomver` read `furnished` only from a structured label (`labelled-facts.ts`) and
@@ -382,8 +382,10 @@ Still unproven:
   of stored pages of urbania.pe, adondevivir.com, properati.com.pe, roommatesperu.com and roomver.com.
   Nothing was tried on a real page afterwards: which of the three properati.com.pe hosts serves the
   gallery, and how urbania.pe and adondevivir.com lazy-load their second carousel, are not known.
-  nexoinmobiliario.pe was not surveyed: its host list is empty, so none of its photos is stored (each
-  is dropped as `host not expected`). A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
+  nexoinmobiliario.pe was not surveyed, and the photos of its projects are not read. A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
+- **Nexoinmobiliario, projects:** the reader was written from the schema.org vocabulary and invented
+  pages, never from a real one. If the site states no structured data, or states it in another form, its
+  pages end as `needs_review` and no project is stored.
 - **Photos, how many:** a search card can hold only one or a few of a listing's photos. The listing's own
   page is not opened for them.
 - **Roomver, the price of a card:** read in the order seen on one district page, "S/999/Mes".
@@ -544,6 +546,8 @@ exactly one row, so collecting it again updates that row.
 | `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why; [photo counts](#a-bad-run) of each page |
 | `run_summaries` | site and run | page, listing and new home counts, why it was [flagged](#a-bad-run), when the alert was sent |
 | `collection_pages` | page of a run not judged yet | listing ids, problem, whether there is a next page; deleted once judged |
+| `projects` | new building project: `(domain, project_id)` | link, "from" price and currency, smallest and largest area and number of bedrooms, district, stage, first and last seen; the newest reading replaces the earlier one |
+| `project_searches` | project and search | that the search has shown the project |
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
 | `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
 | `photo_permissions` | search and dates its photos are permitted | first and last permitted day, UTC; kept from the same records |
@@ -779,6 +783,48 @@ It uses the same `url`, `district`, `address`, amount and `search_permissions` r
 SELECT property_type, count(*) FROM encaja_sales_v1 GROUP BY property_type;
 ```
 
+## The projects view encaja reads
+
+encaja reads new building projects from the separate view `encaja_projects_v1`. A project has a "from"
+price and ranges, not the facts of one home, so it is never in `encaja_homes_v1`, `encaja_rooms_v1` or
+`encaja_sales_v1`. Its columns are never renamed or removed and never change meaning. A breaking change
+is a new view.
+
+| Column | Meaning |
+|---|---|
+| `code` | `<domain>:<project id of the site>`, stable while the site keeps the id |
+| `url` | Link of the project, or null |
+| `price_from_amount` | Lowest sale price the site states for the project, rounded to 2 decimal places, or null. Never the price of one home, and never a rent |
+| `price_from_currency` | Currency of `price_from_amount` (`PEN` or `USD`), or null when the price is null or its currency is unstated |
+| `area_min_m2`, `area_max_m2` | Smallest and largest area in square metres, rounded to 2 decimal places. Equal when the site states one area; either can be null |
+| `bedrooms_min`, `bedrooms_max` | Fewest and most bedrooms (`0` for a studio). Equal when the site states one number; either can be null |
+| `district` | District as the site writes it, or null |
+| `stage` | `planning` ("en planos"), `construction` ("en construcción"), `ready` ("entrega inmediata"), or null |
+| `last_seen_at` | UTC time, ISO 8601 |
+
+Null always means that the site does not state the value (or it was cleared by the rules below). It
+uses the same `url`, `district` and amount rules as `encaja_sales_v1`, with these differences:
+
+- A project needs one search that [`search_permissions`](#permitted-dates) permits today (UTC). Each
+  project has only one source, so a second search without permission does not hide it.
+- It uses a **15-day** freshness window. The site is searched once a week, so one missed run leaves a
+  14-day gap. Projects are never delisted: one that leaves the site leaves the view after 15 days.
+- It must state at least one fact: `price_from_amount`, an area, a number of bedrooms, `district` or
+  `stage`.
+- Projects have no photos.
+
+What is read, so that nothing is guessed:
+
+- The price is the `lowPrice` of an `AggregateOffer` or the `price` of a single offer. With several
+  offers, or below S/ 37,000 or US$ 10,000 (too low for a sale, as for a home), it is null.
+- A range whose smallest value is above its largest is null, and so is an area not in square metres.
+- The stage comes only from a property named "etapa", "fase" or "estado".
+- A project with no price, area or bedrooms is not saved.
+
+```sql
+SELECT stage, count(*) FROM encaja_projects_v1 GROUP BY stage;
+```
+
 ## The photos encaja reads
 
 encaja reads the photos of a home from `encaja_home_photos_v1`, with one row per photo. It is a separate
@@ -877,7 +923,7 @@ extracto-storage-service/
 │   │   ├── job-outcome.service.ts             # extract, clean, save, log
 │   │   ├── listing-photos.service.ts          # which photos are permitted and kept
 │   │   ├── product-extractor.service.ts       # strategy orchestrator (products)
-│   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings)
+│   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings, projects)
 │   │   ├── extraction-strategies/             # falabella / generic / base
 │   │   └── real-estate-strategies/            # one per property portal
 │   ├── permissions/                           # permission records, and their dates in Turso

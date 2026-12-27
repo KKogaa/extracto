@@ -2,8 +2,10 @@ import type { PageOutcome } from '../raw-pages/raw-page-store';
 import type { PageReading, RunDecisionInput, TursoCollectionStore } from '../turso/collection-store';
 import type { TursoHomeStore } from '../turso/home-store';
 import type { TursoProductStore } from '../turso/product-store';
+import type { TursoProjectStore } from '../turso/project-store';
 import type { CollectionPage, FetchResult, PageRequest, StoredJob } from '../types';
 import type { ListingGallery } from '../types/listing-photos.types';
+import type { ListingKey } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import { firstPageAgain } from './collection-completeness';
 import { keyOfListing, type RejectionReason } from './listing-normalizer';
@@ -19,6 +21,7 @@ const FIRST_PAGE = 1;
 const NOT_FOUND = 404;
 const CLIENT_ERROR_START = 400;
 const CLIENT_ERROR_END = 499;
+const NO_PROJECTS = 'no projects in the structured data of the page';
 
 type PageListings = Omit<PageReading, 'hasNextPage'>;
 
@@ -55,7 +58,8 @@ export class JobOutcomeService {
     private readonly homeStore: Pick<TursoHomeStore, 'saveListings' | 'correctListings'>,
     private readonly collectionStore: Pick<TursoCollectionStore, 'recordPage' | 'closeUnaccepted'>,
     private readonly pageRequester: Pick<PageRequester, 'request'>,
-    private readonly listingPhotos: Pick<ListingPhotosService, 'saveFetched' | 'saveReprocessed'>
+    private readonly listingPhotos: Pick<ListingPhotosService, 'saveFetched' | 'saveReprocessed'>,
+    private readonly projectStore: Pick<TursoProjectStore, 'saveProjects'>
   ) {}
 
   async recordFetched(
@@ -193,6 +197,7 @@ export class JobOutcomeService {
 
   private readRecords(result: FetchResult, mode: WriteMode): Reading {
     try {
+      if (this.realEstateExtractor.isProjectSite(result.url)) return this.readProjects(result);
       return this.realEstateExtractor.isRealEstateSite(result.url)
         ? this.readListings(result, mode)
         : this.readProducts(result, mode);
@@ -233,9 +238,8 @@ export class JobOutcomeService {
   private readListings({ html, url }: FetchResult, mode: WriteMode): Reading {
     const { listings, rejections, unread, galleries, metadata } = this.realEstateExtractor.extractListings(html, url);
     const errors = metadata.errors?.join('; ');
-    const unidentified = rejections.find(({ reason }) => UNIDENTIFIED_LISTING.has(reason));
     const page: PageListings = {
-      problem: errors ?? (unidentified ? `${unidentified.count} listings with ${unidentified.reason}` : null),
+      problem: errors ?? unidentifiedProblem(rejections),
       listings: [...listings.map(keyOfListing), ...unread],
       unread,
     };
@@ -254,6 +258,27 @@ export class JobOutcomeService {
             mode === 'correct'
               ? this.homeStore.correctListings(listings, observedAt)
               : this.homeStore.saveListings(listings, observedAt),
+        };
+  }
+
+  private readProjects({ html, url }: FetchResult): Reading {
+    const { projects, rejections, parserVersion } = this.realEstateExtractor.extractProjects(html, url);
+    const listings = projects.map(({ domain, projectId }): ListingKey => [domain, projectId, 'sale']);
+    const problem = unidentifiedProblem(rejections);
+
+    return projects.length === 0
+      ? {
+          ...needsReview(NO_PROJECTS, parserVersion, rejections),
+          page: { problem: problem ?? NO_PROJECTS, listings, unread: [] },
+        }
+      : {
+          kind: 'records',
+          state: 'completed',
+          reason: null,
+          parserVersion,
+          rejections,
+          page: { problem, listings, unread: [] },
+          save: (observedAt) => this.projectStore.saveProjects(projects, observedAt),
         };
   }
 
@@ -290,6 +315,11 @@ function needsReview(emptyCause: string, parserVersion: number | null, rejection
   const rejected = rejections.map(({ reason, count }) => `${count} with ${reason}`).join(', ');
   const cause = rejected ? `every listing was rejected (${rejected})` : emptyCause;
   return { kind: 'none', state: 'needs_review', reason: `No listings extracted: ${cause}`, rejections, parserVersion };
+}
+
+function unidentifiedProblem(rejections: Rejection[]): string | null {
+  const unidentified = rejections.find(({ reason }) => UNIDENTIFIED_LISTING.has(reason));
+  return unidentified ? `${unidentified.count} listings with ${unidentified.reason}` : null;
 }
 
 function isRefusal(statusCode: number | undefined, collection: CollectionPage): boolean {
