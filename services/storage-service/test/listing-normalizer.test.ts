@@ -465,6 +465,10 @@ test('drops out-of-range sale and rent prices in dollars and soles', () => {
     ['rent', { amount: 74001, currency: 'PEN' }, null],
     ['rent', { amount: 74000, currency: 'PEN' }, { amount: 74000, currency: 'PEN', usdAmount: null }],
     ['rent', { amount: 70000, currency: 'PEN', usdAmount: 20001 }, null],
+    ['sale', { amount: 9999, currency: null }, null],
+    ['sale', { amount: 10000, currency: null }, { amount: 10000, currency: null, usdAmount: null }],
+    ['rent', { amount: 74001, currency: null }, null],
+    ['rent', { amount: 74000, currency: null }, { amount: 74000, currency: null, usdAmount: null }],
   ];
 
   for (const [operation, price, expected] of cases) {
