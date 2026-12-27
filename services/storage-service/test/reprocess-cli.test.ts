@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { MongoConfig } from '../src/raw-pages/client';
 import { RawPageStore, type ReprocessCount } from '../src/raw-pages/raw-page-store';
 import { knownSiteVersions, runReprocessCli, type ReprocessStore } from '../src/reprocess-cli';
+import { JobOutcomeService } from '../src/services/job-outcome.service';
+import { PageProcessor } from '../src/services/page-processor';
+import { createTursoClient } from '../src/turso/client';
+import { TursoCollectionStore } from '../src/turso/collection-store';
+import { TursoHomeStore } from '../src/turso/home-store';
+import { migrate } from '../src/turso/migrate';
+import { MIGRATIONS } from '../src/turso/migrations';
+import { TursoProductStore } from '../src/turso/product-store';
+import { TursoProjectStore } from '../src/turso/project-store';
 import { fakeCollection, LIMITS } from './fake-raw-pages';
 
 const MONGO: MongoConfig = {
@@ -208,4 +219,50 @@ test('MongoDB failure exits with error, marks nothing, and closes the store', as
     /Raw page reprocess mark failed/,
   );
   assert.equal(closed, true);
+});
+
+test('reprocessing a saved Nexo page puts its projects in the table and the view', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const client = createTursoClient({ url: ':memory:', authToken: '' });
+  t.after(() => client.close());
+  await migrate(client, MIGRATIONS);
+  const search = 'https://nexoinmobiliario.pe/departamentos/valle-inventado';
+  await client.execute({
+    sql: `INSERT INTO search_permissions (search, starts_on, ends_on) VALUES (?, date('now', '-1 day'), date('now', '+1 day'))`,
+    args: [search],
+  });
+  const fake = makeFakeStore();
+  const fetchedAt = new Date();
+  await fake.store.save(
+    {
+      jobId: 'nexo',
+      url: search,
+      html: readFileSync(join(__dirname, 'fixtures', 'nexoinmobiliario-search-data.html'), 'utf-8'),
+      statusCode: 200,
+      fetchedAt,
+    },
+    { search, startedAt: fetchedAt.toISOString(), page: 1, pages: 1, pageParam: 'page' },
+  );
+  await fake.raw.pages.updateOne({ _id: 'nexo' }, { $set: { state: 'needs_review', parserVersion: 6 } });
+  const processor = new PageProcessor(
+    fake.store,
+    new JobOutcomeService(
+      new TursoProductStore(client),
+      new TursoHomeStore(client),
+      new TursoCollectionStore(client, { abandonedAfterMs: 1, minFailedInARow: 2, confirmedNextLinkHosts: [] }),
+      { request: async () => null },
+      { saveFetched: async () => {}, saveReprocessed: async () => {} },
+      new TursoProjectStore(client),
+    ),
+    () => client.execute('SELECT 1'),
+  );
+  t.after(() => processor.stop());
+
+  await runReprocessCli(['nexoinmobiliario.pe'], MONGO, () => fake.wrapped, () => {});
+  await processor.run();
+
+  for (const [table, column] of [['projects', 'project_id'], ['encaja_projects_v1', 'code']]) {
+    const { rows } = await client.execute(`SELECT ${column} AS id FROM ${table} ORDER BY id`);
+    assert.deepEqual(rows.map(({ id }) => String(id).replace('nexoinmobiliario.pe:', '')), ['9001', '9002'], table);
+  }
 });

@@ -14,6 +14,9 @@ const PROJECT_TYPES = new Set([
   'Residence',
 ]);
 const CONTAINERS = ['@graph', 'mainEntity', 'itemListElement', 'item'];
+const INLINE_PROJECTS = /\bvar\s+search_data\s*=\s*(?=\[)/;
+const CURRENCIES: Record<string, string> = { 'S/.': 'PEN', $: 'USD' };
+const PHASES: Record<string, RealEstateProject['stage']> = { 1: 'planning', 2: 'construction', 3: 'ready' };
 const STAGE_NAME = /^(?:etapa|fase|estado)\b/i;
 const STAGE_WORDS: WordTable<NonNullable<RealEstateProject['stage']>> = [
   [/\ben planos\b/i, 'planning'],
@@ -24,7 +27,7 @@ const STAGE_WORDS: WordTable<NonNullable<RealEstateProject['stage']>> = [
 export class NexoinmobiliarioStrategy {
   readonly name = 'Nexoinmobiliario';
   readonly domain = 'nexoinmobiliario.pe';
-  readonly version = 6;
+  readonly version = 7;
 
   extract(html: string, url: string): ProjectCandidate[] {
     const $ = load(html);
@@ -32,20 +35,42 @@ export class NexoinmobiliarioStrategy {
       .toArray()
       .map((script) => parseJson($(script).text(), this.name));
     const unreadable = blocks.filter((block) => block === undefined).map(() => ({}));
-    return [...blocks.flatMap(findProjects).map((entity) => this.readProject(entity, url)), ...unreadable];
+    const inline = $('script:not([type="application/ld+json"])')
+      .toArray()
+      .flatMap((script) => readInlineProjects($(script).text(), this.name))
+      .map((entry) => this.readInlineProject(entry, url));
+    return [...blocks.flatMap(findProjects).map((entity) => this.readProject(entity, url)), ...inline, ...unreadable];
+  }
+
+  private readInlineProject(entry: unknown, pageUrl: string): ProjectCandidate {
+    if (!isJsonObject(entry)) return {};
+    const url = readLink(entry.url, pageUrl);
+
+    return {
+      projectId: entry.project_id,
+      domain: this.domain,
+      url,
+      operation: readOperation(url, entry.name),
+      priceFrom: { amount: entry.min_price, currency: CURRENCIES[String(entry.coin)] },
+      areaMinM2: entry.area_min,
+      areaMaxM2: entry.area_max,
+      bedroomsMin: entry.room_min,
+      bedroomsMax: entry.room_max,
+      district: typeof entry.distrito === 'string' ? ownDistrict(entry.distrito, []) : undefined,
+      stage: PHASES[String(entry.project_phase)],
+    };
   }
 
   private readProject(entity: JsonObject, pageUrl: string): ProjectCandidate {
     const area = isSquareMetres(entity.floorSize) ? readRange(entity.floorSize) : undefined;
     const bedrooms = readRange(entity.numberOfBedrooms);
     const url = readLink(entity.url, pageUrl);
-    const name = typeof entity.name === 'string' ? entity.name : undefined;
 
     return {
       projectId: readIdentifier(entity.identifier),
       domain: this.domain,
       url,
-      operation: RENTAL_WORDS.test([url, name].join(' ')) ? 'rent' : undefined,
+      operation: readOperation(url, entity.name),
       priceFrom: readPriceFrom(entity.offers),
       areaMinM2: area?.min,
       areaMaxM2: area?.max,
@@ -55,6 +80,36 @@ export class NexoinmobiliarioStrategy {
       stage: readStage(entity.additionalProperty),
     };
   }
+}
+
+function readOperation(url: string | undefined, name: unknown): 'rent' | undefined {
+  return RENTAL_WORDS.test([url, typeof name === 'string' ? name : undefined].join(' ')) ? 'rent' : undefined;
+}
+
+function readInlineProjects(script: string, site: string): unknown[] {
+  const found = INLINE_PROJECTS.exec(script);
+  if (!found) return [];
+
+  const start = found.index + found[0].length;
+  try {
+    return JSON.parse(script.slice(start, endOfArray(script, start))) as unknown[];
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    // The parser's message quotes the page, which holds contact details
+    console.error(`${site}: the list of projects on the page is not valid JSON`);
+    return [{}];
+  }
+}
+
+function endOfArray(text: string, start: number): number {
+  const tokens = /"(?:[^"\\]|\\.)*"|[[\]]/g;
+  tokens.lastIndex = start;
+  let depth = 0;
+  for (let token = tokens.exec(text); token; token = tokens.exec(text)) {
+    if (token[0] === '[') depth++;
+    if (token[0] === ']' && --depth === 0) return tokens.lastIndex;
+  }
+  return start;
 }
 
 function findProjects(node: unknown): JsonObject[] {

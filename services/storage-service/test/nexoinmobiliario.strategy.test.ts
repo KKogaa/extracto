@@ -33,7 +33,7 @@ test('reads a project with its "from" price, ranges, district and stage', () => 
       },
     ],
     rejections: [{ reason: 'no stable id', count: 1 }],
-    parserVersion: 6,
+    parserVersion: 7,
   });
 });
 
@@ -123,7 +123,7 @@ test('counts a block that is not valid JSON next to readable projects', () => {
 
 test('finds no project on a page without structured projects', () => {
   for (const html of ['<p>Proyecto en venta</p>', jsonLd({ '@type': 'Organization' })]) {
-    assert.deepEqual(extract(html), { projects: [], rejections: [], parserVersion: 6 });
+    assert.deepEqual(extract(html), { projects: [], rejections: [], parserVersion: 7 });
   }
 });
 
@@ -140,7 +140,7 @@ test('an entry that its link or name says is for rent never gives a "from" price
     assert.deepEqual(extract(jsonLd({ ...PROJECT, offers, ...facts })), {
       projects: [],
       rejections: [{ reason: 'not for sale', count: 1 }],
-      parserVersion: 6,
+      parserVersion: 7,
     });
   }
   assert.equal(read({ offers, url: '/venta/invented', name: 'Torre Rentable Ficticia' }).priceFrom?.amount, 12000);
@@ -153,4 +153,70 @@ test('never keeps or logs the name or the description', () => {
 
   assert.equal(result.projects.length, 1);
   assert.doesNotMatch(JSON.stringify([result, log.mock.calls.map((call) => call.arguments)]), /Titulillo|Textillo/);
+});
+
+const INLINE_PAGE = readFileSync(join(__dirname, 'fixtures', 'nexoinmobiliario-search-data.html'), 'utf-8');
+const ENTRY = { project_id: '7', url: 'https://nexoinmobiliario.pe/proyecto/7-invented', room_min: '2' };
+const inline = (entries: unknown) => `<script>var search_data=${JSON.stringify(entries)};</script>`;
+
+test('reads the projects of the inline list once each, past brackets and quotes in its strings', () => {
+  const shared = { domain: 'nexoinmobiliario.pe', district: 'Valle Inventado' };
+
+  assert.deepEqual(extract(INLINE_PAGE), {
+    projects: [
+      {
+        ...shared,
+        projectId: '9001',
+        url: 'https://nexoinmobiliario.pe/proyecto/9001-torre-ficticia',
+        priceFrom: { amount: 345678.9, currency: 'PEN' },
+        areaMinM2: 64,
+        areaMaxM2: 98.5,
+        bedroomsMin: 2,
+        bedroomsMax: 3,
+        stage: 'planning',
+      },
+      {
+        ...shared,
+        projectId: '9002',
+        url: 'https://nexoinmobiliario.pe/proyecto/9002-mirador-inventado',
+        priceFrom: { amount: 123456, currency: 'USD' },
+        areaMinM2: 30,
+        areaMaxM2: 30,
+        bedroomsMin: 0,
+        bedroomsMax: 1,
+        stage: 'ready',
+      },
+    ],
+    rejections: [],
+    parserVersion: 7,
+  });
+});
+
+test('takes the stage from the phase number and no currency it does not know', () => {
+  const [project] = extract(inline([{ ...ENTRY, project_phase: '2', coin: '?', min_price: '345678' }])).projects;
+
+  assert.deepEqual([project.stage, project.priceFrom?.currency], ['construction', null]);
+});
+
+test('never keeps or logs a contact field, also of a list it cannot read', () => {
+  const log = mock.method(console, 'log', () => {});
+  const error = mock.method(console, 'error', () => {});
+  const broken = INLINE_PAGE.replaceAll('"project_id":', 'project_id:');
+
+  const results = [extract(INLINE_PAGE), extract(broken)];
+
+  const seen = JSON.stringify([results, [...log.mock.calls, ...error.mock.calls].map((call) => call.arguments)]);
+  assert.doesNotMatch(seen, /Contacto|example\.test|000111|000333|000555/);
+});
+
+test('counts an inline list it cannot read instead of finding nothing', () => {
+  mock.method(console, 'error', () => {});
+
+  for (const script of ['var search_data=[{project_id: 1}];', 'var search_data=[{"project_id":"1"}', 'var search_data=["']) {
+    assert.deepEqual(extract(`<script>${script}</script>`), {
+      projects: [],
+      rejections: [{ reason: 'no stable id', count: 1 }],
+      parserVersion: 7,
+    });
+  }
 });

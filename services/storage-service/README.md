@@ -42,8 +42,10 @@ The queue listener inspects the scraped `url`:
 page. `roomver.com` is read from the cards of a district page (`/distrito/…`) or from the
 labels on a listing's page, and `roommatesperu.com` from the cards of its list pages (`/` and
 `/buscar`) or from the labels on a listing's page.
-`nexoinmobiliario.pe` lists new building projects, not single homes. It is read only from schema.org
-structured data, as [projects](#the-projects-view-encaja-reads): a page without it ends as `needs_review`.
+`nexoinmobiliario.pe` lists new building projects, not single homes. It is read from the
+list of projects in the page's inline script (`var search_data`) and from schema.org structured data,
+as [projects](#the-projects-view-encaja-reads): a page with neither ends as `needs_review`. The list's
+contact fields are never stored in Turso or logged.
 
 **Building projects are left out of the homes.** On the other sites, a card for a building with many units (Urbania and
 Adondevivir: `data-posting-type="DEVELOPMENT"`; Properati: "PROYECTO", a title "Lima, …" or a price "Desde …")
@@ -383,9 +385,9 @@ Still unproven:
   Nothing was tried on a real page afterwards: which of the three properati.com.pe hosts serves the
   gallery, and how urbania.pe and adondevivir.com lazy-load their second carousel, are not known.
   nexoinmobiliario.pe was not surveyed, and the photos of its projects are not read. A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
-- **Nexoinmobiliario, projects:** the reader was written from the schema.org vocabulary and invented
-  pages, never from a real one. If the site states no structured data, or states it in another form, its
-  pages end as `needs_review` and no project is stored.
+- **Nexoinmobiliario, projects:** a district page seems to show at most 24 projects (12 of 30
+  districts showed exactly 24 on 2026-12-27) and the next pages are not read. A project past that
+  limit is not collected: it never reaches the view, or leaves it 15 days after it was last read.
 - **Photos, how many:** a search card can hold only one or a few of a listing's photos. The listing's own
   page is not opened for them.
 - **Roomver, the price of a card:** read in the order seen on one district page, "S/999/Mes".
