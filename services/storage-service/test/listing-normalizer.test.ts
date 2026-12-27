@@ -52,6 +52,9 @@ test('leaves every fact that is not stated missing', () => {
         sharedAreas: null,
         address: null,
         addressKey: null,
+        builtAreaM2: null,
+        ageYears: null,
+        saleCondition: null,
       },
     ],
     rejections: [],
@@ -453,9 +456,90 @@ test('drops a flag without evidence', () => {
   assert.deepEqual([listing.roommateOption, listing.bedrooms], [null, 3]);
 });
 
+test('drops out-of-range sale and rent prices in dollars and soles', () => {
+  const cases: [operation: ListingCandidate['operation'], price: ListingCandidate['price'], expected: unknown][] = [
+    ['sale', { amount: 9999, currency: 'USD' }, null],
+    ['sale', { amount: 10000, currency: 'USD' }, { amount: 10000, currency: 'USD', usdAmount: null }],
+    ['sale', { amount: 36999, currency: 'PEN' }, null],
+    ['sale', { amount: 37000, currency: 'PEN' }, { amount: 37000, currency: 'PEN', usdAmount: null }],
+    ['sale', { amount: 40000, currency: 'PEN', usdAmount: 9999 }, null],
+    ['rent', { amount: 20001, currency: 'USD' }, null],
+    ['rent', { amount: 20000, currency: 'USD' }, { amount: 20000, currency: 'USD', usdAmount: null }],
+    ['rent', { amount: 74001, currency: 'PEN' }, null],
+    ['rent', { amount: 74000, currency: 'PEN' }, { amount: 74000, currency: 'PEN', usdAmount: null }],
+    ['rent', { amount: 70000, currency: 'PEN', usdAmount: 20001 }, null],
+    ['sale', { amount: 9999, currency: null }, null],
+    ['sale', { amount: 10000, currency: null }, { amount: 10000, currency: null, usdAmount: null }],
+    ['rent', { amount: 74001, currency: null }, null],
+    ['rent', { amount: 74000, currency: null }, { amount: 74000, currency: null, usdAmount: null }],
+  ];
+
+  for (const [operation, price, expected] of cases) {
+    assert.deepEqual(normalize({ operation, price, areaM2: 60 }).price, expected, JSON.stringify([operation, price]));
+  }
+});
+
+test('applies sale and rent price bounds after joining cards of the same offer', () => {
+  const { listings } = normalizeListings([
+    candidate({ operation: 'other', price: { amount: 500, currency: 'USD' }, areaM2: 60 }),
+    candidate({ operation: 'sale', price: undefined }),
+  ]);
+
+  assert.equal(listings[0].operation, 'sale');
+  assert.equal(listings[0].price, null);
+});
+
+test('never saves a sale listing as a room because of its text', () => {
+  const texts = [
+    'Ideal para alquilar por habitaciones',
+    'Excelente para alquiler de habitaciones',
+    'Ideal para roomies o coliving',
+  ];
+
+  for (const description of texts) {
+    const listing = normalize({
+      operation: 'sale',
+      price: { amount: 120000, currency: 'USD' },
+      category: 'venta de departamentos',
+      bedrooms: 3,
+      bathrooms: 2,
+      areaM2: 85,
+      title: 'Departamento en venta',
+      description,
+    });
+
+    assert.deepEqual([listing.rentalUnit, listing.roommateOption], ['whole_home', null], description);
+    assert.deepEqual([listing.bedrooms, listing.bathrooms, listing.areaM2], [3, 2, 85], description);
+  }
+});
+
 test('drops a tenant preference that may hold a contact', () => {
   const contacts = ['Damas 900 000 000', 'Damas a@example.test', 'Damas https://x.test', 'Damas www.x', 'Ver example.test/a'];
 
   for (const tenantPreference of contacts) assert.equal(normalize({ tenantPreference }).tenantPreference, null);
   assert.equal(normalize({ tenantPreference: 'Damas de 18 a 30' }).tenantPreference, 'Damas de 18 a 30');
+});
+
+test('normalizes built area, age in years, and sale condition', () => {
+  const valid = normalize({ builtAreaM2: '72.5', ageYears: 0, saleCondition: 'new', areaM2: 90 });
+  assert.deepEqual([valid.areaM2, valid.builtAreaM2, valid.ageYears, valid.saleCondition], [90, 72.5, 0, 'new']);
+
+  const resale = normalize({ builtAreaM2: 0, ageYears: '8', saleCondition: 'resale' });
+  assert.deepEqual([resale.builtAreaM2, resale.ageYears, resale.saleCondition], [null, 8, 'resale']);
+
+  const invalid = normalize({ builtAreaM2: -10, ageYears: -1, saleCondition: 'used' });
+  assert.deepEqual([invalid.builtAreaM2, invalid.ageYears, invalid.saleCondition], [null, null, null]);
+
+  const fractionalAge = normalize({ ageYears: 2.5 });
+  assert.equal(fractionalAge.ageYears, null);
+});
+
+test('keeps a listing whose only main fact is built area', () => {
+  const { listings, unread } = normalizeListings([
+    candidate({ price: undefined, areaM2: undefined, bedrooms: undefined, builtAreaM2: 45 }),
+  ]);
+
+  assert.equal(listings.length, 1);
+  assert.deepEqual([listings[0].areaM2, listings[0].builtAreaM2], [null, 45]);
+  assert.deepEqual(unread, []);
 });

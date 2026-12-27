@@ -271,6 +271,7 @@ for (const { name, domain } of SITES) {
       'Aviso inventado',
       'Incluye refrigeradora y lavadora. Textillo inventado',
     );
+    const saleCardHtml = card.replace('S/ 1,500', 'US$ 120,000');
     const structuredRental = structured({
       name: 'Titulillo incluye refrigeradora',
       description: 'Sin lavadora. Textillo inventado',
@@ -278,7 +279,7 @@ for (const { name, domain } of SITES) {
 
     const [cardResult] = new RealEstateExtractorService().extractListings(card, RENTALS).listings;
     const [structuredResult] = new RealEstateExtractorService().extractListings(structuredRental, RENTALS).listings;
-    const [saleCard] = new RealEstateExtractorService().extractListings(card, sales).listings;
+    const [saleCard] = new RealEstateExtractorService().extractListings(saleCardHtml, sales).listings;
     const [saleStructured] = new RealEstateExtractorService().extractListings(structuredRental, sales).listings;
 
     assert.deepEqual([cardResult.fridge, cardResult.washingMachine], [true, true]);
@@ -290,6 +291,87 @@ for (const { name, domain } of SITES) {
   });
 }
 
+test('Urbania: in a sale search of every property type, only a sale home link gives a whole home', () => {
+  const read = (slug: string) => {
+    const link = `/inmueble/clasificado/${slug}-900000001`;
+    const html = postingCard(link).replace('S/ 1,500', 'US$ 120,000');
+    const listing = new RealEstateExtractorService().extractListings(
+      html,
+      'https://urbania.pe/buscar/venta-de-propiedades-en-lince--lima--lima?page=2',
+    ).listings[0];
+    return [listing.operation, listing.propertyType, listing.rentalUnit];
+  };
+
+  assert.deepEqual(read('invented-venta-de-departamento-en-valle-inventado'), ['sale', 'apartment', 'whole_home']);
+  assert.deepEqual(read('invented-venta-de-casa-en-valle-inventado'), ['sale', 'house', 'whole_home']);
+  assert.deepEqual(read('invented-venta-de-oficina-en-valle-inventado'), ['sale', 'office', 'unknown']);
+  assert.deepEqual(read('invented-venta-de-terreno-en-valle-inventado'), ['sale', 'land', 'unknown']);
+  assert.deepEqual(read('invented-venta-de-lote-en-valle-inventado'), ['sale', 'land', 'unknown']);
+  assert.deepEqual(read('invented-venta-de-local-comercial-en-valle-inventado'), ['sale', 'commercial', 'unknown']);
+  assert.deepEqual(read('invented-venta-de-tienda-en-valle-inventado'), ['sale', 'commercial', 'unknown']);
+});
+
+test('each posting card site takes only the price labelled for its operation', () => {
+  const cardWithPrice = (price: string) => `<div data-id="900000001" data-to-posting="/inmueble/invented-900000001">
+    <div data-qa="POSTING_CARD_PRICE">${price}</div>
+    <div data-qa="POSTING_CARD_FEATURES"><span>80 m² tot.</span><span>2 dorm.</span></div>
+    <div data-qa="POSTING_CARD_LOCATION">Valle Inventado</div>
+  </div>`;
+
+  for (const { domain } of SITES) {
+    const saleSearch = `https://${domain}/buscar/venta-de-departamentos-en-valle-inventado`;
+    const rentSearch = `https://${domain}/buscar/alquiler-de-departamentos-en-valle-inventado`;
+    const priceOf = (price: string, search: string) =>
+      new RealEstateExtractorService().extractListings(cardWithPrice(price), search).listings[0].price;
+
+    assert.deepEqual(
+      priceOf('Venta: US$ 120,000 | Alquiler: S/ 3,500', saleSearch),
+      { amount: 120000, currency: 'USD', usdAmount: null },
+    );
+    assert.deepEqual(
+      priceOf('Alquiler: S/ 3,500 | Venta: US$ 120,000', saleSearch),
+      { amount: 120000, currency: 'USD', usdAmount: null },
+    );
+    assert.deepEqual(
+      priceOf('Alquiler: S/ 3,500 | Venta: US$ 120,000', rentSearch),
+      { amount: 3500, currency: 'PEN', usdAmount: null },
+    );
+    assert.deepEqual(
+      priceOf('Venta: S/ 450,000 · US$ 120,000 | Alquiler: S/ 3,500 · US$ 950', saleSearch),
+      { amount: 450000, currency: 'PEN', usdAmount: 120000 },
+    );
+    assert.equal(priceOf('Venta o alquiler: US$ 120,000 / S/ 3,500', saleSearch), null);
+    assert.equal(priceOf('Venta / Alquiler: US$ 120,000', saleSearch), null);
+    assert.equal(priceOf('US$ 120,000 (venta) / S/ 3,500 (alquiler)', saleSearch), null);
+    assert.equal(priceOf('Alquiler: S/ 3,500', saleSearch), null);
+  }
+});
+
+test('each posting card site reads a sale card with its price, area, rooms, parking and district', () => {
+  const card = `<div data-id="900000001" data-to-posting="/inmueble/invented-900000001">
+    <div data-qa="POSTING_CARD_PRICE">US$ 145,000</div>
+    <div data-qa="POSTING_CARD_FEATURES"><span>72 m² cub.</span><span>90 m² tot.</span><span>3 dorm.</span><span>2 baños</span><span>1 estac.</span></div>
+    <div data-qa="POSTING_CARD_LOCATION">Valle Inventado</div>
+    <div data-qa="POSTING_CARD_DESCRIPTION">Departamento en venta, ideal para alquilar por habitaciones.</div>
+  </div>`;
+
+  for (const { domain } of SITES) {
+    const saleSearch = `https://${domain}/buscar/venta-de-departamentos-en-valle-inventado`;
+    const [listing] = new RealEstateExtractorService().extractListings(card, saleSearch).listings;
+
+    assert.equal(listing.operation, 'sale');
+    assert.equal(listing.propertyType, 'apartment');
+    assert.deepEqual(listing.price, { amount: 145000, currency: 'USD', usdAmount: null });
+    assert.deepEqual(
+      [listing.areaM2, listing.builtAreaM2, listing.bedrooms, listing.bathrooms, listing.parking],
+      [90, 72, 3, 2, true],
+    );
+    assert.equal(listing.district, 'Valle Inventado');
+    assert.equal(listing.rentalUnit, 'whole_home');
+    assert.equal(listing.roommateOption, null);
+  }
+});
+
 test('each posting card site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 6);
+  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 8);
 });

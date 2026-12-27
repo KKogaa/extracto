@@ -42,7 +42,7 @@ async function setUp(t: TestContext) {
       operation,
       domain: 'one.example.test',
       url: `https://one.example.test/${listingId}`,
-      price: { amount: 1500, currency: 'PEN' },
+      price: { amount: operation === 'sale' ? 150000 : 1500, currency: 'PEN' },
     }));
     return homes.saveListings(normalizeListings(adverts).listings, at(day, 1));
   };

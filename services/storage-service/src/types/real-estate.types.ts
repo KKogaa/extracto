@@ -15,6 +15,9 @@ export interface RealEstateListing {
   price: (Money & { usdAmount: number | null }) | null;
   maintenance: Money | 'included' | null;
   areaM2: number | null;
+  builtAreaM2: number | null;
+  ageYears: number | null;
+  saleCondition: 'new' | 'resale' | null;
   bedrooms: number | null;
   bathrooms: number | null;
   district: string | null;

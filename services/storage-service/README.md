@@ -536,7 +536,7 @@ exactly one row, so collecting it again updates that row.
 |---|---|---|
 | `products` | `(domain, product_id)` | name, brand, link, current price, other details as JSON, first and last seen |
 | `product_prices` | price change of a product | amount and currency, the newest 100 |
-| `homes` | home | operation, type, price, maintenance, area, rooms, district, address (when published on search pages and free of contacts), address fingerprint, features, rental and room facts, active or delisted, first and last seen |
+| `homes` | home | operation, type, price, maintenance, area (total and nullable built), age and new/resale (nullable, not populated yet), rooms, district, address (when published on search pages and free of contacts), address fingerprint, features, rental and room facts, active or delisted, first and last seen |
 | `home_sources` | offer: `(domain, listing_id)` | the home it belongs to, `advert_id`, link, price, active or delisted, first and last seen |
 | `home_source_searches` | link and search | that the search has shown the link |
 | `listing_photos` | photo of a listing | its position, address and a key that is the same for every size of the photo; at most 50 per listing |
@@ -732,6 +732,53 @@ No advertiser or housemate name or contact is in the view.
 SELECT rental_unit, count(*) FROM encaja_rooms_v1 GROUP BY rental_unit;
 ```
 
+## The sales view encaja reads
+
+encaja reads homes for sale from the separate view `encaja_sales_v1` so a rental reader never receives
+a sale price as rent and a sale price is never mixed with a rent. Its columns are never renamed or
+removed and never change meaning. A breaking change is a new view.
+
+| Column | Meaning |
+|---|---|
+| `code` | `home_id`, stable for the life of the home |
+| `url` | Link of the source that saw it first, or null |
+| `property_type` | `apartment` or `house` |
+| `sale_price_amount` | Total sale price, rounded to 2 decimal places, or null (never `rent_amount`) |
+| `sale_price_currency` | Currency of `sale_price_amount` (`PEN` or `USD`), or null when the price is null or unstated |
+| `maintenance_included` | 1 when included, or null/0 as stored |
+| `maintenance_amount`, `maintenance_currency` | Monthly maintenance, rounded to 2 decimal places, or null |
+| `area_m2` | Total area in square metres, rounded to 2 decimal places, or null |
+| `built_area_m2` | Built area in square metres, rounded to 2 decimal places, or null (added nullable in migration `012-encaja-sales`) |
+| `age_years` | Age of the property in whole years (`0` for brand new), or null (added nullable in migration `012-encaja-sales`) |
+| `sale_condition` | `new` or `resale`, or null (added nullable in migration `012-encaja-sales`) |
+| `bedrooms` | Number of bedrooms (`0` for studio), or null |
+| `district` | District as the site writes it, or null |
+| `balcony`, `parking`, `pets_allowed`, `furnished` | 1, 0 or null (not stated) |
+| `last_seen_at` | UTC time, ISO 8601 |
+| `address` | Readable address as the site wrote it, or null |
+
+Null always means that the advert does not state the value (or it was cleared by the rules below).
+It uses the same `url`, `district`, `address`, amount and `search_permissions` rules as
+`encaja_homes_v1`, with these differences:
+
+- It keeps only active whole homes (`rental_unit = 'whole_home'`) with `operation = 'sale'` and
+  `property_type` in `('apartment', 'house')`. Rentals, rooms, offices, shops, land, condos and
+  delisted homes stay out.
+- It uses a **10-day** freshness window instead of 7. Each site is searched twice a week for sales, so
+  one missed run leaves a 7-day gap.
+- Each active link must belong to a search that `search_permissions` permits today (UTC). Because
+  sale and rental plans use separate search URLs, a permission for a rental search URL does not
+  expose a sale home.
+- There are no `rent_amount`, `rent_currency`, `bills_*`, `fridge` or `washing_machine` columns.
+- It must state at least one fact: `sale_price_amount`, `maintenance_included = 1`,
+  `maintenance_amount`, `area_m2`, `built_area_m2`, `age_years`, `sale_condition`, `bedrooms`,
+  `district`, or a feature (`balcony`, `parking`, `pets_allowed`, `furnished`). `address` alone does
+  not count.
+
+```sql
+SELECT property_type, count(*) FROM encaja_sales_v1 GROUP BY property_type;
+```
+
 ## The photos encaja reads
 
 encaja reads the photos of a home from `encaja_home_photos_v1`, with one row per photo. It is a separate
@@ -740,14 +787,14 @@ Columns are never renamed or removed and never change meaning. A breaking change
 
 | Column | Meaning |
 |---|---|
-| `code` | `home_id`, the same as `encaja_homes_v1.code` or `encaja_rooms_v1.code` |
+| `code` | `home_id`, the same as `encaja_homes_v1.code`, `encaja_rooms_v1.code` or `encaja_sales_v1.code` |
 | `position` | Order of the photo, from 1 without gaps, at most 50 |
 | `url` | The site's own address of the photo |
 | `source` | Domain of the site the photo comes from |
 
 Which homes have rows:
 
-- Only homes that are in `encaja_homes_v1` or `encaja_rooms_v1` at that moment. A home that is delisted, not seen for 7 days, or
+- Only homes that are in `encaja_homes_v1`, `encaja_rooms_v1` or `encaja_sales_v1` at that moment. A home that is delisted, not seen within its view's window (7 days for rentals, 10 for sales), or
   hidden because a link lost its permission has none. A home without photos has none either.
 - All photos of a home come from one link: the active one with the most photos among those whose photos
   are [permitted](#permitted-dates) today (UTC). On a tie it is the link seen first, then the domain in

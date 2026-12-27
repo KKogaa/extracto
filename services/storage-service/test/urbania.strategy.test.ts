@@ -120,10 +120,41 @@ test('reads a studio as 0 bedrooms', () => {
   assert.equal(read({ features: ['Monoambiente'] }).bedrooms, 0);
 });
 
-test('takes the total area first and the built area when there is no total', () => {
-  assert.equal(read({ features: ['45 m² cub.', '60 m² tot.'] }).areaM2, 60);
-  assert.equal(read({ features: ['45 m² cub.'] }).areaM2, 45);
-  assert.equal(read({ features: ['45 a 90 m² tot.'] }).areaM2, null);
+test('keeps total area and built area separate without swapping or falling back', () => {
+  const both = read({ features: ['45 m² cub.', '60 m² tot.'] });
+  assert.deepEqual([both.areaM2, both.builtAreaM2], [60, 45]);
+
+  const builtOnly = read({ features: ['45 m² cub.'] });
+  assert.deepEqual([builtOnly.areaM2, builtOnly.builtAreaM2], [null, 45]);
+
+  const totalOnly = read({ features: ['60 m² tot.'] });
+  assert.deepEqual([totalOnly.areaM2, totalOnly.builtAreaM2], [60, null]);
+
+  const range = read({ features: ['45 a 90 m² tot.'] });
+  assert.deepEqual([range.areaM2, range.builtAreaM2], [null, null]);
+});
+
+test('reads age and sale condition only when stated and never guesses', () => {
+  const cases: [string[], number | null, 'new' | 'resale' | null][] = [
+    [['5 años'], 5, null],
+    [['1 año'], 1, null],
+    [['Antigüedad: 12 años'], 12, null],
+    [['A estrenar'], 0, 'new'],
+    [['Estreno'], 0, 'new'],
+    [['En construcción'], null, 'new'],
+    [['Preventa'], null, 'new'],
+    [['Reventa'], null, 'resale'],
+    [['Usado'], null, 'resale'],
+    [['5 años', 'Reventa'], 5, 'resale'],
+    [['5 años', '10 años'], null, null],
+    [['Nuevo', 'Reventa'], null, null],
+    [['2 dorm.'], null, null],
+  ];
+
+  for (const [features, ageYears, saleCondition] of cases) {
+    const listing = read({ features });
+    assert.deepEqual([listing.ageYears, listing.saleCondition], [ageYears, saleCondition], JSON.stringify(features));
+  }
 });
 
 test('reads parking as yes, no or missing', () => {
@@ -207,7 +238,13 @@ test('reads the operation and type that the search states', () => {
   assert.deepEqual(stated('alquiler-temporal-de-departamentos'), ['vacation_rental', 'apartment']);
   assert.deepEqual(stated('alquiler-vacacional-de-casas'), ['vacation_rental', 'house']);
   assert.deepEqual(stated('alquiler-de-locales-comerciales'), ['rent', 'commercial']);
-  assert.deepEqual(stated('venta-de-penthouse'), ['sale', 'other']);
+  assert.deepEqual(
+    (() => {
+      const { operation, propertyType } = read({ price: 'US$ 120,000' }, search('venta-de-penthouse'));
+      return [operation, propertyType];
+    })(),
+    ['sale', 'other'],
+  );
 });
 
 test('reads the published date of a structured listing', () => {

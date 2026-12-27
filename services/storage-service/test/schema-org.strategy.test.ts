@@ -198,8 +198,21 @@ for (const { name, domain } of SITES) {
       ]);
     }
   });
+  test(`${name}: forwards amenityFeature to ageYears and saleCondition`, () => {
+    const html = jsonLd({
+      '@type': 'Apartment',
+      identifier: 'INV-AGE-1',
+      url: `https://www.${domain}/inmueble/venta-invented-112`,
+      name: 'Departamento en venta',
+      offers: { price: 150000, priceCurrency: 'USD' },
+      amenityFeature: [{ name: '5 años' }, { name: 'Reventa' }],
+    });
+    const [listing] = extract(html).listings;
+
+    assert.deepEqual([listing.ageYears, listing.saleCondition], [5, 'resale']);
+  });
 }
 
 test('each structured data site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 4);
+  for (const { name, domain } of SITES) assert.equal(new SchemaOrgStrategy(name, domain).version, 5);
 });

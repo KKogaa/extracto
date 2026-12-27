@@ -51,6 +51,7 @@ const SHARED_AREAS: Options<SharedArea> = {
   terrace: true,
   patio: true,
 };
+const SALE_CONDITIONS: Options<NonNullable<RealEstateListing['saleCondition']>> = { new: true, resale: true };
 
 const MAX_DISTRICT_LENGTH = 60;
 const MAX_SHORT_TEXT_LENGTH = 40;
@@ -60,6 +61,11 @@ const NUMBER_TEXT = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/;
 const ISO_DATE = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/;
 const LINK_OR_EMAIL = /@|:\/\/|www\.|\S\.\p{L}{2,}/iu;
 const PHONE_NUMBER = /\p{Nd}(?:[^\p{L}\p{N},]*\p{Nd}){5,}/u;
+const APPROX_PEN_PER_USD = 3.7;
+const MIN_SALE_PRICE_USD = 10_000;
+const MAX_RENT_PRICE_USD = 20_000;
+const MIN_SALE_PRICE_PEN = MIN_SALE_PRICE_USD * APPROX_PEN_PER_USD;
+const MAX_RENT_PRICE_PEN = MAX_RENT_PRICE_USD * APPROX_PEN_PER_USD;
 
 export function normalizeListings(candidates: ListingCandidate[]): {
   listings: RealEstateListing[];
@@ -77,7 +83,7 @@ export function normalizeListings(candidates: ListingCandidate[]): {
   }
 
   const joined = joinByOffer(read).map(({ facts, photos }) => ({
-    listing: applyRoomRule(fillAddressKey(fillRental(facts))),
+    listing: applyPriceBounds(applyRoomRule(fillAddressKey(fillRental(facts)))),
     images: photos,
   }));
   const offers = joined.filter(({ listing }) => hasMainFact(listing));
@@ -140,6 +146,9 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     price: readPrice(candidate.price),
     maintenance: candidate.maintenance === 'included' ? 'included' : readMoney(candidate.maintenance),
     areaM2: readPositive(candidate.areaM2),
+    builtAreaM2: readPositive(candidate.builtAreaM2),
+    ageYears: readCount(candidate.ageYears),
+    saleCondition: readOption(SALE_CONDITIONS, candidate.saleCondition),
     bedrooms: readCount(candidate.bedrooms),
     bathrooms: readCount(candidate.bathrooms),
     district: readText(candidate.district, MAX_DISTRICT_LENGTH),
@@ -200,7 +209,23 @@ function statesRental({ rentalUnit, roommateOption }: ListingFacts): boolean {
 }
 
 function fillRental({ rentalStated, category, title, description, ...facts }: ListingFacts): AddressFacts {
-  return rentalStated ? facts : { ...facts, ...detectRental({ category, title, description }) };
+  if (rentalStated) return facts;
+  const text = facts.operation === 'sale' ? { category, title: 'a', description: null } : { category, title, description };
+  return { ...facts, ...detectRental(text) };
+}
+
+function applyPriceBounds(listing: RealEstateListing): RealEstateListing {
+  const { operation, price } = listing;
+  if (!price) return listing;
+  const belowSaleMin =
+    operation === 'sale' &&
+    ((price.currency === 'PEN' ? price.amount < MIN_SALE_PRICE_PEN : price.amount < MIN_SALE_PRICE_USD) ||
+      (price.usdAmount !== null && price.usdAmount < MIN_SALE_PRICE_USD));
+  const aboveRentMax =
+    operation === 'rent' &&
+    ((price.currency === 'USD' ? price.amount > MAX_RENT_PRICE_USD : price.amount > MAX_RENT_PRICE_PEN) ||
+      (price.usdAmount !== null && price.usdAmount > MAX_RENT_PRICE_USD));
+  return belowSaleMin || aboveRentMax ? { ...listing, price: null } : listing;
 }
 
 function fillAddressKey({ rawAddress, ...facts }: AddressFacts): RoomFacts {
@@ -213,8 +238,8 @@ function applyRoomRule({ roomAreaM2, ...listing }: RoomFacts): RealEstateListing
   return isRoomLike(listing) ? { ...listing, bedrooms: null, bathrooms: null, areaM2: roomAreaM2 } : listing;
 }
 
-function hasMainFact({ cardOnly, price, areaM2, bedrooms }: RealEstateListing): boolean {
-  return cardOnly === true || price !== null || areaM2 !== null || bedrooms !== null;
+function hasMainFact({ cardOnly, price, areaM2, builtAreaM2, bedrooms }: RealEstateListing): boolean {
+  return cardOnly === true || price !== null || areaM2 !== null || builtAreaM2 !== null || bedrooms !== null;
 }
 
 export function isRoomLike({
