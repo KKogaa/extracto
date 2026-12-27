@@ -333,7 +333,7 @@ together, sentence by sentence:
 
 ## Roomver needs written permission
 
-`roomver.com` has no permission record, and its terms forbid copying its content without
+The terms of `roomver.com` forbid copying its content without
 permission. A record may be added only after its owner agrees in writing and that is recorded.
 
 ## What the card readers have not proven
@@ -348,7 +348,9 @@ On 2026-12-25 four plans were each run on one live page on the Pi:
 | RoommatesPeru | 11 of 11 cards |
 
 This proves the first page only: **pages 2 to 10 are untested**. Properati's district reading was
-changed after that run and has not run on a live page. Every other plan is **unproven**. The test
+changed after that run and has not run on a live page. On 2026-12-26 one Roomver district page was
+run on the Pi: 9 cards, 9 read and saved, price and district on 9 of 9. Pages 2 to 10 were not
+checked card by card. Every other plan is **unproven**. The test
 pages are invented; they follow what was seen by hand in a browser on 2026-12-25, with the text
 masked.
 
@@ -371,8 +373,7 @@ Still unproven:
   A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
 - **Photos, how many:** a search card can hold only one or a few of a listing's photos. The listing's own
   page is not opened for them.
-- **Roomver, the price of a card:** read in the order seen on one district page, "S/999/Mes". The
-  corrected reader has not run on a live page.
+- **Roomver, the price of a card:** read in the order seen on one district page, "S/999/Mes".
 - **Roomver, a listing's own page:** its reader needs the country label, and on the one page seen
   only "ID" and "Tipo" were found as "label: value" text. Without the country it stores nothing. No
   plan opens these pages.

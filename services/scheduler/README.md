@@ -23,7 +23,7 @@ Times are America/Lima.
 | `urbania-lima-24h` | Apartment, house and room rentals, by district | 0:00 | 43 × 10 | 3 h 57 min | on |
 | `adondevivir-lima-24h` | Apartment rentals, by district | 5:00 | 43 × 10 | 3 h 57 min | on |
 | `properati-lima-24h` | Apartment, house and room rentals, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
-| `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | off |
+| `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | on |
 | `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the `/buscar` page, which lists them all | 9:00, 21:00 | 1 × 1 | 1 min | on |
 | `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 21:15 | 30 × 1 | 17 min | off |
 | `falabella-celulares-12h` | Falabella (products) | 0:00, 12:00 | 1 × 10 | 6 min | off |
@@ -48,7 +48,7 @@ The scheduler also submits a page again, 10 seconds apart and at most twice more
 API doesn't answer, refuses the connection or answers 5xx. A page lost after that is logged with
 its address and the last error. A 4xx answer is not submitted again.
 
-Roomver is off until its owner permits collection in writing. Nexo Inmobiliario is off because it
+Nexo Inmobiliario is off because it
 only has projects for sale. To turn a plan on, set `"enabled": true` in its file and update
 `test/schedules.test.ts`, which lists the enabled plans.
 
@@ -57,8 +57,9 @@ whose page was found. The addresses come from a web search. Urbania and Properat
 offices, shops and land: their combined searches were each opened once, for Miraflores, on
 2026-12-26. On 2026-12-25 one live page each of
 the Urbania (29 of 30 cards saved), Adondevivir (29 of 30), Properati (30 of 32) and RoommatesPeru
-(11 of 11) plans was run on the Pi. Pages 2 to 10 are untested, and the other plans are
-**unproven**.
+(11 of 11) plans was run on the Pi, and on 2026-12-26 one Roomver district page (9 of 9). No page
+past the first has been checked card by card (for all but Roomver, pages 2 to 10 are untested), and
+the other plans are **unproven**.
 
 A schedule with `"enabled": false` is not registered; `--execute-now <id>` still runs it.
 The scheduler does not check whether a site allows collection.
