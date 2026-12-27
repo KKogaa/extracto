@@ -25,9 +25,7 @@ const LINKS_OF_HOME = `(domain, listing_id) IN (
   SELECT offer.domain, offer.listing_id FROM home_sources link JOIN home_sources offer USING (domain, advert_id)
   WHERE link.home_id = :code)`;
 
-const TAKEN_DOWN = `SELECT offer.domain, offer.listing_id, photo_key FROM photo_takedowns
-  JOIN home_sources link USING (domain, listing_id)
-  JOIN home_sources offer ON offer.domain = link.domain AND offer.advert_id = link.advert_id`;
+const TAKEN_DOWN = 'SELECT domain, listing_id, photo_key FROM photo_takedowns';
 
 const KEY_OF_PHOTO = `SELECT photo_key FROM listing_photos WHERE url = :url AND ${LINKS_OF_HOME}`;
 
@@ -39,9 +37,11 @@ const TAKE_DOWN_PHOTO = `WITH
   links AS (
     SELECT domain, listing_id FROM listing_photos WHERE photo_key IN (${KEY_OF_PHOTO}) AND ${LINKS_OF_HOME}
     UNION SELECT domain, listing_id FROM photo_takedowns WHERE ${LINKS_OF_HOME}
-  )
+  ),
+  adverts AS (SELECT DISTINCT domain, advert_id FROM links JOIN home_sources USING (domain, listing_id))
   INSERT INTO photo_takedowns (domain, listing_id, photo_key, taken_down_at)
-  SELECT domain, listing_id, photo_key, :takenDownAt FROM links CROSS JOIN taken WHERE true
+  SELECT domain, listing_id, photo_key, :takenDownAt
+  FROM adverts JOIN home_sources USING (domain, advert_id) CROSS JOIN taken WHERE true
   ON CONFLICT DO NOTHING`;
 
 const DELETE_TAKEN_DOWN = `DELETE FROM listing_photos WHERE ${LINKS_OF_HOME}
@@ -138,7 +138,7 @@ export class TursoPhotoStore {
             WHERE home_sources.last_seen_at = ? AND ${LISTED_OFFERS} ORDER BY position`,
           args: [observedAt, listed],
         },
-        { sql: `SELECT * FROM (${TAKEN_DOWN}) WHERE ${LISTED_OFFERS}`, args: [listed] },
+        { sql: `${TAKEN_DOWN} WHERE ${LISTED_OFFERS}`, args: [listed] },
       ],
       'read',
     );

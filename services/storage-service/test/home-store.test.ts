@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test, TestContext } from 'node:test';
 import type { Client } from '@libsql/client';
+import { keyOfListing } from '../src/services/listing-normalizer';
 import { createTursoClient } from '../src/turso/client';
 import { TursoCollectionStore } from '../src/turso/collection-store';
 import { TursoHomeStore } from '../src/turso/home-store';
 import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
+import { TursoPhotoStore } from '../src/turso/photo-store';
 import type { ListingKey, RealEstateListing } from '../src/types/real-estate.types';
 
 const at = (day: number) => new Date(Date.UTC(2026, 0, day));
@@ -603,4 +605,51 @@ test('correcting a page changes only the offer of its own operation', async (t) 
   assert.deepEqual(unchanged, rental);
   assert.deepEqual([sale.bedrooms, sale.price_amount], [4, 410_000]);
   assert.deepEqual((await priceRows(client)).map(({ amount }) => amount), [1500, 410_000]);
+});
+
+test('a correction that changes the operation adds that offer and leaves the earlier one', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+  const rental = await allRows(client);
+
+  await store.correctListings([forSale()], at(1));
+
+  const [homes, links, prices] = await allRows(client);
+  assert.deepEqual([[homes[0]], [links[0]], [prices[0]]], rental);
+  assert.deepEqual(links.map(({ listing_id }) => listing_id), ['900000001', 'sale:900000001']);
+  assert.deepEqual(
+    (await offerRows(client)).map(({ operation, price_amount }) => [operation, price_amount]),
+    [['rent', 1500], ['sale', 400_000]],
+  );
+});
+
+test('an offer stored after a photo takedown of its advert does not show the photo from another site', async (t) => {
+  const { client, store } = await emptyStore(t);
+  const photos = new TursoPhotoStore(client);
+  const now = new Date();
+  const later = new Date(now.getTime() + 1);
+  const today = now.toISOString().slice(0, 10);
+  const search = 'https://two.example.test/rentals';
+  const photo = { key: 'one', url: 'https://photos.example.com/one.jpg' };
+  const copy = elsewhere();
+  await store.saveListings([forSale()], now);
+  await photos.save([{ listing: keyOfListing(forSale()), photos: [photo] }], now, () => true);
+  await photos.takeDownPhoto('home-1', photo.url, now);
+
+  await store.saveListings([flat(), copy], later);
+  await photos.save([{ listing: keyOfListing(copy), photos: [photo] }], later, () => true);
+  await client.batch([
+    { sql: 'INSERT INTO home_source_searches SELECT domain, listing_id, ? FROM home_sources', args: [search] },
+    { sql: "INSERT INTO search_permissions VALUES (?, ?, '9999-12-31')", args: [search, today] },
+    { sql: "INSERT INTO photo_permissions VALUES (?, ?, '9999-12-31')", args: [search, today] },
+  ]);
+
+  assert.deepEqual(await linksOfHomes(client), [
+    ['home-1', '900000001'],
+    ['home-2', 'rent:900000001'],
+    ['home-2', '800000001'],
+  ]);
+  assert.deepEqual((await photos.photosOfHome('home-2'))?.shown, []);
+  await client.execute('DELETE FROM photo_takedowns');
+  assert.equal((await photos.photosOfHome('home-2'))?.shown.length, 1);
 });

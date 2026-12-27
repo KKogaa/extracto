@@ -238,7 +238,7 @@ test('the rental and the sale of one advert keep their own photos', async (t) =>
   assert.deepEqual(await rows(), ['a1 one', 'sale:a1 three']);
 });
 
-test('what is taken down from one offer of an advert stays away from its other offers, also later ones', async (t) => {
+test('what is taken down from one offer of an advert stays away from its other offers', async (t) => {
   for (const takesHome of [true, false]) {
     const { store, addLink, rows } = await setUp(t);
     await addLink('sold', 'sale:b', 'sale');
@@ -253,9 +253,19 @@ test('what is taken down from one offer of an advert stays away from its other o
     }
     assert.deepEqual(await rows(), takesHome ? [] : ['b2 two', 'sale:b2 two']);
 
-    await addLink('sold-later', 'sale:a', 'sale');
-    await store.save([saleOf(photosOf('a', 'one', 'two')), saleOf(photosOf('b', 'one', 'two'))], SEEN, allowed);
+    await store.save([saleOf(photosOf('b', 'one', 'two'))], SEEN, allowed);
 
-    assert.deepEqual(await rows(), takesHome ? [] : ['b2 two', 'sale:a1 two', 'sale:b2 two']);
+    assert.deepEqual(await rows(), takesHome ? [] : ['b2 two', 'sale:b2 two']);
   }
+});
+
+test('an offer without the photo taken down from its advert is protected too', async (t) => {
+  const { client, store, addLink } = await setUp(t);
+  await addLink('sold', 'sale:a', 'sale');
+  await store.save([photosOf('a', 'one')], SEEN, allowed);
+
+  await store.takeDownPhoto('a', urlOf('one'), new Date());
+
+  const { rows } = await client.execute('SELECT listing_id, photo_key FROM photo_takedowns ORDER BY 1');
+  assert.deepEqual(rows.map((row) => [row.listing_id, row.photo_key]), [['a', 'one'], ['sale:a', 'one']]);
 });
