@@ -174,3 +174,46 @@ test('a room has photos when its site allows them, and none when permission ends
 
   assert.deepEqual(await readView(client), rowsOf('room-allowed', ONE, ['bed', 'desk']));
 });
+
+test('a sale home has photos when permitted and seen within 10 days, and loses them when ineligible', async (t) => {
+  const client = await setUp(t, [ONE]);
+  await addHome(client, 'sale-allowed', { operation: 'sale', price_amount: 180000, price_currency: 'USD' });
+  await addLink(client, 'sale-allowed', ONE, ['living', 'kitchen']);
+  await addHome(client, 'sale-nine-days', {
+    operation: 'sale',
+    price_amount: 180000,
+    price_currency: 'USD',
+    last_seen_at: daysAgo(9),
+  });
+  await addLink(client, 'sale-nine-days', ONE, ['living'], { last_seen_at: daysAgo(9) });
+  await addHome(client, 'sale-old', {
+    operation: 'sale',
+    price_amount: 180000,
+    price_currency: 'USD',
+    last_seen_at: daysAgo(11),
+  });
+  await addLink(client, 'sale-old', ONE, ['living'], { last_seen_at: daysAgo(11) });
+  await addHome(client, 'sale-denied', { operation: 'sale', price_amount: 180000, price_currency: 'USD' });
+  await addLink(client, 'sale-denied', TWO, ['living']);
+  await addHome(client, 'sale-office', {
+    operation: 'sale',
+    property_type: 'office',
+    price_amount: 180000,
+    price_currency: 'USD',
+  });
+  await addLink(client, 'sale-office', ONE, ['desk']);
+
+  assert.deepEqual(await readView(client), [
+    ...rowsOf('sale-allowed', ONE, ['living', 'kitchen']),
+    ...rowsOf('sale-nine-days', ONE, ['living']),
+  ]);
+});
+
+test('a sale photo taken down leaves no gap in the positions', async (t) => {
+  const client = await setUp(t);
+  await addHome(client, 'sale', { operation: 'sale', price_amount: 180000, price_currency: 'USD' });
+  await addLink(client, 'sale', ONE, ['front', 'kitchen', 'patio']);
+  await takeDown(client, 'sale', ONE, 'kitchen');
+
+  assert.deepEqual(await readView(client), rowsOf('sale', ONE, ['front', 'patio']));
+});
