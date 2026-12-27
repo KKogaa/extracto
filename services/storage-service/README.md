@@ -387,7 +387,7 @@ Still unproven:
   nexoinmobiliario.pe was not surveyed, and the photos of its projects are not read. A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
 - **Nexoinmobiliario, projects:** a district page seems to show at most 24 projects (12 of 30
   districts showed exactly 24 on 2026-12-27) and the next pages are not read. A project past that
-  limit is not collected, so it leaves the view after 15 days.
+  limit is not collected: it never reaches the view, or leaves it 15 days after it was last read.
 - **Photos, how many:** a search card can hold only one or a few of a listing's photos. The listing's own
   page is not opened for them.
 - **Roomver, the price of a card:** read in the order seen on one district page, "S/999/Mes".

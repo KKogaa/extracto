@@ -93,7 +93,8 @@ function readInlineProjects(script: string, site: string): unknown[] {
   const start = found.index + found[0].length;
   try {
     return JSON.parse(script.slice(start, endOfArray(script, start))) as unknown[];
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     // The parser's message quotes the page, which holds contact details
     console.error(`${site}: the list of projects on the page is not valid JSON`);
     return [{}];
