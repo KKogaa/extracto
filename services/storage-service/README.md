@@ -378,10 +378,12 @@ Still unproven:
 - **Furnished, fridge and washing machine:** the words were tried on invented texts only, never on real
   adverts. A description that a site cuts without "…" can't be told from a whole one, so its last words
   are read as they are.
-- **Photos, all sites:** no gallery was seen on a real page. Where each reader looks for the photos of a
-  card is a guess, and `CONFIG.photos.hosts` is empty, so **no photo is stored yet**: every one is
-  dropped as `host not expected`. Fill both in from the [photo survey](#raw-pages), never from a guess.
-  A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
+- **Photos, all sites:** the photo hosts and the places read on a card come from one [survey](#raw-pages)
+  of stored pages of urbania.pe, adondevivir.com, properati.com.pe, roommatesperu.com and roomver.com.
+  Nothing was tried on a real page afterwards: which of the three properati.com.pe hosts serves the
+  gallery, and how urbania.pe and adondevivir.com lazy-load their second carousel, are not known.
+  nexoinmobiliario.pe was not surveyed: its host list is empty, so none of its photos is stored (each
+  is dropped as `host not expected`). A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
 - **Photos, how many:** a search card can hold only one or a few of a listing's photos. The listing's own
   page is not opened for them.
 - **Roomver, the price of a card:** read in the order seen on one district page, "S/999/Mes".

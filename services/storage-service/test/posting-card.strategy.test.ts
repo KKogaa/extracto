@@ -46,19 +46,24 @@ for (const { name, domain, fixture } of SITES) {
     assert.equal(candidate.description, 'Departamento ficticio creado para pruebas.');
   });
 
-  test(`${name}: takes the photos of the card's gallery, then those of its structured data, and no logo`, () => {
+  test(`${name}: takes the photos of the card's gallery, then those of its structured data, and no other picture`, () => {
     const withPhotos = html
-      .replace('"datePosted"', '"image": ["/avisos/3.jpg"], "datePosted"')
+      .replace('"datePosted"', '"image": ["/avisos/4.jpg"], "datePosted"')
       .replace(
         '<div data-qa="POSTING_CARD_PRICE">',
-        '<div data-qa="POSTING_CARD_GALLERY"><img src="/avisos/1.jpg"><img data-src="/avisos/2.jpg"></div>$&',
-      );
+        `<div data-qa="POSTING_CARD_GALLERY"><div class="lazyload-wrapper"><img src="/avisos/1.jpg"></div>
+           <div class="lazyload-wrapper"><div class="gallery-container"><img data-src="/avisos/2.jpg"><button class="gallery-nav-button--next"><img src="/iconos/flecha.png"></button></div></div></div>
+         <div class="multimediaGallery"><div class="flickity-slider"><img class="flickity-lazyloaded" src="/avisos/3.jpg"></div></div>
+         <div class="postingPublisher-module__logos-containers"><img data-qa="POSTING_CARD_PUBLISHER" src="/logos/agencia.jpg"></div>
+         <div class="postingPrices-module__discount"><img src="/iconos/descuento.png"></div>$&`,
+      )
+      .concat('<script type="application/ld+json">{"@type": "Organization", "image": "/logos/sitio.jpg"}</script>');
     const { galleries } = new RealEstateExtractorService().extractListings(withPhotos, search);
 
     assert.deepEqual(galleries, [
       {
         listing: [domain, '900000001', 'rent'],
-        images: [1, 2, 3].map((photo) => ({ sizes: [{ url: `https://www.${domain}/avisos/${photo}.jpg` }] })),
+        images: [1, 2, 3, 4].map((photo) => ({ sizes: [{ url: `https://www.${domain}/avisos/${photo}.jpg` }] })),
       },
       { listing: [domain, '900000002', 'rent'], images: [] },
     ]);
@@ -274,5 +279,5 @@ for (const { name, domain } of SITES) {
 }
 
 test('each posting card site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 5);
+  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 6);
 });

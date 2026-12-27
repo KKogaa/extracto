@@ -18,7 +18,7 @@ test('reads the cards and not the structured data', () => {
   const [house, apartment] = listings;
 
   assert.equal(metadata.strategyUsed, 'Properati');
-  assert.equal(metadata.parserVersion, 6);
+  assert.equal(metadata.parserVersion, 7);
   assert.equal(listings.length, 2);
   assert.deepEqual(
     [house.listingId, house.domain, house.url],
@@ -193,23 +193,28 @@ test('reads fridge and washing machine for rentals from title and labels, leaves
 });
 
 test('the parser has a version', () => {
-  assert.equal(new ProperatiStrategy().version, 6);
+  assert.equal(new ProperatiStrategy().version, 7);
 });
 
-test('takes the photos of the image place of the card, in order, and no other picture', () => {
+test('takes the photos of the swiper of the card, in order, without its copies or the agency', () => {
+  const lazy = (photo: number) => `<img class="swiper-lazy swiper-no-swiping" data-src="/fotos/${photo}.jpg">`;
   const page = PAGE.replace(
     '<a data-test="snippet__title">Casa',
-    `<div data-test="snippet__image"><img src="/fotos/1.jpg"><img src="/loading.gif" data-src="/fotos/2.jpg"></div>
-     <img src="/agencias/logo.jpg"><img src="/mapa.png"><a data-test="snippet__title">Casa`,
+    `<div class="swiper-container gallery-swiper-container"><div class="swiper-wrapper">
+       <div class="swiper-slide swiper-slide-duplicate swiper-slide-prev">${lazy(2)}</div>
+       <div class="swiper-slide swiper-slide-duplicate-prev"><img class="swiper-no-swiping" src="/fotos/1.jpg"></div>
+       <div class="swiper-slide swiper-slide-duplicate-active">${lazy(2)}</div>
+       <div class="swiper-slide swiper-slide-duplicate swiper-slide-duplicate-active">${lazy(1)}</div>
+     </div></div>
+     <div class="bottom"><div class="agency"><div class="wl-agency-logo"><img src="/agencias/logo.jpg"></div>
+     <div class="wl-agency-logo-premium"><img class="premium-icon" src="/agencias/premium.png"></div></div></div>
+     <a data-test="snippet__title">Casa`,
   );
 
   assert.deepEqual(extract(page).galleries, [
     {
       listing: ['properati.com.pe', 'inv-1', 'rent'],
-      images: [
-        { sizes: [{ url: 'https://www.properati.com.pe/fotos/1.jpg' }] },
-        { sizes: [{ url: 'https://www.properati.com.pe/fotos/2.jpg' }] },
-      ],
+      images: [1, 2].map((photo) => ({ sizes: [{ url: `https://www.properati.com.pe/fotos/${photo}.jpg` }] })),
     },
     { listing: ['properati.com.pe', 'inv-2', 'rent'], images: [] },
   ]);

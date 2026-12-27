@@ -20,6 +20,7 @@ const CARD_BILLS = new Map([
 ]);
 const LOWERCASE_WORDS = ['de', 'del'];
 export const ROOMMATES_PERU_CARD_SELECTOR = 'a.card[href]';
+const GALLERY_SELECTOR = '.ph.car .csl > img';
 
 const PRIVATE_ROOM: Kind = { rentalUnit: 'private_room', roommateOption: true, propertyType: 'other' };
 const MINI_APARTMENT: Kind = { rentalUnit: 'whole_home', roommateOption: false, propertyType: 'apartment' };
@@ -35,7 +36,7 @@ const UNKNOWN_KIND: Kind = { rentalUnit: 'unknown', roommateOption: null, proper
 export class RoommatesPeruStrategy implements ExtractionStrategy {
   readonly name = 'RoommatesPeru';
   readonly domain = 'roommatesperu.com';
-  readonly version = 3;
+  readonly version = 4;
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
@@ -104,7 +105,7 @@ export class RoommatesPeruStrategy implements ExtractionStrategy {
             url: `${origin}${pathname}`,
             operation: 'rent',
             cardOnly: true,
-            photos: readGallery($, $(card).find('img').not('.bd img'), pageUrl),
+            photos: readGallery($, $(card).find(GALLERY_SELECTOR), pageUrl),
             ...(billsCovered.length > 0 && {
               billsIncluded: billsCovered.includes('electricity') ? 'all' : 'some',
               billsCovered,
