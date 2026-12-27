@@ -91,10 +91,10 @@ A site is supported when extracto has a parser for it.
 - `nexoinmobiliario.pe`: read only from schema.org structured data.
 
 Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules). Those of
-Roomver and Nexo Inmobiliario are off. All but RoommatesPeru's search district by district.
+Nexo Inmobiliario is off. All but RoommatesPeru's search district by district.
 
-The Urbania, Adondevivir, Properati and RoommatesPeru plans have each saved listings from one live
-page. Pages 2 to 10 are untested, and the other plans are **unproven**.
+The Urbania, Adondevivir, Properati, Roomver and RoommatesPeru plans have each saved listings from
+one live page. Pages 2 to 10 were not checked card by card, and the other plans are **unproven**.
 [What is not known yet about each site](./services/storage-service/README.md#what-the-card-readers-have-not-proven).
 
 For any other product site, a generic fallback picks up common JSON shapes from the data
@@ -118,8 +118,8 @@ storage-service README.
 - **No second identity.** A refused request is not retried under another one.
 - **Defaults.** Starting the scheduler registers the enabled plans in
   [`services/scheduler/src/schedules/`](./services/scheduler/src/schedules): today
-  Urbania, Adondevivir and Properati every 24 hours and RoommatesPeru every 12, with at most
-  10 pages per search. The Roomver, Nexo Inmobiliario and Falabella plans run only if you enable
+  Urbania, Adondevivir, Properati and Roomver every 24 hours and RoommatesPeru every 12, with at most
+  10 pages per search. The Nexo Inmobiliario and Falabella plans run only if you enable
   them or run them by hand with `--execute-now`. On the Pi the scheduler ships with 1 replica
   and runs each enabled plan for sites that have a permission record. Every
   plan's jobs are rejected without a permission record.
