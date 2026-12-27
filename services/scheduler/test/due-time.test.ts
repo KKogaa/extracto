@@ -23,6 +23,11 @@ test('a plan that runs twice a day is due at the latest of its two times', () =>
   assert.equal(dueAt('15 9,21 * * *', '2026-01-03T03:00:00.000Z'), '2026-01-03T02:15:00.000Z');
 });
 
+test('a weekly plan is due on its most recent matching day', () => {
+  assert.equal(dueAt('0 18 * * 1,4', '2026-01-02T15:00:00.000Z'), '2026-01-01T23:00:00.000Z');
+  assert.equal(dueAt('0 18 * * 1,4', '2026-01-05T23:00:00.000Z'), '2026-01-05T23:00:00.000Z');
+});
+
 test('the time of a plan is read in its time zone', () => {
   assert.equal(dueAt('0 5 * * *', '2026-01-02T12:00:00.000Z'), '2026-01-02T10:00:00.000Z');
   assert.equal(dueAt('0 5 * * *', '2026-01-02T12:00:00.000Z', 'UTC'), '2026-01-02T05:00:00.000Z');

@@ -1,0 +1,86 @@
+{
+  "id": "properati-lima-sales",
+  "name": "Properati Lima Sales - Wednesday and Saturday",
+  "description": "Scrape apartments and houses for sale in each district of Lima on Wednesdays and Saturdays",
+  "enabled": false,
+  "schedule": "0 18 * * 3,6",
+  "scrapeConfig": {
+    "baseUrl": "https://www.properati.com.pe/s/{{search}}/venta?propertyType=apartment%2Chouse",
+    "searches": [
+      "ancon",
+      "ate",
+      "barranco",
+      "brena",
+      "carabayllo",
+      "chaclacayo",
+      "chorrillos",
+      "cieneguilla",
+      "comas",
+      "el-agustino",
+      "independencia",
+      "jesus-maria",
+      "la-molina",
+      "la-victoria",
+      "lima-cercado",
+      "lince",
+      "los-olivos",
+      "lurigancho",
+      "lurin",
+      "magdalena-del-mar",
+      "miraflores",
+      "pachacamac",
+      "pucusana",
+      "pueblo-libre",
+      "puente-piedra",
+      "punta-hermosa",
+      "punta-negra",
+      "rimac",
+      "san-bartolo",
+      "san-borja",
+      "san-isidro",
+      "san-juan-de-lurigancho",
+      "san-juan-de-miraflores",
+      "san-luis",
+      "san-martin-de-porres",
+      "san-miguel",
+      "santa-anita",
+      "santa-maria-del-mar",
+      "santa-rosa",
+      "santiago-de-surco",
+      "surquillo",
+      "villa-el-salvador",
+      "villa-maria-del-triunfo"
+    ],
+    "pagination": {
+      "enabled": true,
+      "startPage": 1,
+      "endPage": 10,
+      "pageParam": "/s/{{search}}/venta/{{page}}?propertyType=apartment%2Chouse"
+    },
+    "actions": [
+      {
+        "type": "navigate",
+        "url": "{{url}}",
+        "waitUntil": "networkidle",
+        "timeout": 30000
+      },
+      {
+        "type": "waitForTimeout",
+        "timeout": 3000
+      },
+      {
+        "type": "getText",
+        "selector": "body",
+        "saveTo": "data"
+      }
+    ],
+    "rateLimit": {
+      "delayBetweenPages": 3000,
+      "delayBetweenBatches": 8000,
+      "batchSize": 3
+    },
+    "options": {
+      "timeout": 30000
+    }
+  }
+}
