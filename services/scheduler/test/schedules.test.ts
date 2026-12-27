@@ -148,8 +148,8 @@ test('the property plans start at page 1 and keep the slowest shipped pace', () 
   }
 });
 
-test('Urbania and Adondevivir do not wait for the network to be idle before reading a page', () => {
-  for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h']) {
+test('Urbania, Adondevivir and Roomver do not wait for the network to be idle before reading a page', () => {
+  for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h', 'roomver-lima-24h']) {
     assert.deepEqual(
       byId[id].actions.slice(0, 2),
       [
