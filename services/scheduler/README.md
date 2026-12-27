@@ -24,8 +24,11 @@ Times are America/Lima.
 | `adondevivir-lima-24h` | Apartment rentals, by district | 5:00 | 43 × 10 | 3 h 57 min | on |
 | `properati-lima-24h` | Apartment, house and room rentals, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
 | `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | on |
-| `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the `/buscar` page, which lists them all | 9:00, 21:00 | 1 × 1 | 1 min | on |
-| `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 21:15 | 30 × 1 | 17 min | off |
+| `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the `/buscar` page, which lists them all | 9:00, 22:00 | 1 × 1 | 1 min | on |
+| `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 22:15 | 30 × 1 | 17 min | off |
+| `urbania-lima-sales` | Apartments and houses **for sale**, by district (addresses unverified) | 18:00 Mon, Thu | 43 × 5 | 1 h 58 min | off |
+| `adondevivir-lima-sales` | Apartments **for sale**, by district (addresses unverified) | 18:00 Tue, Fri | 43 × 5 | 1 h 58 min | off |
+| `properati-lima-sales` | Apartments and houses **for sale**, by district (addresses unverified) | 18:00 Wed, Sat | 43 × 10 | 3 h 57 min | off |
 | `falabella-celulares-12h` | Falabella (products) | 0:00, 12:00 | 1 × 10 | 6 min | off |
 
 **No plan opens more than 10 pages of a search**, and a test over every shipped plan enforces it.
@@ -34,9 +37,10 @@ default order. No plan asks for the newest first: Urbania's `robots.txt` allows 
 lowest-price order, and no newest-first address was found for the other sites.
 
 The longest run assumes one worker and 33 seconds per page (a 30-second load limit and a
-3-second wait). All six property plans then take up to 15 hours, too long for every 12 hours, so
-the four large ones run once a day. Each run ends before the next one starts, also with every
-property plan on.
+3-second wait). The evening sale plans run twice a week each at 18:00 (Urbania Mon/Thu, Adondevivir
+Tue/Fri, Properati Wed/Sat). Properati's sale run can end at 21:57, so RoommatesPeru and Nexo
+Inmobiliario's evening runs sit at 22:00 and 22:15. Each run ends before the next one starts on
+every day of the week, also with every property plan on.
 
 **Retries make a run longer.** A page that times out while loading is tried again after a minute,
 at most twice more, so it can take the worker about 100 seconds instead of 33. Other pages are
@@ -77,6 +81,9 @@ to every page of these plans until you add one for its site.
 | `roomver-lima-24h` | `www.roomver.com` | `/distrito/<district>` |
 | `roommatesperu-lima-12h` | `roommatesperu.com` | `/buscar` |
 | `nexoinmobiliario-lima-12h` | `nexoinmobiliario.pe` | `/departamentos/<district>` |
+| `urbania-lima-sales` | `urbania.pe` | `/buscar/venta-de-casas-o-departamentos-en-<district>--lima--lima` |
+| `adondevivir-lima-sales` | `www.adondevivir.com` | `/departamentos-en-venta-en-<district>.html`, and `/departamentos-en-venta-en-<district>-pagina-<N>.html` for pages 2 to 5 |
+| `properati-lima-sales` | `www.properati.com.pe` | `/s/<district>/venta` |
 
 This prints the `collect` list of a plan by district, except Adondevivir's:
 

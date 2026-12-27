@@ -1,0 +1,86 @@
+{
+  "id": "urbania-lima-sales",
+  "name": "Urbania Lima Sales - Monday and Thursday",
+  "description": "Scrape apartments and houses for sale in each district of Lima on Mondays and Thursdays",
+  "enabled": false,
+  "schedule": "0 18 * * 1,4",
+  "scrapeConfig": {
+    "baseUrl": "https://urbania.pe/buscar/venta-de-casas-o-departamentos-en-{{search}}--lima--lima",
+    "searches": [
+      "ancon",
+      "ate-vitarte",
+      "barranco",
+      "brena",
+      "carabayllo",
+      "chaclacayo",
+      "chorrillos",
+      "cieneguilla",
+      "comas",
+      "el-agustino",
+      "independencia",
+      "jesus-maria",
+      "la-molina",
+      "la-victoria",
+      "lima-cercado",
+      "lince",
+      "los-olivos",
+      "chosica-lurigancho",
+      "lurin",
+      "magdalena",
+      "miraflores",
+      "pachacamac",
+      "pucusana",
+      "pueblo-libre",
+      "puente-piedra",
+      "punta-hermosa",
+      "punta-negra",
+      "rimac",
+      "san-bartolo",
+      "san-borja",
+      "san-isidro",
+      "san-juan-de-lurigancho",
+      "san-juan-de-miraflores",
+      "san-luis",
+      "san-martin-de-porres",
+      "san-miguel",
+      "santa-anita",
+      "santa-maria-del-mar",
+      "santa-rosa",
+      "santiago-de-surco",
+      "surquillo",
+      "villa-el-salvador",
+      "villa-maria-del-triunfo"
+    ],
+    "pagination": {
+      "enabled": true,
+      "startPage": 1,
+      "endPage": 5,
+      "pageParam": "page"
+    },
+    "actions": [
+      {
+        "type": "navigate",
+        "url": "{{url}}",
+        "waitUntil": "domcontentloaded",
+        "timeout": 30000
+      },
+      {
+        "type": "waitForTimeout",
+        "timeout": 3000
+      },
+      {
+        "type": "getText",
+        "selector": "body",
+        "saveTo": "data"
+      }
+    ],
+    "rateLimit": {
+      "delayBetweenPages": 3000,
+      "delayBetweenBatches": 8000,
+      "batchSize": 3
+    },
+    "options": {
+      "timeout": 30000
+    }
+  }
+}
