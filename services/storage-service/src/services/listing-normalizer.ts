@@ -215,13 +215,11 @@ function applyPriceBounds(listing: RealEstateListing): RealEstateListing {
   if (!price) return listing;
   const belowSaleMin =
     operation === 'sale' &&
-    ((price.currency === 'USD' && price.amount < MIN_SALE_PRICE_USD) ||
-      (price.currency === 'PEN' && price.amount < MIN_SALE_PRICE_PEN) ||
+    ((price.currency === 'PEN' ? price.amount < MIN_SALE_PRICE_PEN : price.amount < MIN_SALE_PRICE_USD) ||
       (price.usdAmount !== null && price.usdAmount < MIN_SALE_PRICE_USD));
   const aboveRentMax =
     operation === 'rent' &&
-    ((price.currency === 'USD' && price.amount > MAX_RENT_PRICE_USD) ||
-      (price.currency === 'PEN' && price.amount > MAX_RENT_PRICE_PEN) ||
+    ((price.currency === 'USD' ? price.amount > MAX_RENT_PRICE_USD : price.amount > MAX_RENT_PRICE_PEN) ||
       (price.usdAmount !== null && price.usdAmount > MAX_RENT_PRICE_USD));
   return belowSaleMin || aboveRentMax ? { ...listing, price: null } : listing;
 }
