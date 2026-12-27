@@ -198,13 +198,14 @@ test('keeps the advertiser out of the listing, the rejections and the log', () =
 });
 
 test('the parser has a version', () => {
-  assert.equal(new RoomverStrategy().version, 3);
+  assert.equal(new RoomverStrategy().version, 4);
 });
 
-test('takes the photos of the media block of the card and never the advertiser', () => {
+test('takes the photo of the home, lazy or not, and never the advertiser', () => {
+  const face = '<img class="img-responsive img-circle" src="/fotos/anunciante.jpg">';
   const withPhotos = DISTRICT_PAGE.replace(
     '<span class="item-price">',
-    '<div class="item-media"><img src="/fotos/1.jpg"><img src="/fotos/2.jpg"><span class="item-user-info"><img src="/fotos/anunciante.jpg"></span></div>$&',
+    `<div class="media-left"><div class="item-media item-media-thumb"><a class="hover-effect"><img class="img-responsive wp-post-image" src="/fotos/1.jpg"></a><a class="hover-effect"><img src="data:image/gif;base64,AA" data-src="/fotos/2.jpg"></a><div class="item-user-image">${face}</div></div></div><div class="media-body"><div class="item-user-image list-item-hidden">${face}</div></div>$&`,
   );
   const { galleries } = extract(withPhotos, DISTRICT);
 
