@@ -2,7 +2,7 @@
   "id": "nexoinmobiliario-lima-weekly",
   "name": "Nexo Inmobiliario Lima New Projects - Sunday",
   "description": "Scrape new building projects for sale in each district of Lima where the site lists any, on Sundays",
-  "enabled": false,
+  "enabled": true,
   "schedule": "0 18 * * 0",
   "scrapeConfig": {
     "baseUrl": "https://nexoinmobiliario.pe/departamentos/{{search}}",
