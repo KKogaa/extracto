@@ -2,8 +2,10 @@ import type { PageOutcome } from '../raw-pages/raw-page-store';
 import type { PageReading, RunDecisionInput, TursoCollectionStore } from '../turso/collection-store';
 import type { TursoHomeStore } from '../turso/home-store';
 import type { TursoProductStore } from '../turso/product-store';
+import type { TursoProjectStore } from '../turso/project-store';
 import type { CollectionPage, FetchResult, PageRequest, StoredJob } from '../types';
 import type { ListingGallery } from '../types/listing-photos.types';
+import type { ListingKey } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import { firstPageAgain } from './collection-completeness';
 import { keyOfListing, type RejectionReason } from './listing-normalizer';
@@ -19,6 +21,7 @@ const FIRST_PAGE = 1;
 const NOT_FOUND = 404;
 const CLIENT_ERROR_START = 400;
 const CLIENT_ERROR_END = 499;
+const NO_PROJECTS = 'no projects in the structured data of the page';
 
 type PageListings = Omit<PageReading, 'hasNextPage'>;
 
@@ -55,7 +58,8 @@ export class JobOutcomeService {
     private readonly homeStore: Pick<TursoHomeStore, 'saveListings' | 'correctListings'>,
     private readonly collectionStore: Pick<TursoCollectionStore, 'recordPage' | 'closeUnaccepted'>,
     private readonly pageRequester: Pick<PageRequester, 'request'>,
-    private readonly listingPhotos: Pick<ListingPhotosService, 'saveFetched' | 'saveReprocessed'>
+    private readonly listingPhotos: Pick<ListingPhotosService, 'saveFetched' | 'saveReprocessed'>,
+    private readonly projectStore: Pick<TursoProjectStore, 'saveProjects'>
   ) {}
 
   async recordFetched(
@@ -63,7 +67,7 @@ export class JobOutcomeService {
     collection?: CollectionPage,
     nextPages?: PageRequest[]
   ): Promise<PageOutcome> {
-    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'save'), collection);
+    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'save', collection), collection);
     const outcome = await this.storeRecords(result, reading);
     const hasNextPages = Boolean(nextPages && nextPages.length > 0);
     if (collection) {
@@ -83,7 +87,7 @@ export class JobOutcomeService {
   }
 
   async recordReprocessed(result: FetchResult, collection?: CollectionPage): Promise<PageOutcome> {
-    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'correct'), collection);
+    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'correct', collection), collection);
     const outcome = await this.storeRecords(result, reading);
     const galleryPage = this.galleryPageOf(result, reading, collection);
     if (galleryPage) await this.listingPhotos.saveReprocessed(galleryPage);
@@ -167,8 +171,7 @@ export class JobOutcomeService {
     collection?: CollectionPage
   ): GalleryPage | null {
     const site = this.realEstateExtractor.realEstateSiteOf(url);
-    if (!site || !galleries || !collection || !this.isSameSite(url, collection.search)) return null;
-    if (!isPageOfSearch(url, collection.search, collection.pageParam)) return null;
+    if (!site || !galleries || !collection || !this.isInSearch(url, collection)) return null;
     return { jobId, fetchedAt, site, collection, galleries };
   }
 
@@ -187,12 +190,17 @@ export class JobOutcomeService {
     return { ...reading, state: 'needs_review', reason, page: { ...reading.page, problem: reason } };
   }
 
+  private isInSearch(url: string, { search, pageParam }: CollectionPage): boolean {
+    return this.isSameSite(url, search) && isPageOfSearch(url, search, pageParam);
+  }
+
   private isSameSite(url: string, search: string): boolean {
     return this.realEstateExtractor.realEstateSiteOf(url) === this.realEstateExtractor.realEstateSiteOf(search);
   }
 
-  private readRecords(result: FetchResult, mode: WriteMode): Reading {
+  private readRecords(result: FetchResult, mode: WriteMode, collection?: CollectionPage): Reading {
     try {
+      if (this.realEstateExtractor.isProjectSite(result.url)) return this.readProjects(result, collection);
       return this.realEstateExtractor.isRealEstateSite(result.url)
         ? this.readListings(result, mode)
         : this.readProducts(result, mode);
@@ -233,9 +241,8 @@ export class JobOutcomeService {
   private readListings({ html, url }: FetchResult, mode: WriteMode): Reading {
     const { listings, rejections, unread, galleries, metadata } = this.realEstateExtractor.extractListings(html, url);
     const errors = metadata.errors?.join('; ');
-    const unidentified = rejections.find(({ reason }) => UNIDENTIFIED_LISTING.has(reason));
     const page: PageListings = {
-      problem: errors ?? (unidentified ? `${unidentified.count} listings with ${unidentified.reason}` : null),
+      problem: errors ?? unidentifiedProblem(rejections),
       listings: [...listings.map(keyOfListing), ...unread],
       unread,
     };
@@ -254,6 +261,28 @@ export class JobOutcomeService {
             mode === 'correct'
               ? this.homeStore.correctListings(listings, observedAt)
               : this.homeStore.saveListings(listings, observedAt),
+        };
+  }
+
+  private readProjects({ html, url }: FetchResult, collection?: CollectionPage): Reading {
+    const { projects, rejections, parserVersion } = this.realEstateExtractor.extractProjects(html, url);
+    const listings = projects.map(({ domain, projectId }): ListingKey => [domain, projectId, 'sale']);
+    const problem = unidentifiedProblem(rejections);
+    const search = collection && this.isInSearch(url, collection) ? collection.search : null;
+
+    return projects.length === 0
+      ? {
+          ...needsReview(NO_PROJECTS, parserVersion, rejections),
+          page: { problem: problem ?? NO_PROJECTS, listings, unread: [] },
+        }
+      : {
+          kind: 'records',
+          state: 'completed',
+          reason: null,
+          parserVersion,
+          rejections,
+          page: { problem, listings, unread: [] },
+          save: (observedAt) => this.projectStore.saveProjects(projects, observedAt, search),
         };
   }
 
@@ -290,6 +319,11 @@ function needsReview(emptyCause: string, parserVersion: number | null, rejection
   const rejected = rejections.map(({ reason, count }) => `${count} with ${reason}`).join(', ');
   const cause = rejected ? `every listing was rejected (${rejected})` : emptyCause;
   return { kind: 'none', state: 'needs_review', reason: `No listings extracted: ${cause}`, rejections, parserVersion };
+}
+
+function unidentifiedProblem(rejections: Rejection[]): string | null {
+  const unidentified = rejections.find(({ reason }) => UNIDENTIFIED_LISTING.has(reason));
+  return unidentified ? `${unidentified.count} listings with ${unidentified.reason}` : null;
 }
 
 function isRefusal(statusCode: number | undefined, collection: CollectionPage): boolean {

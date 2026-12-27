@@ -63,10 +63,14 @@ test('only Urbania, Adondevivir, Properati, Roomver and RoommatesPeru are enable
   assert.deepEqual(idsWhere(false), [
     'adondevivir-lima-sales',
     'falabella-celulares-12h',
-    'nexoinmobiliario-lima-12h',
+    'nexoinmobiliario-lima-weekly',
     'properati-lima-sales',
     'urbania-lima-sales',
   ]);
+});
+
+test('the Nexo Inmobiliario plan runs once a week, on Sunday at 18:00', () => {
+  assert.equal(shipped.find(({ id }) => id === 'nexoinmobiliario-lima-weekly')?.schedule, '0 18 * * 0');
 });
 
 test('sale plans stay within their page limits', async () => {
@@ -140,7 +144,7 @@ test('each site gets the address of its own pages', async () => {
     'https://www.roomver.com/distrito/ate/page/2/',
     'https://www.roomver.com/distrito/villa-maria-del-triunfo/page/10/',
   ]);
-  assert.deepEqual(await firstAndLast('nexoinmobiliario-lima-12h'), [
+  assert.deepEqual(await firstAndLast('nexoinmobiliario-lima-weekly'), [
     'https://nexoinmobiliario.pe/departamentos/ancon',
     'https://nexoinmobiliario.pe/departamentos/ate',
     'https://nexoinmobiliario.pe/departamentos/surquillo',

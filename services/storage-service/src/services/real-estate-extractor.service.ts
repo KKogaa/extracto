@@ -1,15 +1,17 @@
 import type { ExtractionStrategy, RealEstateExtractionResult } from '../types/real-estate.types';
 import { normalizeListings } from './listing-normalizer';
+import { normalizeProjects } from './project-normalizer';
+import { NexoinmobiliarioStrategy } from './real-estate-strategies/nexoinmobiliario.strategy';
 import { PostingCardStrategy } from './real-estate-strategies/posting-card.strategy';
 import { ProperatiStrategy } from './real-estate-strategies/properati.strategy';
 import { RoommatesPeruStrategy } from './real-estate-strategies/roommates-peru.strategy';
 import { RoomverStrategy } from './real-estate-strategies/roomver.strategy';
-import { SchemaOrgStrategy } from './real-estate-strategies/schema-org.strategy';
 
 const PROPERTY_DOMAINS = ['urbania.pe', 'adondevivir.com', 'properati.com.pe', 'nexoinmobiliario.pe', 'roommatesperu.com', 'roomver.com'];
 
 export class RealEstateExtractorService {
   private strategies: ExtractionStrategy[] = [];
+  private readonly projectStrategy = new NexoinmobiliarioStrategy();
 
   constructor() {
     this.registerStrategy(new PostingCardStrategy('Urbania', 'urbania.pe'));
@@ -17,7 +19,6 @@ export class RealEstateExtractorService {
     this.registerStrategy(new RoommatesPeruStrategy());
     this.registerStrategy(new RoomverStrategy());
     this.registerStrategy(new ProperatiStrategy());
-    this.registerStrategy(new SchemaOrgStrategy('Nexoinmobiliario', 'nexoinmobiliario.pe'));
   }
 
   registerStrategy(strategy: ExtractionStrategy): void {
@@ -85,12 +86,21 @@ export class RealEstateExtractorService {
     }
   }
 
+  extractProjects(html: string, url: string): ReturnType<typeof normalizeProjects> & { parserVersion: number } {
+    const { version: parserVersion } = this.projectStrategy;
+    return { ...normalizeProjects(this.projectStrategy.extract(html, url)), parserVersion };
+  }
+
+  isProjectSite(url: string): boolean {
+    return isOnDomain(url, this.projectStrategy.domain);
+  }
+
   getRegisteredStrategies(): string[] {
     return this.strategies.map((s) => s.name);
   }
 
   siteVersions(): ReadonlyMap<string, number> {
-    return new Map(this.strategies.map(({ domain, version }) => [domain, version]));
+    return new Map([...this.strategies, this.projectStrategy].map(({ domain, version }) => [domain, version]));
   }
 
   isRealEstateSite(url: string): boolean {

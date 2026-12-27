@@ -25,7 +25,7 @@ Times are America/Lima.
 | `properati-lima-24h` | Apartment, house and room rentals, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
 | `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | on |
 | `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the `/buscar` page, which lists them all | 9:00, 22:00 | 1 × 1 | 1 min | on |
-| `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 22:15 | 30 × 1 | 17 min | off |
+| `nexoinmobiliario-lima-weekly` | New building projects **for sale**, by district: the site has no rentals | 18:00 Sun | 30 × 1 | 17 min | off |
 | `urbania-lima-sales` | Apartments and houses **for sale**, by district (addresses unverified) | 18:00 Mon, Thu | 43 × 5 | 1 h 58 min | off |
 | `adondevivir-lima-sales` | Apartments **for sale**, by district (addresses unverified) | 18:00 Tue, Fri | 43 × 5 | 1 h 58 min | off |
 | `properati-lima-sales` | Apartments and houses **for sale**, by district (addresses unverified) | 18:00 Wed, Sat | 43 × 10 | 3 h 57 min | off |
@@ -38,9 +38,9 @@ lowest-price order, and no newest-first address was found for the other sites.
 
 The longest run assumes one worker and 33 seconds per page (a 30-second load limit and a
 3-second wait). The evening sale plans run twice a week each at 18:00 (Urbania Mon/Thu, Adondevivir
-Tue/Fri, Properati Wed/Sat). Properati's sale run can end at 21:57, so RoommatesPeru and Nexo
-Inmobiliario's evening runs sit at 22:00 and 22:15. Each run ends before the next one starts on
-every day of the week, also with every property plan on.
+Tue/Fri, Properati Wed/Sat), and Nexo Inmobiliario's once a week, on Sunday at 18:00. Properati's
+sale run can end at 21:57, so RoommatesPeru's evening run sits at 22:00. Each run ends before the
+next one starts on every day of the week, also with every property plan on.
 
 **Retries make a run longer.** A page that times out while loading is tried again after a minute,
 at most twice more, so it can take the worker about 100 seconds instead of 33. Other pages are
@@ -52,9 +52,9 @@ The scheduler also submits a page again, 10 seconds apart and at most twice more
 API doesn't answer, refuses the connection or answers 5xx. A page lost after that is logged with
 its address and the last error. A 4xx answer is not submitted again.
 
-Nexo Inmobiliario is off because it
-only has projects for sale. To turn a plan on, set `"enabled": true` in its file and update
-`test/schedules.test.ts`, which lists the enabled plans.
+The sale plans and Nexo Inmobiliario's, which only has projects for sale, are off. To turn a
+plan on, set `"enabled": true` in its file and update `test/schedules.test.ts`, which lists the
+enabled plans.
 
 43 is every district of Lima province. Roomver and Nexo Inmobiliario have only the districts
 whose page was found. The addresses come from a web search. Urbania and Properati leave out
@@ -80,7 +80,7 @@ to every page of these plans until you add one for its site.
 | `properati-lima-24h` | `www.properati.com.pe` | `/s/<district>/alquiler` |
 | `roomver-lima-24h` | `www.roomver.com` | `/distrito/<district>` |
 | `roommatesperu-lima-12h` | `roommatesperu.com` | `/buscar` |
-| `nexoinmobiliario-lima-12h` | `nexoinmobiliario.pe` | `/departamentos/<district>` |
+| `nexoinmobiliario-lima-weekly` | `nexoinmobiliario.pe` | `/departamentos/<district>` |
 | `urbania-lima-sales` | `urbania.pe` | `/buscar/venta-de-casas-o-departamentos-en-<district>--lima--lima` |
 | `adondevivir-lima-sales` | `www.adondevivir.com` | `/departamentos-en-venta-en-<district>.html`, and `/departamentos-en-venta-en-<district>-pagina-<N>.html` for pages 2 to 5 |
 | `properati-lima-sales` | `www.properati.com.pe` | `/s/<district>/venta` |

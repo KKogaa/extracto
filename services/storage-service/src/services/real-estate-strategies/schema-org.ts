@@ -33,15 +33,17 @@ export function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export function isSquareMetres(floorSize: unknown): boolean {
+  const unit = isJsonObject(floorSize) ? (floorSize.unitCode ?? floorSize.unitText) : undefined;
+  return unit === undefined || (typeof unit === 'string' && SQUARE_METRES.test(unit));
+}
+
 function quantityOf(value: unknown): unknown {
   return isJsonObject(value) ? value.value : value;
 }
 
 function readFloorSize(floorSize: unknown): unknown {
-  const unit = isJsonObject(floorSize) ? (floorSize.unitCode ?? floorSize.unitText) : undefined;
-  return unit === undefined || (typeof unit === 'string' && SQUARE_METRES.test(unit))
-    ? quantityOf(floorSize)
-    : undefined;
+  return isSquareMetres(floorSize) ? quantityOf(floorSize) : undefined;
 }
 
 function readPetsAllowed(value: unknown): boolean | undefined {

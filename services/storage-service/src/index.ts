@@ -22,6 +22,7 @@ import { MIGRATIONS } from './turso/migrations';
 import { TursoPermissionStore } from './turso/permission-store';
 import { TursoPhotoStore } from './turso/photo-store';
 import { TursoProductStore } from './turso/product-store';
+import { TursoProjectStore } from './turso/project-store';
 import { TursoRunStore } from './turso/run-store';
 
 const SHUTDOWN_WAIT_MS = 10_000;
@@ -75,7 +76,14 @@ async function main() {
       CONFIG.photos,
       CONFIG.permissionRecordsPath,
     );
-    const outcomes = new JobOutcomeService(productStore, homeStore, collectionStore, pageRequester, listingPhotos);
+    const outcomes = new JobOutcomeService(
+      productStore,
+      homeStore,
+      collectionStore,
+      pageRequester,
+      listingPhotos,
+      new TursoProjectStore(client),
+    );
     const processor = new PageProcessor(rawPages, outcomes, () => client.execute('SELECT 1'));
     const queueListener = new QueueListenerService(outcomes, rawPages, () => processor.request());
     running.processor = processor;

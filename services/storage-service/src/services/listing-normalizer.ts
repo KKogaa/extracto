@@ -11,7 +11,7 @@ type ListingFacts = AddressFacts & AdvertText & { rentalStated: boolean };
 type ReadCard = { facts: ListingFacts; photos: PhotoCandidate[] };
 type SharedArea = NonNullable<RealEstateListing['sharedAreas']>[number];
 type Bill = NonNullable<RealEstateListing['billsCovered']>[number];
-type Options<T extends string> = Record<T, true>;
+export type Options<T extends string> = Record<T, true>;
 
 const CURRENCIES: Options<NonNullable<Money['currency']>> = { PEN: true, USD: true };
 const OPERATIONS: Options<RealEstateListing['operation']> = {
@@ -53,7 +53,7 @@ const SHARED_AREAS: Options<SharedArea> = {
 };
 const SALE_CONDITIONS: Options<NonNullable<RealEstateListing['saleCondition']>> = { new: true, resale: true };
 
-const MAX_DISTRICT_LENGTH = 60;
+export const MAX_DISTRICT_LENGTH = 60;
 const MAX_SHORT_TEXT_LENGTH = 40;
 const MAX_ADDRESS_LENGTH = 300;
 const CONTACT_DIGITS = 6;
@@ -219,13 +219,16 @@ function applyPriceBounds(listing: RealEstateListing): RealEstateListing {
   if (!price) return listing;
   const belowSaleMin =
     operation === 'sale' &&
-    ((price.currency === 'PEN' ? price.amount < MIN_SALE_PRICE_PEN : price.amount < MIN_SALE_PRICE_USD) ||
-      (price.usdAmount !== null && price.usdAmount < MIN_SALE_PRICE_USD));
+    (isBelowSaleMinimum(price) || (price.usdAmount !== null && price.usdAmount < MIN_SALE_PRICE_USD));
   const aboveRentMax =
     operation === 'rent' &&
     ((price.currency === 'USD' ? price.amount > MAX_RENT_PRICE_USD : price.amount > MAX_RENT_PRICE_PEN) ||
       (price.usdAmount !== null && price.usdAmount > MAX_RENT_PRICE_USD));
   return belowSaleMin || aboveRentMax ? { ...listing, price: null } : listing;
+}
+
+export function isBelowSaleMinimum({ amount, currency }: Money): boolean {
+  return amount < (currency === 'PEN' ? MIN_SALE_PRICE_PEN : MIN_SALE_PRICE_USD);
 }
 
 function fillAddressKey({ rawAddress, ...facts }: AddressFacts): RoomFacts {
@@ -273,7 +276,7 @@ function readPrice(value: unknown): RealEstateListing['price'] {
   return money && isRecord(value) ? { ...money, usdAmount: readAmount(value.usdAmount) } : null;
 }
 
-function readMoney(value: unknown): Money | null {
+export function readMoney(value: unknown): Money | null {
   if (!isRecord(value)) return null;
   const amount = readAmount(value.amount);
   return amount === null ? null : { amount, currency: readOption(CURRENCIES, value.currency) };
@@ -309,11 +312,11 @@ function readOptions<T extends string>(options: Options<T>, value: unknown): T[]
   return known.length > 0 ? [...new Set(known)] : null;
 }
 
-function readId(value: unknown): string | null {
+export function readId(value: unknown): string | null {
   return Number.isSafeInteger(value) ? String(value) : readText(value);
 }
 
-function readLink(value: unknown): URL | null {
+export function readLink(value: unknown): URL | null {
   if (typeof value !== 'string' || !URL.canParse(value)) return null;
   const link = new URL(value);
   return ['http:', 'https:'].includes(link.protocol) ? link : null;
@@ -338,7 +341,7 @@ function readTextWithoutContact(value: unknown): string | null {
   return (text.match(/\p{Nd}/gu) ?? []).length < CONTACT_DIGITS ? text : null;
 }
 
-function readText(value: unknown, maxLength = Infinity): string | null {
+export function readText(value: unknown, maxLength = Infinity): string | null {
   if (typeof value !== 'string') return null;
   const text = value.replace(/\s+/g, ' ').trim();
   return text.length > 0 && text.length <= maxLength ? text : null;
@@ -352,12 +355,12 @@ function readPositiveCount(value: unknown): number | null {
   return readCount(value) || null;
 }
 
-function readCount(value: unknown): number | null {
+export function readCount(value: unknown): number | null {
   const count = readNumber(value);
   return Number.isSafeInteger(count) ? count : null;
 }
 
-function readPositive(value: unknown): number | null {
+export function readPositive(value: unknown): number | null {
   return readNumber(value) || null;
 }
 
@@ -366,7 +369,7 @@ function readNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function readOption<T extends string>(options: Options<T>, value: unknown): T | null {
+export function readOption<T extends string>(options: Options<T>, value: unknown): T | null {
   return isOption(options, value) ? value : null;
 }
 

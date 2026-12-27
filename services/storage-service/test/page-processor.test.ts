@@ -13,6 +13,7 @@ import { TursoHomeStore } from '../src/turso/home-store';
 import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
 import { TursoProductStore } from '../src/turso/product-store';
+import { TursoProjectStore } from '../src/turso/project-store';
 import type { CollectionPage, FetchResult } from '../src/types';
 import { fakeCollection, LIMITS } from './fake-raw-pages';
 
@@ -97,7 +98,7 @@ async function setUpTurso(t: TestContext) {
     new JobOutcomeService(...stores, { request: async () => null }, {
       saveFetched: async () => {},
       saveReprocessed: async () => {},
-    }),
+    }, new TursoProjectStore(client)),
     () => client.execute('SELECT 1'),
   );
   t.after(() => processor.stop());
