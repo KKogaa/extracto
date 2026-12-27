@@ -142,7 +142,7 @@ spec:
           value: America/Lima
         - name: NODE_ENV
           value: production
-        image: ghcr.io/kkogaa/extracto/scheduler:78de3592a64f
+        image: ghcr.io/kkogaa/extracto/scheduler:7567e88db4b5
         imagePullPolicy: IfNotPresent
         name: scheduler
         resources:
