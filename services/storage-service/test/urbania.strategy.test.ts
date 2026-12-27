@@ -207,7 +207,13 @@ test('reads the operation and type that the search states', () => {
   assert.deepEqual(stated('alquiler-temporal-de-departamentos'), ['vacation_rental', 'apartment']);
   assert.deepEqual(stated('alquiler-vacacional-de-casas'), ['vacation_rental', 'house']);
   assert.deepEqual(stated('alquiler-de-locales-comerciales'), ['rent', 'commercial']);
-  assert.deepEqual(stated('venta-de-penthouse'), ['sale', 'other']);
+  assert.deepEqual(
+    (() => {
+      const { operation, propertyType } = read({ price: 'US$ 120,000' }, search('venta-de-penthouse'));
+      return [operation, propertyType];
+    })(),
+    ['sale', 'other'],
+  );
 });
 
 test('reads the published date of a structured listing', () => {

@@ -35,7 +35,7 @@ const GALLERY_CONTROL_SELECTOR = 'button img';
 const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
 const ANY_PROPERTY = /\bpropiedades\b/;
 const SEVERAL_TYPES = / de \S+(?: o \S+)+$/;
-const HOME_LINK = /\/[a-z]+-(alquiler-de-(?:departamento|casa))-en-[^/]*$/;
+const HOME_LINK = /\/[a-z]+-((?:alquiler|venta)-de-(?:departamento|casa))-en-[^/]*$/;
 
 const REGIONS_AND_CITIES = [
   'Perú',
@@ -86,10 +86,12 @@ export const OPERATION_WORDS: WordTable<RealEstateListing['operation']> = [
 export const PROPERTY_TYPE_WORDS: WordTable<RealEstateListing['propertyType']> = [
   [/departamento|apartment/i, 'apartment'],
   [/\bcasas?\b|\bhouse\b/i, 'house'],
-  [/terreno|\bland\b/i, 'land'],
+  [/terreno|\blotes?\b|\bland\b/i, 'land'],
   [/oficina|office/i, 'office'],
-  [/\blocal(?:es)?[ -]comercial/i, 'commercial'],
+  [/\blocal(?:es)?[ -]comercial|\btiendas?\b/i, 'commercial'],
 ];
+
+const PRICE_LABEL = /\b(?:alquiler|venta|rent|sale|vacacional|temporal|temporada)\b/gi;
 
 export class PostingCardStrategy implements ExtractionStrategy {
   constructor(
@@ -97,7 +99,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 6;
+  readonly version = 7;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -152,8 +154,12 @@ export class PostingCardStrategy implements ExtractionStrategy {
       domain: this.domain,
       url,
       operation,
-      propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url]),
-      price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]')),
+      propertyType: findWord(PROPERTY_TYPE_WORDS, [
+        search.category,
+        url,
+        typeof entity?.name === 'string' ? entity.name : undefined,
+      ]),
+      price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]'), operation),
       maintenance: readMaintenance(textOf('[data-qa="expensas"]')) ?? readMaintenance(statedMaintenance ?? ''),
       ...bills,
       areaM2: readLabel(labels, TOTAL_AREA) ?? readLabel(labels, BUILT_AREA) ?? structured.areaM2,
@@ -266,8 +272,41 @@ function onlyMatch<T>(table: WordTable<T>, text: string): T | undefined {
   return matches.length === 1 ? matches[0][1] : undefined;
 }
 
-export function readMoney(text: string): { amount: string[]; currency?: string; usdAmount?: string[] } | undefined {
+export function readMoney(
+  text: string,
+  operation?: RealEstateListing['operation'],
+): { amount: string[]; currency?: string; usdAmount?: string[] } | undefined {
   if (OPEN_ENDED_PRICE.test(text)) return undefined;
+  const labelled = readLabelledMoney(text, operation);
+  if (labelled !== NOT_LABELLED) return labelled;
+  return readMoneyAmounts(text);
+}
+
+const NOT_LABELLED = Symbol('not labelled');
+
+function readLabelledMoney(
+  text: string,
+  operation: RealEstateListing['operation'] | undefined,
+): ReturnType<typeof readMoney> | typeof NOT_LABELLED {
+  const labels = [...text.matchAll(PRICE_LABEL)];
+  if (labels.length === 0) return NOT_LABELLED;
+  if (!operation || operation === 'other') return undefined;
+
+  const prefix = text.slice(0, labels[0].index);
+  if (/\d/.test(prefix)) return undefined;
+
+  const slices = labels.map((match, index) => {
+    const start = (match.index ?? 0) + match[0].length;
+    const end = labels[index + 1]?.index ?? text.length;
+    return { operation: findWord(OPERATION_WORDS, [match[0]]), text: text.slice(start, end) };
+  });
+  if (slices.some((slice) => !/\d/.test(slice.text))) return undefined;
+
+  const matching = slices.filter((slice) => slice.operation === operation);
+  return matching.length === 1 ? readMoneyAmounts(matching[0].text) : undefined;
+}
+
+function readMoneyAmounts(text: string): { amount: string[]; currency?: string; usdAmount?: string[] } {
   const soles = amountsAfter(SOLES, text);
   const dollars = amountsAfter(DOLLARS, text);
   if (soles.length > 0) return { amount: soles, currency: 'PEN', usdAmount: dollars };
