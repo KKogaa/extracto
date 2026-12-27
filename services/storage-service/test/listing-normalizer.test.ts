@@ -453,6 +453,59 @@ test('drops a flag without evidence', () => {
   assert.deepEqual([listing.roommateOption, listing.bedrooms], [null, 3]);
 });
 
+test('drops out-of-range sale and rent prices in dollars and soles', () => {
+  const cases: [operation: ListingCandidate['operation'], price: ListingCandidate['price'], expected: unknown][] = [
+    ['sale', { amount: 9999, currency: 'USD' }, null],
+    ['sale', { amount: 10000, currency: 'USD' }, { amount: 10000, currency: 'USD', usdAmount: null }],
+    ['sale', { amount: 36999, currency: 'PEN' }, null],
+    ['sale', { amount: 37000, currency: 'PEN' }, { amount: 37000, currency: 'PEN', usdAmount: null }],
+    ['sale', { amount: 40000, currency: 'PEN', usdAmount: 9999 }, null],
+    ['rent', { amount: 20001, currency: 'USD' }, null],
+    ['rent', { amount: 20000, currency: 'USD' }, { amount: 20000, currency: 'USD', usdAmount: null }],
+    ['rent', { amount: 74001, currency: 'PEN' }, null],
+    ['rent', { amount: 74000, currency: 'PEN' }, { amount: 74000, currency: 'PEN', usdAmount: null }],
+    ['rent', { amount: 70000, currency: 'PEN', usdAmount: 20001 }, null],
+  ];
+
+  for (const [operation, price, expected] of cases) {
+    assert.deepEqual(normalize({ operation, price, areaM2: 60 }).price, expected, JSON.stringify([operation, price]));
+  }
+});
+
+test('applies sale and rent price bounds after joining cards of the same offer', () => {
+  const { listings } = normalizeListings([
+    candidate({ operation: 'other', price: { amount: 500, currency: 'USD' }, areaM2: 60 }),
+    candidate({ operation: 'sale', price: undefined }),
+  ]);
+
+  assert.equal(listings[0].operation, 'sale');
+  assert.equal(listings[0].price, null);
+});
+
+test('never saves a sale listing as a room because of its text', () => {
+  const texts = [
+    'Ideal para alquilar por habitaciones',
+    'Excelente para alquiler de habitaciones',
+    'Ideal para roomies o coliving',
+  ];
+
+  for (const description of texts) {
+    const listing = normalize({
+      operation: 'sale',
+      price: { amount: 120000, currency: 'USD' },
+      category: 'venta de departamentos',
+      bedrooms: 3,
+      bathrooms: 2,
+      areaM2: 85,
+      title: 'Departamento en venta',
+      description,
+    });
+
+    assert.deepEqual([listing.rentalUnit, listing.roommateOption], ['whole_home', null], description);
+    assert.deepEqual([listing.bedrooms, listing.bathrooms, listing.areaM2], [3, 2, 85], description);
+  }
+});
+
 test('drops a tenant preference that may hold a contact', () => {
   const contacts = ['Damas 900 000 000', 'Damas a@example.test', 'Damas https://x.test', 'Damas www.x', 'Ver example.test/a'];
 

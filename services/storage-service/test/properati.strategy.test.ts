@@ -18,7 +18,7 @@ test('reads the cards and not the structured data', () => {
   const [house, apartment] = listings;
 
   assert.equal(metadata.strategyUsed, 'Properati');
-  assert.equal(metadata.parserVersion, 7);
+  assert.equal(metadata.parserVersion, 8);
   assert.equal(listings.length, 2);
   assert.deepEqual(
     [house.listingId, house.domain, house.url],
@@ -192,8 +192,46 @@ test('reads fridge and washing machine for rentals from title and labels, leaves
   assert.doesNotMatch(output, /Titulillo|refrigeradora|lavadora/i);
 });
 
+test('reads the operation from the search before the card title', () => {
+  const saleSearch = SEARCH.replace('/alquiler/', '/venta/');
+  const page = PAGE.replace('Casa en Alquiler en Zona Azul', 'Casa en venta ideal para alquiler').replace(
+    'USD1,234',
+    'USD145,000',
+  );
+  const [sale] = new RealEstateExtractorService().extractListings(page, saleSearch).listings;
+
+  assert.equal(sale.operation, 'sale');
+  assert.deepEqual(sale.price, { amount: 145000, currency: 'USD', usdAmount: null });
+  assert.deepEqual([sale.bedrooms, sale.bathrooms, sale.areaM2, sale.parking], [3, 2, 1080, true]);
+  assert.equal(sale.district, 'San Borja');
+});
+
+test('reads only the labelled sale price on a card with both rent and sale prices', () => {
+  const saleSearch = SEARCH.replace('/alquiler/', '/venta/');
+  const priceOf = (price: string) =>
+    new RealEstateExtractorService().extractListings(PAGE.replace('USD1,234', price), saleSearch).listings[0].price;
+
+  assert.deepEqual(
+    priceOf('Venta: US$ 150,000 | Alquiler: S/ 3,200'),
+    { amount: 150000, currency: 'USD', usdAmount: null },
+  );
+  assert.equal(priceOf('Venta o alquiler: US$ 150,000 / S/ 3,200'), null);
+});
+
+test('does not classify offices, shops or plots of land as apartments or houses', () => {
+  const saleSearch = SEARCH.replace('/alquiler/', '/venta/');
+  const typeOf = (start: string) =>
+    new RealEstateExtractorService().extractListings(PAGE.replace('Casa en Alquiler', start), saleSearch).listings[0]
+      .propertyType;
+
+  assert.deepEqual(
+    ['Oficina en Venta', 'Tienda en Venta', 'Local Comercial', 'Terreno en Venta', 'Lote en Venta'].map(typeOf),
+    ['office', 'commercial', 'commercial', 'land', 'land'],
+  );
+});
+
 test('the parser has a version', () => {
-  assert.equal(new ProperatiStrategy().version, 7);
+  assert.equal(new ProperatiStrategy().version, 8);
 });
 
 test('takes the photos of the swiper of the card, in order, without its copies or the agency', () => {
