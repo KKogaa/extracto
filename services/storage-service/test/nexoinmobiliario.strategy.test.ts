@@ -130,14 +130,20 @@ test('finds no project on a page without structured projects', () => {
 test('an entry that its link or name says is for rent never gives a "from" price', () => {
   const offers = { price: 12000, priceCurrency: 'USD' };
 
-  for (const facts of [{ url: '/alquiler/invented' }, { name: 'Departamento ficticio en alquiler' }]) {
+  for (const facts of [
+    { url: '/alquiler/invented' },
+    { name: 'Departamento ficticio en alquiler' },
+    { url: '/venta/invented', name: 'Torre ficticia en alquiler' },
+    { name: 'Venta y alquiler Torre Ficticia' },
+    { name: 'Se alquila torre ficticia' },
+  ]) {
     assert.deepEqual(extract(jsonLd({ ...PROJECT, offers, ...facts })), {
       projects: [],
       rejections: [{ reason: 'not for sale', count: 1 }],
       parserVersion: 6,
     });
   }
-  assert.equal(read({ offers, url: '/venta/invented' }).priceFrom?.amount, 12000);
+  assert.equal(read({ offers, url: '/venta/invented', name: 'Torre Rentable Ficticia' }).priceFrom?.amount, 12000);
 });
 
 test('never keeps or logs the name or the description', () => {

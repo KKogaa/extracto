@@ -1,8 +1,9 @@
 import { load } from 'cheerio';
 import type { ProjectCandidate, RealEstateProject } from '../../types/project.types';
-import { findWord, OPERATION_WORDS, ownDistrict, parseJson, type WordTable } from './posting-card.strategy';
+import { findWord, ownDistrict, parseJson, type WordTable } from './posting-card.strategy';
 import { isJsonObject, isSquareMetres, type JsonObject } from './schema-org';
 
+const RENTAL_WORDS = /alquil|arriend|vacacional|\btempora(?:l|da)\b|\brent(?:as?|als?)?\b/i;
 const PROJECT_TYPES = new Set([
   'RealEstateListing',
   'Accommodation',
@@ -44,7 +45,7 @@ export class NexoinmobiliarioStrategy {
       projectId: readIdentifier(entity.identifier),
       domain: this.domain,
       url,
-      operation: findWord(OPERATION_WORDS, [url, name]),
+      operation: RENTAL_WORDS.test([url, name].join(' ')) ? 'rent' : undefined,
       priceFrom: readPriceFrom(entity.offers),
       areaMinM2: area?.min,
       areaMaxM2: area?.max,
