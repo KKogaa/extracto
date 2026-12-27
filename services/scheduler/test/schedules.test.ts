@@ -43,16 +43,17 @@ const submissions = async (schedule: ScrapeSchedule) => {
 };
 const urlsOf = async (id: string) => (await submissions(shipped.find((schedule) => schedule.id === id)!)).map(({ url }) => url);
 
-test('only Urbania, Adondevivir, Properati and RoommatesPeru are enabled', () => {
+test('only Urbania, Adondevivir, Properati, Roomver and RoommatesPeru are enabled', () => {
   const idsWhere = (enabled: boolean) => shipped.filter((schedule) => schedule.enabled === enabled).map(({ id }) => id).sort();
 
   assert.deepEqual(idsWhere(true), [
     'adondevivir-lima-24h',
     'properati-lima-24h',
     'roommatesperu-lima-12h',
+    'roomver-lima-24h',
     'urbania-lima-24h',
   ]);
-  assert.deepEqual(idsWhere(false), ['falabella-celulares-12h', 'nexoinmobiliario-lima-12h', 'roomver-lima-24h']);
+  assert.deepEqual(idsWhere(false), ['falabella-celulares-12h', 'nexoinmobiliario-lima-12h']);
 });
 
 test('no plan goes past page 10 of a search', async () => {
@@ -147,8 +148,8 @@ test('the property plans start at page 1 and keep the slowest shipped pace', () 
   }
 });
 
-test('Urbania and Adondevivir do not wait for the network to be idle before reading a page', () => {
-  for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h']) {
+test('Urbania, Adondevivir and Roomver do not wait for the network to be idle before reading a page', () => {
+  for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h', 'roomver-lima-24h']) {
     assert.deepEqual(
       byId[id].actions.slice(0, 2),
       [
