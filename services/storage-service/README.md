@@ -878,7 +878,8 @@ SELECT position, url, source FROM encaja_home_photos_v1 WHERE code = ? ORDER BY 
 Read it by `code`, one or several with `IN`: such a read touches only the rows of those homes, however many
 homes and photos are stored. For that, since migration `014-fast-home-photos` the view repeats the rules of
 the three home views instead of reading them. A migration that changes which homes they show must change
-this view too; `test/fast-home-photos.test.ts` fails when they differ.
+this view too, and add a home with the new rule to `test/fast-home-photos.test.ts`, which compares them only
+on the homes it invents.
 
 ### Taking photos down
 
