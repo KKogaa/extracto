@@ -766,8 +766,9 @@ It uses the same `url`, `district`, `address`, amount and `search_permissions` r
   delisted homes stay out.
 - It uses a **10-day** freshness window instead of 7. Each site is searched twice a week for sales, so
   one missed run leaves a 7-day gap.
-- Each active link must belong to a sale search that `search_permissions` permits today (UTC). A
-  permission for a rental search does not expose a sale home.
+- Each active link must belong to a search that `search_permissions` permits today (UTC). Because
+  sale and rental plans use separate search URLs, a permission for a rental search URL does not
+  expose a sale home.
 - There are no `rent_amount`, `rent_currency`, `bills_*`, `fridge` or `washing_machine` columns.
 - It must state at least one fact: `sale_price_amount`, `maintenance_included = 1`,
   `maintenance_amount`, `area_m2`, `built_area_m2`, `age_years`, `sale_condition`, `bedrooms`,

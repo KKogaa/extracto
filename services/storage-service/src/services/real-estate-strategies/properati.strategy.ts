@@ -5,13 +5,16 @@ import { readFeatureLabels } from './feature-labels';
 import { LIMA_DISTRICTS } from './lima-districts';
 import {
   BATHROOMS,
+  BUILT_AREA,
   findWord,
   OPEN_ENDED_PRICE,
   OPERATION_WORDS,
   plain,
   PROPERTY_TYPE_WORDS,
+  readAgeYears,
   readLabel,
   readMoney,
+  readSaleCondition,
   TOTAL_AREA,
 } from './posting-card.strategy';
 import { readStatedEquipment } from './stated-equipment';
@@ -56,7 +59,7 @@ const DISTRICTS_IN_LIMA = new Map<string, ReadonlySet<string>>([
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
   readonly domain = 'properati.com.pe';
-  readonly version = 8;
+  readonly version = 9;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -98,6 +101,9 @@ export class ProperatiStrategy implements ExtractionStrategy {
       bedrooms: factOf('bedrooms-value').match(BEDROOMS)?.[1],
       bathrooms: readLabel([factOf('full-bathrooms-value')], BATHROOMS),
       areaM2: readLabel([factOf('area-value')], TOTAL_AREA),
+      builtAreaM2: readLabel([factOf('area-value'), ...labels], BUILT_AREA),
+      ageYears: readAgeYears(labels),
+      saleCondition: readSaleCondition(labels),
       parking,
       balcony,
       furnished: operation === 'rent' ? stated?.furnished : undefined,

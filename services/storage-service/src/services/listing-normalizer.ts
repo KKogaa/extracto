@@ -51,6 +51,7 @@ const SHARED_AREAS: Options<SharedArea> = {
   terrace: true,
   patio: true,
 };
+const SALE_CONDITIONS: Options<NonNullable<RealEstateListing['saleCondition']>> = { new: true, resale: true };
 
 const MAX_DISTRICT_LENGTH = 60;
 const MAX_SHORT_TEXT_LENGTH = 40;
@@ -145,6 +146,9 @@ function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason 
     price: readPrice(candidate.price),
     maintenance: candidate.maintenance === 'included' ? 'included' : readMoney(candidate.maintenance),
     areaM2: readPositive(candidate.areaM2),
+    builtAreaM2: readPositive(candidate.builtAreaM2),
+    ageYears: readCount(candidate.ageYears),
+    saleCondition: readOption(SALE_CONDITIONS, candidate.saleCondition),
     bedrooms: readCount(candidate.bedrooms),
     bathrooms: readCount(candidate.bathrooms),
     district: readText(candidate.district, MAX_DISTRICT_LENGTH),

@@ -362,7 +362,10 @@ test('each posting card site reads a sale card with its price, area, rooms, park
     assert.equal(listing.operation, 'sale');
     assert.equal(listing.propertyType, 'apartment');
     assert.deepEqual(listing.price, { amount: 145000, currency: 'USD', usdAmount: null });
-    assert.deepEqual([listing.areaM2, listing.bedrooms, listing.bathrooms, listing.parking], [90, 3, 2, true]);
+    assert.deepEqual(
+      [listing.areaM2, listing.builtAreaM2, listing.bedrooms, listing.bathrooms, listing.parking],
+      [90, 72, 3, 2, true],
+    );
     assert.equal(listing.district, 'Valle Inventado');
     assert.equal(listing.rentalUnit, 'whole_home');
     assert.equal(listing.roommateOption, null);
@@ -370,5 +373,5 @@ test('each posting card site reads a sale card with its price, area, rooms, park
 });
 
 test('each posting card site has a parser version', () => {
-  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 7);
+  for (const { name, domain } of SITES) assert.equal(new PostingCardStrategy(name, domain).version, 8);
 });

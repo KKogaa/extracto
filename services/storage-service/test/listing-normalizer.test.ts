@@ -52,6 +52,9 @@ test('leaves every fact that is not stated missing', () => {
         sharedAreas: null,
         address: null,
         addressKey: null,
+        builtAreaM2: null,
+        ageYears: null,
+        saleCondition: null,
       },
     ],
     rejections: [],
@@ -515,4 +518,18 @@ test('drops a tenant preference that may hold a contact', () => {
 
   for (const tenantPreference of contacts) assert.equal(normalize({ tenantPreference }).tenantPreference, null);
   assert.equal(normalize({ tenantPreference: 'Damas de 18 a 30' }).tenantPreference, 'Damas de 18 a 30');
+});
+
+test('normalizes built area, age in years, and sale condition', () => {
+  const valid = normalize({ builtAreaM2: '72.5', ageYears: 0, saleCondition: 'new', areaM2: 90 });
+  assert.deepEqual([valid.areaM2, valid.builtAreaM2, valid.ageYears, valid.saleCondition], [90, 72.5, 0, 'new']);
+
+  const resale = normalize({ builtAreaM2: 0, ageYears: '8', saleCondition: 'resale' });
+  assert.deepEqual([resale.builtAreaM2, resale.ageYears, resale.saleCondition], [null, 8, 'resale']);
+
+  const invalid = normalize({ builtAreaM2: -10, ageYears: -1, saleCondition: 'used' });
+  assert.deepEqual([invalid.builtAreaM2, invalid.ageYears, invalid.saleCondition], [null, null, null]);
+
+  const fractionalAge = normalize({ ageYears: 2.5 });
+  assert.equal(fractionalAge.ageYears, null);
 });

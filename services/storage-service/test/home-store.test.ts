@@ -50,6 +50,9 @@ const bare = (facts: Partial<RealEstateListing> = {}): RealEstateListing => ({
   sharedAreas: null,
   address: null,
   addressKey: null,
+  builtAreaM2: null,
+  ageYears: null,
+  saleCondition: null,
   ...facts,
 });
 const flat = (facts: Partial<RealEstateListing> = {}) =>
@@ -652,4 +655,28 @@ test('an offer stored after a photo takedown of its advert does not show the pho
   assert.deepEqual((await photos.photosOfHome('home-2'))?.shown, []);
   await client.execute('DELETE FROM photo_takedowns');
   assert.equal((await photos.photosOfHome('home-2'))?.shown.length, 1);
+});
+
+test('stores and corrects built area, age, and sale condition through to encaja_sales_v1', async (t) => {
+  const { client, store } = await emptyStore(t);
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const search = 'https://one.example.test/sales';
+
+  await store.saveListings([forSale({ areaM2: 120, builtAreaM2: 95, ageYears: 0, saleCondition: 'new' })], now);
+  await client.batch([
+    { sql: 'INSERT INTO home_source_searches SELECT domain, listing_id, ? FROM home_sources', args: [search] },
+    { sql: "INSERT INTO search_permissions VALUES (?, ?, '9999-12-31')", args: [search, today] },
+  ]);
+
+  const before = (await client.execute('SELECT area_m2, built_area_m2, age_years, sale_condition FROM encaja_sales_v1')).rows;
+  assert.deepEqual(before.map(({ area_m2, built_area_m2, age_years, sale_condition }) => [area_m2, built_area_m2, age_years, sale_condition]), [
+    [120, 95, 0, 'new'],
+  ]);
+
+  await store.correctListings([forSale({ areaM2: 120, builtAreaM2: 98, ageYears: 5, saleCondition: 'resale' })], now);
+  const after = (await client.execute('SELECT area_m2, built_area_m2, age_years, sale_condition FROM encaja_sales_v1')).rows;
+  assert.deepEqual(after.map(({ area_m2, built_area_m2, age_years, sale_condition }) => [area_m2, built_area_m2, age_years, sale_condition]), [
+    [120, 98, 5, 'resale'],
+  ]);
 });

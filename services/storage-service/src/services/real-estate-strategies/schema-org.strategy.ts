@@ -7,7 +7,9 @@ import {
   ownDistrict,
   parseJson,
   PROPERTY_TYPE_WORDS,
+  readAgeYears,
   readOffer,
+  readSaleCondition,
 } from './posting-card.strategy';
 import { amenityLabels, isJsonObject, readSchemaOrgListing, type JsonObject } from './schema-org';
 import { readStatedEquipment } from './stated-equipment';
@@ -30,7 +32,7 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 4;
+  readonly version = 5;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -64,6 +66,8 @@ export class SchemaOrgStrategy implements ExtractionStrategy {
       price: readOffer(onlyOne(entity.offers)),
       maintenance: readMaintenance(entity.additionalProperty),
       furnished: operation === 'rent' ? stated?.furnished : structured.furnished,
+      ageYears: readAgeYears(equipment.labels),
+      saleCondition: readSaleCondition(equipment.labels),
       fridge: stated?.fridge,
       washingMachine: stated?.washingMachine,
       district: readDistrict(entity),

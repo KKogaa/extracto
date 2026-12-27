@@ -20,8 +20,14 @@ const DOLLARS = String.raw`(?<![A-Z])(?:USD|US\$|U\$S|\$)`;
 const NO_SIGN = '';
 export const OPEN_ENDED_PRICE = /desde|hasta|a partir de/i;
 
-export const TOTAL_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2](?!\s*cub)/i;
-const BUILT_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2]\s*cub/i;
+export const TOTAL_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2](?!\s*(?:cub|tech|const))/i;
+export const BUILT_AREA = /^([1-9](?:[\d.,]*\d)?)\s*m[²2]\s*(?:cub|tech|const)/i;
+const BRAND_NEW_LABEL = /^(?:a\s+)?estren(?:ar|o)$/i;
+const AGE_YEARS_LABEL = /^(?:antig[üu]edad\s*:?\s*)?(\d{1,3})\s*a[ñn]os?(?:\s+de\s+antig[üu]edad)?$/i;
+const SALE_CONDITION_WORDS: WordTable<NonNullable<RealEstateListing['saleCondition']>> = [
+  [/^(?:(?:a\s+)?estren(?:ar|o)|nuev[oa]|en\s+(?:construcci[oó]n|planos)|pre[\s-]?venta)$/i, 'new'],
+  [/^(?:reventa|usad[oa]|segunda\s+mano)$/i, 'resale'],
+];
 const BEDROOMS = /^(\d+)\s*(?:dorm|hab)/i;
 const STUDIO = /^(?:monoambiente|studio)$/i;
 export const BATHROOMS = /^(\d+)\s*ba[ñn]o/i;
@@ -99,7 +105,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 7;
+  readonly version = 8;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -162,7 +168,10 @@ export class PostingCardStrategy implements ExtractionStrategy {
       price: readMoney(textOf('[data-qa="POSTING_CARD_PRICE"]'), operation),
       maintenance: readMaintenance(textOf('[data-qa="expensas"]')) ?? readMaintenance(statedMaintenance ?? ''),
       ...bills,
-      areaM2: readLabel(labels, TOTAL_AREA) ?? readLabel(labels, BUILT_AREA) ?? structured.areaM2,
+      areaM2: readLabel(labels, TOTAL_AREA) ?? structured.areaM2,
+      builtAreaM2: readLabel(labels, BUILT_AREA),
+      ageYears: readAgeYears(equipment.labels),
+      saleCondition: readSaleCondition(equipment.labels),
       bedrooms:
         readLabel(labels, BEDROOMS) ?? (labels.some((label) => STUDIO.test(label)) ? 0 : structured.bedrooms),
       bathrooms: readLabel(labels, BATHROOMS) ?? structured.bathrooms,
@@ -203,6 +212,8 @@ export class PostingCardStrategy implements ExtractionStrategy {
       operation,
       propertyType: findWord(PROPERTY_TYPE_WORDS, [search.category, url, name]),
       furnished: operation === 'rent' ? stated?.furnished : structured.furnished,
+      ageYears: readAgeYears(equipment.labels),
+      saleCondition: readSaleCondition(equipment.labels),
       fridge: stated?.fridge,
       washingMachine: stated?.washingMachine,
       price: readOffer(entity.offers),
@@ -333,6 +344,25 @@ export function readOffer(offers: unknown): unknown {
 
 export function readLabel(labels: string[], pattern: RegExp): string | undefined {
   return labels.map((label) => label.match(pattern)?.[1]).find((value) => value !== undefined);
+}
+
+export function readAgeYears(labels: string[]): number | undefined {
+  const values = labels
+    .map((label) => {
+      const text = label.replace(/\s+/g, ' ').trim();
+      if (BRAND_NEW_LABEL.test(text)) return 0;
+      const match = text.match(AGE_YEARS_LABEL);
+      return match ? Number(match[1]) : undefined;
+    })
+    .filter((value) => value !== undefined);
+  return new Set(values).size === 1 ? values[0] : undefined;
+}
+
+export function readSaleCondition(labels: string[]): NonNullable<RealEstateListing['saleCondition']> | undefined {
+  const values = labels
+    .map((label) => onlyMatch(SALE_CONDITION_WORDS, label.replace(/\s+/g, ' ').trim()))
+    .filter((value) => value !== undefined);
+  return new Set(values).size === 1 ? values[0] : undefined;
 }
 
 export function ownDistrict(location: string, widerPlaces: string[]): string | undefined {
