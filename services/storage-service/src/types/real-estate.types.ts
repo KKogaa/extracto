@@ -44,7 +44,7 @@ export interface RealEstateListing {
   cardOnly?: true;
 }
 
-export type ListingKey = [domain: string, listingId: string];
+export type ListingKey = [domain: string, listingId: string, operation: RealEstateListing['operation']];
 
 export type ListingCandidate = { [K in keyof RealEstateListing]?: unknown } & {
   category?: unknown;

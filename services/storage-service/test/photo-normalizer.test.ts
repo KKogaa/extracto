@@ -9,7 +9,7 @@ const HOST = 'https://photos.example.com';
 const image = (...urls: string[]): PhotoCandidate => ({ sizes: urls.map((url) => ({ url })) });
 
 function normalize(images: PhotoCandidate[], rules = RULES) {
-  const { listings, dropped } = normalizePhotos([{ listing: ['example.com', '1'], images }], rules);
+  const { listings, dropped } = normalizePhotos([{ listing: ['example.com', '1', 'rent'], images }], rules);
   return { urls: listings[0].photos.map(({ url }) => url), dropped };
 }
 
@@ -123,7 +123,7 @@ test('an image without a passing size counts once, by its first size', () => {
 test('each listing keeps its own photos and the reasons are added up', () => {
   const images = [image(`${HOST}/1.jpg`), image(`${HOST}/icon.svg`)];
   const { listings, dropped } = normalizePhotos(
-    [{ listing: ['example.com', '1'], images }, { listing: ['example.com', '2'], images }, { listing: ['example.com', '3'], images: [] }],
+    [{ listing: ['example.com', '1', 'rent'], images }, { listing: ['example.com', '2', 'rent'], images }, { listing: ['example.com', '3', 'rent'], images: [] }],
     RULES,
   );
 

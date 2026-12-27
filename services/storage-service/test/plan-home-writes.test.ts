@@ -233,10 +233,10 @@ test('a card without a price keeps the one already saved', () => {
   assert.deepEqual([changedHomes[0].price?.amount, changedLinks[0].price?.amount, newPrices], [700, 700, []]);
 });
 
-test('an unstated operation or property type never replaces a stated one', () => {
-  const [home] = homesAfter(plan(sharedHome(), 3, listing({ operation: 'other', propertyType: 'other' })));
+test('an unstated property type never replaces a stated one', () => {
+  const [home] = homesAfter(plan(sharedHome(), 3, listing({ propertyType: 'other' })));
 
-  assert.deepEqual([home.operation, home.propertyType], ['rent', 'apartment']);
+  assert.equal(home.propertyType, 'apartment');
 });
 
 test('what is rented, the flag and the evidence come together from one link', () => {

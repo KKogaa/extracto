@@ -21,7 +21,7 @@ const BILLS_SEPARATOR = ',';
 
 const PAGE_HOMES = `WITH page_homes AS (
     SELECT home_id FROM home_sources
-      WHERE (domain, listing_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))
+      WHERE (domain, advert_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))
     UNION SELECT home_id FROM homes WHERE address_key IN (SELECT value FROM json_each(?)))`;
 
 export class TursoHomeStore {
@@ -117,7 +117,7 @@ function toStatements({ newHomes, changedHomes, newLinks, changedLinks, newPrice
   return [
     ...newHomes.map((home) => insert('homes', { home_id: home.homeId, ...homeColumns(home) })),
     ...changedHomes.map((home) => update('homes', homeColumns(home), { home_id: home.homeId })),
-    ...newLinks.map((link) => insert('home_sources', { ...linkKey(link), ...linkColumns(link) })),
+    ...newLinks.flatMap(insertLink),
     ...changedLinks.map((link) => update('home_sources', linkColumns(link), linkKey(link))),
     ...newPrices.map(({ homeId, observedAt, amount, currency, usdAmount }) =>
       insert('home_prices', { home_id: homeId, observed_at: observedAt, amount, currency, usd_amount: usdAmount }),
@@ -137,7 +137,7 @@ function toCorrectionStatements({
   return [
     ...newHomes.map((home) => insert('homes', { home_id: home.homeId, ...homeColumns(home) })),
     ...changedHomes.map((home) => update('homes', correctionHomeColumns(home), { home_id: home.homeId })),
-    ...newLinks.map((link) => insert('home_sources', { ...linkKey(link), ...linkColumns(link) })),
+    ...newLinks.flatMap(insertLink),
     ...changedLinks.map((link) =>
       update('home_sources', { url: link.url, ...priceColumns(link.price) }, linkKey(link)),
     ),
@@ -156,6 +156,21 @@ function toCorrectionStatements({
       args: [homeId, observedAt],
     })),
   ];
+}
+
+function insertLink(link: InHome<HomeLink>): InStatement[] {
+  const row = insert('home_sources', { ...linkKey(link), ...linkColumns(link) });
+  return link.storedId === link.listingId ? [row] : [row, copyTakedowns(link)];
+}
+
+function copyTakedowns({ domain, listingId, storedId }: HomeLink): InStatement {
+  return {
+    sql: `INSERT INTO photo_takedowns (domain, listing_id, photo_key, taken_down_at)
+      SELECT domain, ?, photo_key, taken_down_at
+      FROM home_sources JOIN photo_takedowns USING (domain, listing_id) WHERE domain = ? AND advert_id = ?
+      ON CONFLICT DO NOTHING`,
+    args: [storedId, domain, listingId],
+  };
 }
 
 function insert(table: string, columns: Columns): InStatement {
@@ -217,8 +232,8 @@ function correctionHomeColumns(home: Home): Columns {
   return facts;
 }
 
-function linkKey({ domain, listingId }: HomeLink): Columns {
-  return { domain, listing_id: listingId };
+function linkKey({ domain, storedId }: HomeLink): Columns {
+  return { domain, listing_id: storedId };
 }
 
 function linkColumns(link: InHome<HomeLink>): Columns {
@@ -289,7 +304,8 @@ function readFacts(row: Row): OfferFacts {
 function readLink(row: Row): HomeLink {
   return {
     domain: String(row.domain),
-    listingId: String(row.listing_id),
+    listingId: String(row.advert_id),
+    storedId: String(row.listing_id),
     url: String(row.url),
     price: readPrice(row),
     ...readSighting(row),

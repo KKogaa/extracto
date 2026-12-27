@@ -27,8 +27,8 @@ function pageOf(facts: Partial<GalleryPage> = {}): GalleryPage {
     fetchedAt: new Date('2026-03-10T12:00:00.000Z'),
     collection: COLLECTION,
     galleries: [
-      { listing: [SITE, 'a'], images: [photo('one'), photo('two'), photo('other', 'ads.example.net')] },
-      { listing: [SITE, 'b'], images: [] },
+      { listing: [SITE, 'a', 'rent'], images: [photo('one'), photo('two'), photo('other', 'ads.example.net')] },
+      { listing: [SITE, 'b', 'rent'], images: [] },
     ],
     ...facts,
   };
@@ -71,7 +71,7 @@ test('the photos of an allowed site are saved, and the log counts them without a
 
   assert.deepEqual(
     saved.map((page) => page.map(({ listing, photos }) => [listing, photos.map(({ url }) => url)])),
-    [[[[SITE, 'a'], [`https://${HOST}/one.jpg`, `https://${HOST}/two.jpg`]], [[SITE, 'b'], []]]],
+    [[[[SITE, 'a', 'rent'], [`https://${HOST}/one.jpg`, `https://${HOST}/two.jpg`]], [[SITE, 'b', 'rent'], []]]],
   );
   const facts = {
     allowed: true,
@@ -110,7 +110,7 @@ for (const { name, record } of refusals) {
 test('a page that gives no photo says so', async (t) => {
   const { service, lines } = setUp(t, RECORD);
 
-  await service.saveFetched(pageOf({ galleries: [{ listing: [SITE, 'a'], images: [] }] }));
+  await service.saveFetched(pageOf({ galleries: [{ listing: [SITE, 'a', 'rent'], images: [] }] }));
 
   const [{ listingsWithPhotos, note }] = lines().map((line) => JSON.parse(line));
   assert.deepEqual([listingsWithPhotos, note], [0, 'the page gave no photos']);

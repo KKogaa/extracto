@@ -16,7 +16,7 @@ const FETCHED_AT = '2026-01-02T03:04:05.000Z';
 const CARDS = readFileSync(join(__dirname, 'fixtures', 'property-search-cards.html'), 'utf-8');
 
 const COLLECTION: CollectionPage = { search: SEARCH, startedAt: '2026-01-02T03:00:00.000Z', page: 1, pages: 2, pageParam: 'page' };
-const CARD_KEYS = [['urbania.pe', '900000001'], ['urbania.pe', '900000002']];
+const CARD_KEYS = [['urbania.pe', '900000001', 'rent'], ['urbania.pe', '900000002', 'rent']];
 
 const kettle = {
   productId: '900001',
@@ -257,7 +257,7 @@ test('a page of a collection is recorded with its listings, the unread ones and 
   await fetched(SEARCH, CARDS + unread, undefined, COLLECTION);
   await fetched(SEARCH, '<p>nothing here</p>', undefined, COLLECTION);
 
-  const unreadKey = ['urbania.pe', '900000004'];
+  const unreadKey = ['urbania.pe', '900000004', 'rent'];
   assert.deepEqual(pages, [
     {
       collection: COLLECTION,

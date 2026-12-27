@@ -39,7 +39,7 @@ test('leaves a building project out without failing the page', () => {
   const { rejections, unread, metadata } = extract();
 
   assert.deepEqual(rejections, [{ reason: 'no price, area or bedrooms', count: 1 }]);
-  assert.deepEqual(unread, [['properati.com.pe', 'inv-3']]);
+  assert.deepEqual(unread, [['properati.com.pe', 'inv-3', 'other']]);
   assert.equal(metadata.errors, undefined);
 });
 
@@ -55,7 +55,7 @@ test('any sign of a project is enough to leave it out', () => {
 
   assert.equal(extract(home).listings.length, 3);
   for (const [without, sign] of signs) {
-    assert.deepEqual(extract(home.replace(without, sign)).unread, [['properati.com.pe', 'inv-3']], sign);
+    assert.deepEqual(extract(home.replace(without, sign)).unread, [['properati.com.pe', 'inv-3', 'other']], sign);
   }
 });
 
@@ -213,9 +213,9 @@ test('takes the photos of the swiper of the card, in order, without its copies o
 
   assert.deepEqual(extract(page).galleries, [
     {
-      listing: ['properati.com.pe', 'inv-1'],
+      listing: ['properati.com.pe', 'inv-1', 'rent'],
       images: [1, 2].map((photo) => ({ sizes: [{ url: `https://www.properati.com.pe/fotos/${photo}.jpg` }] })),
     },
-    { listing: ['properati.com.pe', 'inv-2'], images: [] },
+    { listing: ['properati.com.pe', 'inv-2', 'rent'], images: [] },
   ]);
 });

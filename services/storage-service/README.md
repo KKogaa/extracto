@@ -69,6 +69,17 @@ category. The category is the search's. When the search covers every property ty
   home (an area labelled as the room's own is kept), and is never merged with another
   record.
 
+## Rent and sale offers
+
+An offer is a site, an advert id and an operation (`rent`, `sale`, `vacation_rental` or `other`).
+The same advert found for rent and for sale is two offers: two `homes` rows with their own price,
+price history, photos and active state. Collecting, delisting or [reprocessing](#raw-pages) one never
+changes the other, and a rental and a sale are never merged.
+
+An advert whose operation is unclear is an `other` offer of its own. It never changes the rental or
+the sale, and encaja's views don't show it. A card that can't be read and states no operation only
+counts as a sighting of the offers its own search has already shown.
+
 ## Merging homes
 
 The same home on several sites is one `homes` row with one `home_sources` row per link,
@@ -518,7 +529,7 @@ docker run -d \
 
 ## Turso tables
 
-The schema is in `src/turso/migrations/`. Each product, and each listing of a site, has
+The schema is in `src/turso/migrations/`. Each product, and each offer of a site, has
 exactly one row, so collecting it again updates that row.
 
 | Table | One row per | Holds |
@@ -526,7 +537,7 @@ exactly one row, so collecting it again updates that row.
 | `products` | `(domain, product_id)` | name, brand, link, current price, other details as JSON, first and last seen |
 | `product_prices` | price change of a product | amount and currency, the newest 100 |
 | `homes` | home | operation, type, price, maintenance, area, rooms, district, address (when published on search pages and free of contacts), address fingerprint, features, rental and room facts, active or delisted, first and last seen |
-| `home_sources` | `(domain, listing_id)` | the home it belongs to, link, price, active or delisted, first and last seen |
+| `home_sources` | offer: `(domain, listing_id)` | the home it belongs to, `advert_id`, link, price, active or delisted, first and last seen |
 | `home_source_searches` | link and search | that the search has shown the link |
 | `listing_photos` | photo of a listing | its position, address and a key that is the same for every size of the photo; at most 50 per listing |
 | `photo_takedowns` | photo taken down, or whole listing | the key that must not come back (empty for every photo), and when |
@@ -537,6 +548,10 @@ exactly one row, so collecting it again updates that row.
 | `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
 | `photo_permissions` | search and dates its photos are permitted | first and last permitted day, UTC; kept from the same records |
 | `schema_migrations` | migration | version, name, when it was applied |
+
+`listing_id` is the advert's id. If another offer of the advert already has that row, it is
+`<operation>:<advert id>`, such as `sale:123`. `advert_id` is always the advert's own id, and the
+operation is the home's.
 
 The lead link is the active one seen first. Price changes on another link are not kept,
 only its current price.
@@ -573,6 +588,8 @@ node dist/reprocess-cli.js <site> [--all] [--dry-run]
   untouched, missed listings are added with the page's date as first and last seen, and
   `active`, `delisted_at`, `last_seen_at`, `home_id`, `address_key` and `collections` are never
   changed.
+- It corrects only the offer of the operation the page states now. If the fix changes the operation,
+  that is another offer: it is added, and the earlier one stays until it is delisted.
 - Photos follow the same rule, and only where they are permitted both on the day the page was fetched
   and today.
 - Pages marked `reprocess` stay marked while Turso is down and are not evicted by the size check.
@@ -770,7 +787,7 @@ node dist/photo-takedown-cli.js <home code> [position] [--dry-run]
   changes nothing.
 - Without a position, it takes down every photo of the home.
 - A photo taken down leaves every link of the home that can be shown, at any size, and does not come back
-  when it is collected again.
+  when it is collected again. The same goes for the [other offers](#rent-and-sale-offers) of its adverts.
 - After any takedown the home shows photos only from links that have a takedown of their own, so a
   link that joins the home later does not bring the photo back.
 - An unknown code or position, or a photo whose address changed since the command read it, exits with 1

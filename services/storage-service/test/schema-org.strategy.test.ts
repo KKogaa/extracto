@@ -67,7 +67,7 @@ for (const { name, domain } of SITES) {
 
     assert.deepEqual(extract(jsonLd(listing)).galleries, [
       {
-        listing: [domain, '7'],
+        listing: [domain, '7', 'other'],
         images: [1, 2].map((photo) => ({ sizes: [{ url: `https://www.${domain}/fotos/${photo}.jpg` }] })),
       },
     ]);
