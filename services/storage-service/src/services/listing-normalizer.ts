@@ -238,8 +238,8 @@ function applyRoomRule({ roomAreaM2, ...listing }: RoomFacts): RealEstateListing
   return isRoomLike(listing) ? { ...listing, bedrooms: null, bathrooms: null, areaM2: roomAreaM2 } : listing;
 }
 
-function hasMainFact({ cardOnly, price, areaM2, bedrooms }: RealEstateListing): boolean {
-  return cardOnly === true || price !== null || areaM2 !== null || bedrooms !== null;
+function hasMainFact({ cardOnly, price, areaM2, builtAreaM2, bedrooms }: RealEstateListing): boolean {
+  return cardOnly === true || price !== null || areaM2 !== null || builtAreaM2 !== null || bedrooms !== null;
 }
 
 export function isRoomLike({

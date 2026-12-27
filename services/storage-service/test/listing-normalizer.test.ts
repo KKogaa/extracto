@@ -533,3 +533,13 @@ test('normalizes built area, age in years, and sale condition', () => {
   const fractionalAge = normalize({ ageYears: 2.5 });
   assert.equal(fractionalAge.ageYears, null);
 });
+
+test('keeps a listing whose only main fact is built area', () => {
+  const { listings, unread } = normalizeListings([
+    candidate({ price: undefined, areaM2: undefined, bedrooms: undefined, builtAreaM2: 45 }),
+  ]);
+
+  assert.equal(listings.length, 1);
+  assert.deepEqual([listings[0].areaM2, listings[0].builtAreaM2], [null, 45]);
+  assert.deepEqual(unread, []);
+});

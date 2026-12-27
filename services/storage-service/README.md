@@ -748,9 +748,9 @@ removed and never change meaning. A breaking change is a new view.
 | `maintenance_included` | 1 when included, or null/0 as stored |
 | `maintenance_amount`, `maintenance_currency` | Monthly maintenance, rounded to 2 decimal places, or null |
 | `area_m2` | Total area in square metres, rounded to 2 decimal places, or null |
-| `built_area_m2` | Built area in square metres, rounded to 2 decimal places, or null (added nullable in migration `012-encaja-sales`; not populated yet) |
-| `age_years` | Age of the property in whole years (`0` for brand new), or null (added nullable in migration `012-encaja-sales`; not populated yet) |
-| `sale_condition` | `new` or `resale`, or null (added nullable in migration `012-encaja-sales`; not populated yet) |
+| `built_area_m2` | Built area in square metres, rounded to 2 decimal places, or null (added nullable in migration `012-encaja-sales`) |
+| `age_years` | Age of the property in whole years (`0` for brand new), or null (added nullable in migration `012-encaja-sales`) |
+| `sale_condition` | `new` or `resale`, or null (added nullable in migration `012-encaja-sales`) |
 | `bedrooms` | Number of bedrooms (`0` for studio), or null |
 | `district` | District as the site writes it, or null |
 | `balcony`, `parking`, `pets_allowed`, `furnished` | 1, 0 or null (not stated) |
