@@ -50,11 +50,12 @@ const submissions = async (schedule: ScrapeSchedule) => {
 };
 const urlsOf = async (id: string) => (await submissions(shipped.find((schedule) => schedule.id === id)!)).map(({ url }) => url);
 
-test('only Urbania, Adondevivir, Properati, Roomver and RoommatesPeru are enabled', () => {
+test('only Urbania, Adondevivir, Properati, Roomver, RoommatesPeru and Nexo Inmobiliario are enabled', () => {
   const idsWhere = (enabled: boolean) => shipped.filter((schedule) => schedule.enabled === enabled).map(({ id }) => id).sort();
 
   assert.deepEqual(idsWhere(true), [
     'adondevivir-lima-24h',
+    'nexoinmobiliario-lima-weekly',
     'properati-lima-24h',
     'roommatesperu-lima-12h',
     'roomver-lima-24h',
@@ -63,7 +64,6 @@ test('only Urbania, Adondevivir, Properati, Roomver and RoommatesPeru are enable
   assert.deepEqual(idsWhere(false), [
     'adondevivir-lima-sales',
     'falabella-celulares-12h',
-    'nexoinmobiliario-lima-weekly',
     'properati-lima-sales',
     'urbania-lima-sales',
   ]);

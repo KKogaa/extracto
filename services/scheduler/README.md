@@ -25,7 +25,7 @@ Times are America/Lima.
 | `properati-lima-24h` | Apartment, house and room rentals, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
 | `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | on |
 | `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the `/buscar` page, which lists them all | 9:00, 22:00 | 1 × 1 | 1 min | on |
-| `nexoinmobiliario-lima-weekly` | New building projects **for sale**, by district: the site has no rentals | 18:00 Sun | 30 × 1 | 17 min | off |
+| `nexoinmobiliario-lima-weekly` | New building projects **for sale**, by district: the site has no rentals | 18:00 Sun | 30 × 1 | 17 min | on |
 | `urbania-lima-sales` | Apartments and houses **for sale**, by district (addresses unverified) | 18:00 Mon, Thu | 43 × 5 | 1 h 58 min | off |
 | `adondevivir-lima-sales` | Apartments **for sale**, by district (addresses unverified) | 18:00 Tue, Fri | 43 × 5 | 1 h 58 min | off |
 | `properati-lima-sales` | Apartments and houses **for sale**, by district (addresses unverified) | 18:00 Wed, Sat | 43 × 10 | 3 h 57 min | off |
@@ -52,7 +52,7 @@ The scheduler also submits a page again, 10 seconds apart and at most twice more
 API doesn't answer, refuses the connection or answers 5xx. A page lost after that is logged with
 its address and the last error. A 4xx answer is not submitted again.
 
-The sale plans and Nexo Inmobiliario's, which only has projects for sale, are off. To turn a
+The sale plans are off. Nexo Inmobiliario's, which only has projects for sale, is on. To turn a
 plan on, set `"enabled": true` in its file and update `test/schedules.test.ts`, which lists the
 enabled plans.
 
