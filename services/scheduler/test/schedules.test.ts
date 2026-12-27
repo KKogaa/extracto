@@ -88,9 +88,9 @@ test('each site gets the address of its own pages', async () => {
   };
 
   assert.deepEqual(await firstAndLast('urbania-lima-24h'), [
-    'https://urbania.pe/buscar/alquiler-de-propiedades-en-ancon--lima--lima',
-    'https://urbania.pe/buscar/alquiler-de-propiedades-en-ancon--lima--lima?page=2',
-    'https://urbania.pe/buscar/alquiler-de-propiedades-en-villa-maria-del-triunfo--lima--lima?page=10',
+    'https://urbania.pe/buscar/alquiler-de-casas-o-departamentos-o-habitaciones-en-ancon--lima--lima',
+    'https://urbania.pe/buscar/alquiler-de-casas-o-departamentos-o-habitaciones-en-ancon--lima--lima?page=2',
+    'https://urbania.pe/buscar/alquiler-de-casas-o-departamentos-o-habitaciones-en-villa-maria-del-triunfo--lima--lima?page=10',
   ]);
   assert.deepEqual(await firstAndLast('adondevivir-lima-24h'), [
     'https://www.adondevivir.com/departamentos-en-alquiler-en-ancon.html',
@@ -98,9 +98,9 @@ test('each site gets the address of its own pages', async () => {
     'https://www.adondevivir.com/departamentos-en-alquiler-en-villa-maria-del-triunfo-pagina-10.html',
   ]);
   assert.deepEqual(await firstAndLast('properati-lima-24h'), [
-    'https://www.properati.com.pe/s/ancon/alquiler',
-    'https://www.properati.com.pe/s/ancon/alquiler/2',
-    'https://www.properati.com.pe/s/villa-maria-del-triunfo/alquiler/10',
+    'https://www.properati.com.pe/s/ancon/alquiler?propertyType=apartment%2Chouse%2Croom',
+    'https://www.properati.com.pe/s/ancon/alquiler/2?propertyType=apartment%2Chouse%2Croom',
+    'https://www.properati.com.pe/s/villa-maria-del-triunfo/alquiler/10?propertyType=apartment%2Chouse%2Croom',
   ]);
   assert.deepEqual(await firstAndLast('roomver-lima-24h'), [
     'https://www.roomver.com/distrito/ate/',

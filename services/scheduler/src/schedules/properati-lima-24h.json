@@ -1,11 +1,11 @@
 {
   "id": "properati-lima-24h",
   "name": "Properati Lima Rentals - Every 24 Hours",
-  "description": "Scrape rentals of every type in each district of Lima, once a day",
+  "description": "Scrape apartments, houses and rooms for rent in each district of Lima, once a day",
   "enabled": true,
   "schedule": "0 10 * * *",
   "scrapeConfig": {
-    "baseUrl": "https://www.properati.com.pe/s/{{search}}/alquiler",
+    "baseUrl": "https://www.properati.com.pe/s/{{search}}/alquiler?propertyType=apartment%2Chouse%2Croom",
     "searches": [
       "ancon",
       "ate",
@@ -55,7 +55,7 @@
       "enabled": true,
       "startPage": 1,
       "endPage": 10,
-      "pageParam": "/s/{{search}}/alquiler/{{page}}"
+      "pageParam": "/s/{{search}}/alquiler/{{page}}?propertyType=apartment%2Chouse%2Croom"
     },
     "actions": [
       {

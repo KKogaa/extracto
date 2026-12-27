@@ -1,11 +1,11 @@
 {
   "id": "urbania-lima-24h",
   "name": "Urbania Lima Rentals - Every 24 Hours",
-  "description": "Scrape rentals of every type in each district of Lima, once a day",
+  "description": "Scrape apartments, houses and rooms for rent in each district of Lima, once a day",
   "enabled": true,
   "schedule": "0 0 * * *",
   "scrapeConfig": {
-    "baseUrl": "https://urbania.pe/buscar/alquiler-de-propiedades-en-{{search}}--lima--lima",
+    "baseUrl": "https://urbania.pe/buscar/alquiler-de-casas-o-departamentos-o-habitaciones-en-{{search}}--lima--lima",
     "searches": [
       "ancon",
       "ate-vitarte",

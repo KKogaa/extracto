@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasNextPage, isPageOfSearch } from '../src/services/next-page';
+import { hasNextPage, isFirstPageAddress, isPageOfSearch } from '../src/services/next-page';
 
 const PAGE_2 = 'https://listings.example.test/search?page=2';
 const linkTo = (href: string) => `<a href="${href}">3</a>`;
@@ -89,6 +89,16 @@ test('any other path is not a next page', () => {
   for (const href of others) {
     assert.equal(hasNextPage(linkTo(href), 'https://listings.example.test/search-pagina-2.html', 2, IN_PATH), false, href);
   }
+});
+
+test('a page parameter that keeps a filter in its query still reads the page number in the path', () => {
+  const search = 'https://listings.example.test/rooms?kind=home';
+  const pageParam = '/rooms/{{page}}?kind=home';
+  const second = 'https://listings.example.test/rooms/2?kind=home';
+
+  assert.equal(hasNextPage(linkTo('/rooms/2?kind=home'), search, 1, pageParam), true);
+  assert.equal(isPageOfSearch(second, search, pageParam), true);
+  assert.equal(isFirstPageAddress(second, pageParam), false);
 });
 
 test('a page belongs to the search by the same path or by a page number in it', () => {
