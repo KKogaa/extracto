@@ -12,7 +12,14 @@ const LIMA_DISTRICTS = 43;
 const MOST_PAGES_OF_A_SEARCH = 10;
 const SLOWEST_PAGE_SECONDS = 33;
 const DAY_SECONDS = 24 * 60 * 60;
-const DAILY_OR_TWICE = /^(\d+) (\d+)(?:,(\d+))? \* \* \*$/;
+const WEEK_SECONDS = 7 * DAY_SECONDS;
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const CRON_SCHEDULE = /^(\d+) (\d+(?:,\d+)*) \* \* (\*|\d+(?:,\d+)*)$/;
+const SALE_PAGE_CAPS = new Map([
+  ['urbania-lima-sales', 5],
+  ['adondevivir-lima-sales', 5],
+  ['properati-lima-sales', 10],
+]);
 
 const shipped: ScrapeSchedule[] = readdirSync(SCHEDULES).map((file) =>
   JSON.parse(readFileSync(join(SCHEDULES, file), 'utf-8')),
@@ -53,7 +60,25 @@ test('only Urbania, Adondevivir, Properati, Roomver and RoommatesPeru are enable
     'roomver-lima-24h',
     'urbania-lima-24h',
   ]);
-  assert.deepEqual(idsWhere(false), ['falabella-celulares-12h', 'nexoinmobiliario-lima-12h']);
+  assert.deepEqual(idsWhere(false), [
+    'adondevivir-lima-sales',
+    'falabella-celulares-12h',
+    'nexoinmobiliario-lima-12h',
+    'properati-lima-sales',
+    'urbania-lima-sales',
+  ]);
+});
+
+test('sale plans stay within their page limits', async () => {
+  for (const [id, maxPages] of SALE_PAGE_CAPS) {
+    const schedule = shipped.find((entry) => entry.id === id)!;
+    const pages = await submissions(schedule);
+    const perSearch = Map.groupBy(pages, ({ search }) => search);
+
+    assert.equal(schedule.enabled, false, id);
+    assert.ok(pages.every(({ page }) => page <= maxPages), id);
+    assert.ok([...perSearch.values()].every(({ length }) => length <= maxPages), id);
+  }
 });
 
 test('no plan goes past page 10 of a search', async () => {
@@ -69,7 +94,14 @@ test('no plan goes past page 10 of a search', async () => {
 
 test('each site is searched by district, without repeating one or leaving a slot unfilled', async () => {
   const searchesOf = (id: string) => byId[id].searches ?? [];
-  for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h', 'properati-lima-24h']) {
+  for (const id of [
+    'urbania-lima-24h',
+    'adondevivir-lima-24h',
+    'properati-lima-24h',
+    'urbania-lima-sales',
+    'adondevivir-lima-sales',
+    'properati-lima-sales',
+  ]) {
     assert.equal(new Set(searchesOf(id)).size, LIMA_DISTRICTS, id);
   }
   for (const schedule of propertyPlans) {
@@ -113,6 +145,21 @@ test('each site gets the address of its own pages', async () => {
     'https://nexoinmobiliario.pe/departamentos/ate',
     'https://nexoinmobiliario.pe/departamentos/surquillo',
   ]);
+  assert.deepEqual(await firstAndLast('urbania-lima-sales'), [
+    'https://urbania.pe/buscar/venta-de-casas-o-departamentos-en-ancon--lima--lima',
+    'https://urbania.pe/buscar/venta-de-casas-o-departamentos-en-ancon--lima--lima?page=2',
+    'https://urbania.pe/buscar/venta-de-casas-o-departamentos-en-villa-maria-del-triunfo--lima--lima?page=5',
+  ]);
+  assert.deepEqual(await firstAndLast('adondevivir-lima-sales'), [
+    'https://www.adondevivir.com/departamentos-en-venta-en-ancon.html',
+    'https://www.adondevivir.com/departamentos-en-venta-en-ancon-pagina-2.html',
+    'https://www.adondevivir.com/departamentos-en-venta-en-villa-maria-del-triunfo-pagina-5.html',
+  ]);
+  assert.deepEqual(await firstAndLast('properati-lima-sales'), [
+    'https://www.properati.com.pe/s/ancon/venta?propertyType=apartment%2Chouse',
+    'https://www.properati.com.pe/s/ancon/venta/2?propertyType=apartment%2Chouse',
+    'https://www.properati.com.pe/s/villa-maria-del-triunfo/venta/10?propertyType=apartment%2Chouse',
+  ]);
   assert.deepEqual(await urlsOf('roommatesperu-lima-12h'), ['https://roommatesperu.com/buscar']);
 });
 
@@ -122,18 +169,25 @@ test('no plan asks for a sort order', async () => {
   assert.deepEqual(urls.filter((url) => /[?&]sort=|ordenado-por/.test(url)), []);
 });
 
-test('each run of a property plan ends before the next one starts, also with every plan on', async () => {
+test('each run of a property plan ends before the next one starts, on every day of the week, also with every plan on', async () => {
   const runsOf = async (schedule: ScrapeSchedule) => {
     assert.ok(cron.validate(schedule.schedule), schedule.id);
-    const [, minute, first, second] = schedule.schedule.match(DAILY_OR_TWICE) ?? assert.fail(schedule.id);
+    const [, minuteText, hoursText, daysText] = schedule.schedule.match(CRON_SCHEDULE) ?? assert.fail(schedule.id);
+    const minute = Number(minuteText);
+    const hours = hoursText.split(',').map(Number);
+    const days = daysText === '*' ? ALL_DAYS : daysText.split(',').map(Number);
     const seconds = (await submissions(schedule)).length * SLOWEST_PAGE_SECONDS;
-    const starts = [first, second].filter(Boolean).map((hour) => (Number(hour) * 60 + Number(minute)) * 60);
-    return starts.map((start) => ({ id: schedule.id, start, end: start + seconds }));
+    return days.flatMap((day) =>
+      hours.map((hour) => {
+        const start = day * DAY_SECONDS + (hour * 60 + minute) * 60;
+        return { id: schedule.id, start, end: start + seconds };
+      }),
+    );
   };
   const runs = (await Promise.all(propertyPlans.map(runsOf))).flat().sort((one, other) => one.start - other.start);
 
   runs.forEach(({ id, end }, index) => {
-    const next = runs[index + 1] ?? { ...runs[0], start: runs[0].start + DAY_SECONDS };
+    const next = runs[index + 1] ?? { ...runs[0], start: runs[0].start + WEEK_SECONDS };
     assert.ok(end <= next.start, `${id} ends after ${next.id} starts`);
   });
 });
@@ -149,7 +203,13 @@ test('the property plans start at page 1 and keep the slowest shipped pace', () 
 });
 
 test('Urbania, Adondevivir and Roomver do not wait for the network to be idle before reading a page', () => {
-  for (const id of ['urbania-lima-24h', 'adondevivir-lima-24h', 'roomver-lima-24h']) {
+  for (const id of [
+    'urbania-lima-24h',
+    'adondevivir-lima-24h',
+    'roomver-lima-24h',
+    'urbania-lima-sales',
+    'adondevivir-lima-sales',
+  ]) {
     assert.deepEqual(
       byId[id].actions.slice(0, 2),
       [
