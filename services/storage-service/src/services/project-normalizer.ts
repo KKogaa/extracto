@@ -15,6 +15,8 @@ import {
   type RejectionReason,
 } from './listing-normalizer';
 
+type ProjectRejectionReason = RejectionReason | 'not for sale';
+
 const STAGES: Options<NonNullable<RealEstateProject['stage']>> = { planning: true, construction: true, ready: true };
 
 export function normalizeProjects(candidates: ProjectCandidate[]): {
@@ -26,7 +28,7 @@ export function normalizeProjects(candidates: ProjectCandidate[]): {
   const reasons = read.filter((project) => typeof project === 'string');
 
   return {
-    projects: [...new Map(projects.map((project) => [project.projectId, project])).values()],
+    projects: mergeRepeated(projects),
     rejections: [...new Set(reasons)].map((reason) => ({
       reason,
       count: reasons.filter((each) => each === reason).length,
@@ -34,7 +36,28 @@ export function normalizeProjects(candidates: ProjectCandidate[]): {
   };
 }
 
-function readProject(candidate: ProjectCandidate): RealEstateProject | RejectionReason {
+function mergeRepeated(projects: RealEstateProject[]): RealEstateProject[] {
+  const merged = new Map<string, RealEstateProject>();
+  for (const project of projects) {
+    const earlier = merged.get(project.projectId);
+    merged.set(project.projectId, earlier ? fillMissing(project, earlier) : project);
+  }
+  return [...merged.values()];
+}
+
+function fillMissing(later: RealEstateProject, earlier: RealEstateProject): RealEstateProject {
+  const stated: Partial<RealEstateProject> = Object.fromEntries(
+    Object.entries(later).filter(([, value]) => value !== null),
+  );
+  const project = { ...earlier, ...stated };
+  const [areaMinM2, areaMaxM2] = inOrder(project.areaMinM2, project.areaMaxM2);
+  const [bedroomsMin, bedroomsMax] = inOrder(project.bedroomsMin, project.bedroomsMax);
+  return { ...project, areaMinM2, areaMaxM2, bedroomsMin, bedroomsMax };
+}
+
+function readProject(candidate: ProjectCandidate): RealEstateProject | ProjectRejectionReason {
+  if (candidate.operation !== undefined && candidate.operation !== 'sale') return 'not for sale';
+
   const projectId = readId(candidate.projectId);
   if (projectId === null) return 'no stable id';
 

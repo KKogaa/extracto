@@ -13,4 +13,4 @@ export interface RealEstateProject {
   stage: 'planning' | 'construction' | 'ready' | null;
 }
 
-export type ProjectCandidate = { [K in keyof RealEstateProject]?: unknown };
+export type ProjectCandidate = { [K in keyof RealEstateProject | 'operation']?: unknown };

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, TestContext } from 'node:test';
 import { createTursoClient } from '../src/turso/client';
-import { TursoCollectionStore } from '../src/turso/collection-store';
 import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
 import { TursoProjectStore } from '../src/turso/project-store';
@@ -34,7 +33,7 @@ async function setUp(t: TestContext) {
 test('saves every fact of a project and nothing as a home', async (t) => {
   const { store, rowsOf } = await setUp(t);
 
-  assert.equal(await store.saveProjects([PROJECT], FIRST), 1);
+  assert.equal(await store.saveProjects([PROJECT], FIRST, SEARCH), 1);
 
   assert.deepEqual(await rowsOf('projects'), [
     {
@@ -58,9 +57,9 @@ test('saves every fact of a project and nothing as a home', async (t) => {
 
 test('a later reading replaces the facts, also with unknown ones, and keeps the first date', async (t) => {
   const { store, rowsOf } = await setUp(t);
-  await store.saveProjects([PROJECT], FIRST);
+  await store.saveProjects([PROJECT], FIRST, SEARCH);
 
-  await store.saveProjects([{ ...PROJECT, priceFrom: null, stage: 'ready' }], SECOND);
+  await store.saveProjects([{ ...PROJECT, priceFrom: null, stage: 'ready' }], SECOND, SEARCH);
 
   const [row] = await rowsOf('projects');
   assert.deepEqual(
@@ -71,31 +70,22 @@ test('a later reading replaces the facts, also with unknown ones, and keeps the 
 
 test('an older page changes nothing', async (t) => {
   const { store, rowsOf } = await setUp(t);
-  await store.saveProjects([PROJECT], SECOND);
+  await store.saveProjects([PROJECT], SECOND, SEARCH);
   const before = await rowsOf('projects');
 
-  assert.equal(await store.saveProjects([{ ...PROJECT, stage: 'planning' }], FIRST), 0);
+  assert.equal(await store.saveProjects([{ ...PROJECT, stage: 'planning' }], FIRST, SEARCH), 0);
 
   assert.deepEqual(await rowsOf('projects'), before);
 });
 
-test('recording a page links its projects to the search', async (t) => {
-  const { client, store, rowsOf } = await setUp(t);
-  const collections = new TursoCollectionStore(client, {
-    abandonedAfterMs: 1,
-    minFailedInARow: 2,
-    confirmedNextLinkHosts: [],
-  });
-  const page = { search: SEARCH, startedAt: FIRST.toISOString(), page: 1, pages: 1, pageParam: 'page' };
-  const reading = {
-    problem: null,
-    listings: [[PROJECT.domain, PROJECT.projectId, 'sale'] as [string, string, 'sale'], [PROJECT.domain, 'unsaved', 'sale'] as [string, string, 'sale']],
-    unread: [],
-    hasNextPage: false,
-  };
-  await store.saveProjects([PROJECT, { ...PROJECT, projectId: 'INV-2' }], FIRST);
+test('links the projects to their search once, also from an older page', async (t) => {
+  const { store, rowsOf } = await setUp(t);
 
-  await collections.recordPage(page, reading, FIRST, { hasNextPages: false, isRefused: false });
+  await store.saveProjects([PROJECT], SECOND, null);
+  assert.deepEqual(await rowsOf('project_searches'), []);
+
+  await store.saveProjects([PROJECT], FIRST, SEARCH);
+  await store.saveProjects([PROJECT], SECOND, SEARCH);
 
   assert.deepEqual(await rowsOf('project_searches'), [
     { domain: 'projects.example.test', project_id: 'INV-1', search: SEARCH },

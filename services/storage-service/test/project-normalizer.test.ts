@@ -52,6 +52,30 @@ test('keeps a studio, and drops an unknown stage and an overlong district', () =
   assert.deepEqual([project.bedroomsMin, project.bedroomsMax, project.stage, project.district], [0, 2, null, null]);
 });
 
-test('keeps one of a project listed twice', () => {
-  assert.equal(normalizeProjects([CANDIDATE, CANDIDATE]).projects.length, 1);
+test('a project listed twice is kept once and loses no fact', () => {
+  const { projects } = normalizeProjects([CANDIDATE, { ...CANDIDATE, priceFrom: undefined, bedroomsMin: 1, bedroomsMax: 3 }]);
+
+  assert.deepEqual(
+    projects.map(({ priceFrom, bedroomsMin, bedroomsMax }) => [priceFrom, bedroomsMin, bedroomsMax]),
+    [[{ amount: 345678, currency: 'PEN' }, 1, 3]],
+  );
+});
+
+test('two readings of a project that make a swapped range leave it unknown', () => {
+  const { projects } = normalizeProjects([
+    { ...CANDIDATE, areaMinM2: 90 },
+    { ...CANDIDATE, areaMaxM2: 40 },
+  ]);
+
+  assert.deepEqual(projects.map(({ areaMinM2, areaMaxM2 }) => [areaMinM2, areaMaxM2]), [[null, null]]);
+});
+
+test('rejects what is not for sale', () => {
+  for (const operation of ['rent', 'vacation_rental', 'other']) {
+    assert.deepEqual(normalizeProjects([{ ...CANDIDATE, operation }]), {
+      projects: [],
+      rejections: [{ reason: 'not for sale', count: 1 }],
+    });
+  }
+  assert.equal(normalizeProjects([{ ...CANDIDATE, operation: 'sale' }]).projects.length, 1);
 });

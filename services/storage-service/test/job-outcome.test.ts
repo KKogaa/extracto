@@ -42,7 +42,7 @@ function setUp(
   const correctedProducts: { ids: string[]; observedAt: string }[] = [];
   const listings: { ids: string[]; observedAt: string }[] = [];
   const correctedListings: { ids: string[]; observedAt: string }[] = [];
-  const projects: { ids: string[]; observedAt: string }[] = [];
+  const projects: { ids: string[]; observedAt: string; search: string | null }[] = [];
   const pages: { collection: CollectionPage; reading: PageReading; observedAt: Date; run: RunDecisionInput }[] = [];
   const unaccepted: { collection: CollectionPage; reason: string }[] = [];
   const requested: PageRequest[][] = [];
@@ -94,9 +94,9 @@ function setUp(
     },
     { saveFetched: keepPhotos('fetched'), saveReprocessed: keepPhotos('reprocessed') },
     {
-      saveProjects: async (saved: RealEstateProject[], observedAt) => {
+      saveProjects: async (saved: RealEstateProject[], observedAt, search) => {
         if (storeError) throw storeError;
-        projects.push({ ids: saved.map(({ projectId }) => projectId), observedAt: observedAt.toISOString() });
+        projects.push({ ids: saved.map(({ projectId }) => projectId), observedAt: observedAt.toISOString(), search });
         return saved.length;
       },
     },
@@ -594,13 +594,32 @@ test('a page of projects saves projects, never listings or photos, and records i
 
   await fetched(PROJECT_SEARCH, PROJECT_PAGE, undefined, PROJECT_COLLECTION);
 
-  assert.deepEqual(projects, [{ ids: ['INV-1'], observedAt: FETCHED_AT }]);
+  assert.deepEqual(projects, [{ ids: ['INV-1'], observedAt: FETCHED_AT, search: PROJECT_SEARCH }]);
   assert.deepEqual([listings, photoPages], [[], []]);
   assert.deepEqual(
     pages.map(({ reading }) => [reading.problem, reading.listings, reading.unread]),
     [['1 listings with no stable id', [['nexoinmobiliario.pe', 'INV-1', 'sale']], []]],
   );
   assert.equal(logged().at(-1).state, 'completed');
+});
+
+test('a reprocessed page saves its projects with the search it was collected for', async (t) => {
+  const { outcomes, projects, pages } = setUp(t);
+  const result = { jobId: 'job', url: PROJECT_SEARCH, html: PROJECT_PAGE, fetchedAt: new Date(FETCHED_AT) };
+
+  await outcomes.recordReprocessed(result, PROJECT_COLLECTION);
+
+  assert.deepEqual(projects, [{ ids: ['INV-1'], observedAt: FETCHED_AT, search: PROJECT_SEARCH }]);
+  assert.deepEqual(pages, []);
+});
+
+test('projects of a page that left its search, or was asked for alone, are linked to no search', async (t) => {
+  const { fetched, projects } = setUp(t);
+
+  await fetched('https://nexoinmobiliario.pe/departamentos/otro-valle', PROJECT_PAGE, undefined, PROJECT_COLLECTION);
+  await fetched(PROJECT_SEARCH, PROJECT_PAGE);
+
+  assert.deepEqual(projects.map(({ search }) => search), [null, null]);
 });
 
 test('a page without structured projects ends as needs_review and as a failed page of its search', async (t) => {

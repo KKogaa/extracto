@@ -1,6 +1,6 @@
 import { load } from 'cheerio';
 import type { ProjectCandidate, RealEstateProject } from '../../types/project.types';
-import { findWord, ownDistrict, parseJson, type WordTable } from './posting-card.strategy';
+import { findWord, OPERATION_WORDS, ownDistrict, parseJson, type WordTable } from './posting-card.strategy';
 import { isJsonObject, isSquareMetres, type JsonObject } from './schema-org';
 
 const PROJECT_TYPES = new Set([
@@ -37,11 +37,14 @@ export class NexoinmobiliarioStrategy {
   private readProject(entity: JsonObject, pageUrl: string): ProjectCandidate {
     const area = isSquareMetres(entity.floorSize) ? readRange(entity.floorSize) : undefined;
     const bedrooms = readRange(entity.numberOfBedrooms);
+    const url = readLink(entity.url, pageUrl);
+    const name = typeof entity.name === 'string' ? entity.name : undefined;
 
     return {
       projectId: readIdentifier(entity.identifier),
       domain: this.domain,
-      url: readLink(entity.url, pageUrl),
+      url,
+      operation: findWord(OPERATION_WORDS, [url, name]),
       priceFrom: readPriceFrom(entity.offers),
       areaMinM2: area?.min,
       areaMaxM2: area?.max,

@@ -67,7 +67,7 @@ export class JobOutcomeService {
     collection?: CollectionPage,
     nextPages?: PageRequest[]
   ): Promise<PageOutcome> {
-    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'save'), collection);
+    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'save', collection), collection);
     const outcome = await this.storeRecords(result, reading);
     const hasNextPages = Boolean(nextPages && nextPages.length > 0);
     if (collection) {
@@ -87,7 +87,7 @@ export class JobOutcomeService {
   }
 
   async recordReprocessed(result: FetchResult, collection?: CollectionPage): Promise<PageOutcome> {
-    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'correct'), collection);
+    const reading = this.checkAskedPage(result.url, this.readRecords(result, 'correct', collection), collection);
     const outcome = await this.storeRecords(result, reading);
     const galleryPage = this.galleryPageOf(result, reading, collection);
     if (galleryPage) await this.listingPhotos.saveReprocessed(galleryPage);
@@ -171,8 +171,7 @@ export class JobOutcomeService {
     collection?: CollectionPage
   ): GalleryPage | null {
     const site = this.realEstateExtractor.realEstateSiteOf(url);
-    if (!site || !galleries || !collection || !this.isSameSite(url, collection.search)) return null;
-    if (!isPageOfSearch(url, collection.search, collection.pageParam)) return null;
+    if (!site || !galleries || !collection || !this.isInSearch(url, collection)) return null;
     return { jobId, fetchedAt, site, collection, galleries };
   }
 
@@ -191,13 +190,17 @@ export class JobOutcomeService {
     return { ...reading, state: 'needs_review', reason, page: { ...reading.page, problem: reason } };
   }
 
+  private isInSearch(url: string, { search, pageParam }: CollectionPage): boolean {
+    return this.isSameSite(url, search) && isPageOfSearch(url, search, pageParam);
+  }
+
   private isSameSite(url: string, search: string): boolean {
     return this.realEstateExtractor.realEstateSiteOf(url) === this.realEstateExtractor.realEstateSiteOf(search);
   }
 
-  private readRecords(result: FetchResult, mode: WriteMode): Reading {
+  private readRecords(result: FetchResult, mode: WriteMode, collection?: CollectionPage): Reading {
     try {
-      if (this.realEstateExtractor.isProjectSite(result.url)) return this.readProjects(result);
+      if (this.realEstateExtractor.isProjectSite(result.url)) return this.readProjects(result, collection);
       return this.realEstateExtractor.isRealEstateSite(result.url)
         ? this.readListings(result, mode)
         : this.readProducts(result, mode);
@@ -261,10 +264,11 @@ export class JobOutcomeService {
         };
   }
 
-  private readProjects({ html, url }: FetchResult): Reading {
+  private readProjects({ html, url }: FetchResult, collection?: CollectionPage): Reading {
     const { projects, rejections, parserVersion } = this.realEstateExtractor.extractProjects(html, url);
     const listings = projects.map(({ domain, projectId }): ListingKey => [domain, projectId, 'sale']);
     const problem = unidentifiedProblem(rejections);
+    const search = collection && this.isInSearch(url, collection) ? collection.search : null;
 
     return projects.length === 0
       ? {
@@ -278,7 +282,7 @@ export class JobOutcomeService {
           parserVersion,
           rejections,
           page: { problem, listings, unread: [] },
-          save: (observedAt) => this.projectStore.saveProjects(projects, observedAt),
+          save: (observedAt) => this.projectStore.saveProjects(projects, observedAt, search),
         };
   }
 

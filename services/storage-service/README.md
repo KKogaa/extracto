@@ -596,6 +596,8 @@ node dist/reprocess-cli.js <site> [--all] [--dry-run]
   that is another offer: it is added, and the earlier one stays until it is delisted.
 - Photos follow the same rule, and only where they are permitted both on the day the page was fetched
   and today.
+- Reprocessing a project page also saves projects that were never stored and links them to the page's
+  search. A page older than the stored reading changes nothing else.
 - Pages marked `reprocess` stay marked while Turso is down and are not evicted by the size check.
 
 To inspect where photo addresses live on stored raw pages without changing any data or requesting a
@@ -819,7 +821,9 @@ What is read, so that nothing is guessed:
   offers, or below S/ 37,000 or US$ 10,000 (too low for a sale, as for a home), it is null.
 - A range whose smallest value is above its largest is null, and so is an area not in square metres.
 - The stage comes only from a property named "etapa", "fase" or "estado".
-- A project with no price, area or bedrooms is not saved.
+- An entry whose link or name says it is for rent is left out and counted as `not for sale`.
+- A project with no price, area or bedrooms is not saved. If it was saved before, it keeps the facts of its
+  last complete reading, dated by `last_seen_at`, until the 15 days pass.
 
 ```sql
 SELECT stage, count(*) FROM encaja_projects_v1 GROUP BY stage;
