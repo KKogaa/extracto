@@ -8,6 +8,7 @@ export type RejectionReason = 'no stable id' | 'no link of its own' | 'no price,
 type RoomFacts = RealEstateListing & { roomAreaM2: number | null };
 type AddressFacts = RoomFacts & { rawAddress: string | null };
 type ListingFacts = AddressFacts & AdvertText & { rentalStated: boolean };
+type ReadCard = { facts: ListingFacts; photos: PhotoCandidate[] };
 type SharedArea = NonNullable<RealEstateListing['sharedAreas']>[number];
 type Bill = NonNullable<RealEstateListing['billsCovered']>[number];
 type Options<T extends string> = Record<T, true>;
@@ -67,45 +68,47 @@ export function normalizeListings(candidates: ListingCandidate[]): {
   galleries: ListingGallery[];
 } {
   const rejected = new Map<RejectionReason, number>();
-  const read: { facts: ListingFacts; photos?: PhotoCandidate[] }[] = [];
+  const read: ReadCard[] = [];
 
   for (const candidate of candidates) {
     const facts = readFacts(candidate);
     if (typeof facts === 'string') rejected.set(facts, (rejected.get(facts) ?? 0) + 1);
-    else read.push({ facts, photos: candidate.photos });
+    else read.push({ facts, photos: candidate.photos ?? [] });
   }
 
-  const severalOffers = idsWithSeveralOffers(read.map(({ facts }) => facts));
-  const offerOf = ({ listingId, operation }: Pick<RealEstateListing, 'listingId' | 'operation'>) =>
-    severalOffers.has(listingId) ? `${operation}:${listingId}` : listingId;
-  const factsByOffer = new Map<string, ListingFacts>();
-  const imagesByOffer = new Map<string, PhotoCandidate[]>();
-
-  for (const { facts, photos } of read) {
-    const offer = offerOf(facts);
-    const earlier = factsByOffer.get(offer);
-    factsByOffer.set(offer, earlier ? fillMissing(facts, earlier) : facts);
-    if (photos?.length) imagesByOffer.set(offer, photos);
-  }
-
-  const joined = [...factsByOffer.values()].map(fillRental).map(fillAddressKey).map(applyRoomRule);
-  const listings = joined.filter(hasMainFact);
-  const unread = joined.filter((listing) => !hasMainFact(listing)).map(keyOfListing);
+  const joined = joinByOffer(read).map(({ facts, photos }) => ({
+    listing: applyRoomRule(fillAddressKey(fillRental(facts))),
+    images: photos,
+  }));
+  const offers = joined.filter(({ listing }) => hasMainFact(listing));
+  const unread = joined.filter(({ listing }) => !hasMainFact(listing)).map(({ listing }) => keyOfListing(listing));
   if (unread.length > 0) rejected.set('no price, area or bedrooms', unread.length);
 
   return {
-    listings,
+    listings: offers.map(({ listing }) => listing),
     rejections: [...rejected].map(([reason, count]) => ({ reason, count })),
     unread,
-    galleries: listings.map((listing) => ({
-      listing: keyOfListing(listing),
-      images: imagesByOffer.get(offerOf(listing)) ?? [],
-    })),
+    galleries: offers.map(({ listing, images }) => ({ listing: keyOfListing(listing), images })),
   };
 }
 
 export function keyOfListing({ domain, listingId, operation }: RealEstateListing): ListingKey {
   return [domain, listingId, operation];
+}
+
+function joinByOffer(cards: ReadCard[]): ReadCard[] {
+  const severalOffers = idsWithSeveralOffers(cards.map(({ facts }) => facts));
+  const offers = new Map<string, ReadCard>();
+  for (const { facts, photos } of cards) {
+    const { listingId, operation } = facts;
+    const offer = severalOffers.has(listingId) ? `${operation}:${listingId}` : listingId;
+    const earlier = offers.get(offer);
+    offers.set(offer, {
+      facts: earlier ? fillMissing(facts, earlier.facts) : facts,
+      photos: photos.length > 0 ? photos : (earlier?.photos ?? []),
+    });
+  }
+  return [...offers.values()];
 }
 
 function idsWithSeveralOffers(listings: ListingFacts[]): Set<string> {
