@@ -57,10 +57,10 @@ for (const { name, domain, fixture } of SITES) {
 
     assert.deepEqual(galleries, [
       {
-        listing: [domain, '900000001'],
+        listing: [domain, '900000001', 'rent'],
         images: [1, 2, 3].map((photo) => ({ sizes: [{ url: `https://www.${domain}/avisos/${photo}.jpg` }] })),
       },
-      { listing: [domain, '900000002'], images: [] },
+      { listing: [domain, '900000002', 'rent'], images: [] },
     ]);
   });
 
@@ -73,7 +73,7 @@ for (const { name, domain, fixture } of SITES) {
     const { listings, unread, metadata } = new RealEstateExtractorService().extractListings(html + building, search);
 
     assert.deepEqual(listings.map(({ listingId }) => listingId), ['900000001', '900000002']);
-    assert.deepEqual(unread, [[domain, '900000003']]);
+    assert.deepEqual(unread, [[domain, '900000003', 'other']]);
     assert.equal(metadata.errors, undefined);
   });
 

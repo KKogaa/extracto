@@ -10,10 +10,9 @@ import { hasConfirmedNextLinks } from '../services/next-page';
 import type { PagePhotoCounts } from '../services/photo-counts';
 import type { CollectionPage } from '../types';
 import type { ListingKey } from '../types/real-estate.types';
+import { LISTED_OFFERS, UNREAD_OFFERS } from './listed-offers';
 
 const COLLECTIONS_BEFORE_DELISTING = 3;
-
-const LISTED_KEYS = '(domain, listing_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
 
 const THIRD_LATEST_COMPLETE_START = `(SELECT started_at FROM collections WHERE search = :search AND state = 'complete'
   ORDER BY started_at DESC LIMIT 1 OFFSET ${COLLECTIONS_BEFORE_DELISTING - 1})`;
@@ -175,13 +174,13 @@ function pageWrites(
     },
     {
       sql: `INSERT INTO home_source_searches (domain, listing_id, search)
-        SELECT domain, listing_id, ? FROM home_sources WHERE ${LISTED_KEYS}
+        SELECT domain, listing_id, ? FROM home_sources WHERE ${LISTED_OFFERS}
         ON CONFLICT DO NOTHING`,
       args: [search, listed],
     },
     {
-      sql: `UPDATE home_sources SET last_seen_at = ? WHERE last_seen_at < ? AND ${LISTED_KEYS}`,
-      args: [observedAt, observedAt, JSON.stringify(unread)],
+      sql: `UPDATE home_sources SET last_seen_at = ? WHERE last_seen_at < ? AND ${UNREAD_OFFERS}`,
+      args: [observedAt, observedAt, JSON.stringify(unread), search],
     },
   ];
 }

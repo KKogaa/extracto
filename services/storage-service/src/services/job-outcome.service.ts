@@ -4,10 +4,9 @@ import type { TursoHomeStore } from '../turso/home-store';
 import type { TursoProductStore } from '../turso/product-store';
 import type { CollectionPage, FetchResult, PageRequest, StoredJob } from '../types';
 import type { ListingGallery } from '../types/listing-photos.types';
-import type { ListingKey } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import { firstPageAgain } from './collection-completeness';
-import type { RejectionReason } from './listing-normalizer';
+import { keyOfListing, type RejectionReason } from './listing-normalizer';
 import type { GalleryPage, ListingPhotosService } from './listing-photos.service';
 import { hasNextPage, isFirstPageAddress, isPageOfSearch } from './next-page';
 import { logJobOutcome, type JobOutcome } from './outcome-log';
@@ -237,7 +236,7 @@ export class JobOutcomeService {
     const unidentified = rejections.find(({ reason }) => UNIDENTIFIED_LISTING.has(reason));
     const page: PageListings = {
       problem: errors ?? (unidentified ? `${unidentified.count} listings with ${unidentified.reason}` : null),
-      listings: [...listings.map(({ domain, listingId }): ListingKey => [domain, listingId]), ...unread],
+      listings: [...listings.map(keyOfListing), ...unread],
       unread,
     };
 

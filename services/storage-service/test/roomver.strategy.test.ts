@@ -135,7 +135,7 @@ test('skips a card of someone looking for a room', () => {
     const { listings, unread } = extract(DISTRICT_PAGE.replace('Habitación amoblada inventada', title), DISTRICT);
 
     assert.deepEqual(listings.map(({ listingId }) => listingId), ['1235'], title);
-    assert.deepEqual(unread, [['roomver.com', '1234']], title);
+    assert.deepEqual(unread, [['roomver.com', '1234', 'other']], title);
   }
 });
 
@@ -144,7 +144,7 @@ test('leaves out a card whose price is not in soles a month', () => {
     const { listings, unread } = extract(DISTRICT_PAGE.replace(stated, other), DISTRICT);
 
     assert.deepEqual(listings.map(({ listingId }) => listingId), ['1235']);
-    assert.deepEqual(unread, [['roomver.com', '1234']]);
+    assert.deepEqual(unread, [['roomver.com', '1234', 'rent']]);
   }
 });
 

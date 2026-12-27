@@ -15,7 +15,7 @@ const day = (offset: number) => new Date(Date.now() + offset * DAY_MS).toISOStri
 const allowed = () => true;
 const urlOf = (name: string) => `https://photos.example.com/${name}.jpg`;
 const photosOf = (listingId: string, ...names: string[]): ListingPhotos => ({
-  listing: [SITE, listingId],
+  listing: [SITE, listingId, 'rent'],
   photos: names.map((name) => ({ key: name, url: urlOf(name) })),
 });
 
@@ -28,12 +28,12 @@ async function setUp(t: TestContext) {
       sql: `INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`,
       args: Object.values(row),
     });
-  const addLink = async (code: string, listingId = code) => {
+  const addLink = async (code: string, listingId = code, operation = 'rent') => {
     const seen = { active: 1, first_seen_at: SEEN.toISOString(), last_seen_at: SEEN.toISOString() };
     await client.execute({
       sql: `INSERT INTO homes (home_id, operation, property_type, price_amount, price_currency, rental_unit, active, first_seen_at, last_seen_at)
-        VALUES (?, 'rent', 'apartment', 2500, 'PEN', 'whole_home', 1, ?, ?) ON CONFLICT DO NOTHING`,
-      args: [code, seen.first_seen_at, seen.last_seen_at],
+        VALUES (?, ?, 'apartment', 2500, 'PEN', 'whole_home', 1, ?, ?) ON CONFLICT DO NOTHING`,
+      args: [code, operation, seen.first_seen_at, seen.last_seen_at],
     });
     await insert('home_sources', { domain: SITE, listing_id: listingId, home_id: code, url: `${SEARCH}/${listingId}`, ...seen });
   };
@@ -224,4 +224,38 @@ test('the photos of a home are read by its code, and an unknown code gives none'
     shown: [],
   });
   assert.equal(await store.photosOfHome('nowhere'), null);
+});
+
+const saleOf = (photos: ListingPhotos): ListingPhotos => ({ ...photos, listing: [SITE, photos.listing[1], 'sale'] });
+
+test('the rental and the sale of one advert keep their own photos', async (t) => {
+  const { store, addLink, rows } = await setUp(t);
+  await addLink('sold', 'sale:a', 'sale');
+
+  await store.save([photosOf('a', 'one'), saleOf(photosOf('a', 'two'))], SEEN, allowed);
+  await store.save([saleOf(photosOf('a', 'three'))], SEEN, allowed);
+
+  assert.deepEqual(await rows(), ['a1 one', 'sale:a1 three']);
+});
+
+test('what is taken down from one offer of an advert stays away from its other offers, also later ones', async (t) => {
+  for (const takesHome of [true, false]) {
+    const { store, addLink, rows } = await setUp(t);
+    await addLink('sold', 'sale:b', 'sale');
+    await store.save(
+      [photosOf('a', 'one'), photosOf('b', 'one', 'two'), saleOf(photosOf('b', 'one', 'two'))],
+      SEEN,
+      allowed,
+    );
+    for (const code of ['a', 'b']) {
+      if (takesHome) await store.takeDownHome(code, new Date());
+      else await store.takeDownPhoto(code, urlOf('one'), new Date());
+    }
+    assert.deepEqual(await rows(), takesHome ? [] : ['b2 two', 'sale:b2 two']);
+
+    await addLink('sold-later', 'sale:a', 'sale');
+    await store.save([saleOf(photosOf('a', 'one', 'two')), saleOf(photosOf('b', 'one', 'two'))], SEEN, allowed);
+
+    assert.deepEqual(await rows(), takesHome ? [] : ['b2 two', 'sale:a1 two', 'sale:b2 two']);
+  }
 });

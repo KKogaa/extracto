@@ -10,7 +10,7 @@ import {
 import { hasConfirmedNextLinks } from '../src/services/next-page';
 import type { ListingKey } from '../src/types/real-estate.types';
 
-const listing = (id: number): ListingKey => ['one.example.test', String(id)];
+const listing = (id: number): ListingKey => ['one.example.test', String(id), 'rent'];
 const page = (number: number, facts: Partial<PageRecord> = {}): PageRecord => ({
   page: number,
   problem: null,

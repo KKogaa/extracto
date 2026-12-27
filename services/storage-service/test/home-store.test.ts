@@ -109,8 +109,9 @@ async function delistUnseenSince(t: TestContext, client: Client, day: number) {
     minFailedInARow: 2,
     confirmedNextLinkHosts: ['urbania.pe'],
   });
-  const listings = (await linkRows(client)).map(({ domain, listing_id }) => [domain, listing_id] as ListingKey);
-  const pages = [listings, [['one.example.test', 'on the last page'] as ListingKey], []];
+  const offers = await rowsOf(client, 'SELECT domain, advert_id, operation FROM home_sources JOIN homes USING (home_id)');
+  const listings = offers.map((offer) => Object.values(offer) as ListingKey);
+  const pages = [listings, [['one.example.test', 'on the last page', 'rent'] as ListingKey], []];
   const readings = [0, 1, 2].flatMap((minute) => {
     const startedAt = new Date(at(day).getTime() + minute * 60_000);
     return pages.map((seen, index) => ({
@@ -525,4 +526,81 @@ test('stores the readable address for whole homes and rooms, keeps it on silence
   const after = await homeRows(client);
   const reprocessed = after.find(({ home_id }) => home_id === 'home-3');
   assert.deepEqual([reprocessed?.address, reprocessed?.address_key], ['Ca. Relleno 9', 'other-key']);
+});
+
+const forSale = (facts: Partial<RealEstateListing> = {}) => flat({ operation: 'sale', ...asking(400_000), ...facts });
+const offerRows = (client: Client) =>
+  rowsOf(
+    client,
+    `SELECT homes.home_id, operation, advert_id, home_sources.price_amount, homes.last_seen_at
+      FROM homes JOIN home_sources USING (home_id) ORDER BY homes.home_id`,
+  );
+
+test('an advert found for rent and for sale is two offers, each with its own price and history', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+  const rental = await allRows(client);
+
+  await store.saveListings([forSale()], at(2));
+
+  const [homes, links, prices] = await allRows(client);
+  assert.deepEqual([[homes[0]], [links[0]], [prices[0]]], rental);
+  await store.saveListings([forSale(asking(390_000))], at(3));
+  await store.saveListings([flat(asking(1600))], at(4));
+
+  assert.deepEqual(await offerRows(client), [
+    { home_id: 'home-1', operation: 'rent', advert_id: '900000001', price_amount: 1600, last_seen_at: seen(4) },
+    { home_id: 'home-2', operation: 'sale', advert_id: '900000001', price_amount: 390_000, last_seen_at: seen(3) },
+  ]);
+  assert.deepEqual(
+    (await priceRows(client)).map(({ home_id, amount }) => [home_id, amount]),
+    [['home-1', 1500], ['home-1', 1600], ['home-2', 400_000], ['home-2', 390_000]],
+  );
+});
+
+test('both offers of an advert can come on one page, whichever is first', async (t) => {
+  for (const page of [[flat(), forSale()], [forSale(), flat()]]) {
+    const { client, store } = await emptyStore(t);
+
+    await store.saveListings(page, at(1));
+    await store.saveListings(page, at(2));
+
+    assert.deepEqual(
+      (await offerRows(client)).map(({ operation, advert_id, price_amount }) => [operation, advert_id, price_amount]),
+      page.map(({ operation, listingId, price }) => [operation, listingId, price?.amount]),
+    );
+  }
+});
+
+test('an advert whose operation is unclear leaves its rental as it was', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat()], at(1));
+  const [rental] = await homeRows(client);
+
+  await store.saveListings([flat({ operation: 'other', ...asking(400_000) })], at(2));
+
+  assert.deepEqual((await homeRows(client))[0], rental);
+  assert.deepEqual((await offerRows(client)).map(({ operation }) => operation), ['rent', 'other']);
+});
+
+test('a rental and a sale of the same home on two sites are two homes', async (t) => {
+  const { client, store } = await emptyStore(t);
+
+  await store.saveListings([flat()], at(1));
+  await store.saveListings([elsewhere({ operation: 'sale' })], at(2));
+
+  assert.deepEqual(await linksOfHomes(client), [['home-1', '900000001'], ['home-2', '800000001']]);
+});
+
+test('correcting a page changes only the offer of its own operation', async (t) => {
+  const { client, store } = await emptyStore(t);
+  await store.saveListings([flat(), forSale()], at(1));
+  const [rental] = await homeRows(client);
+
+  await store.correctListings([forSale({ bedrooms: 4, ...asking(410_000) })], at(1));
+
+  const [unchanged, sale] = await homeRows(client);
+  assert.deepEqual(unchanged, rental);
+  assert.deepEqual([sale.bedrooms, sale.price_amount], [4, 410_000]);
+  assert.deepEqual((await priceRows(client)).map(({ amount }) => amount), [1500, 410_000]);
 });

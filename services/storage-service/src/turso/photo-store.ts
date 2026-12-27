@@ -1,7 +1,7 @@
 import type { Client, InStatement, Row } from '@libsql/client';
 import { hasPhotos } from '../services/photo-counts';
 import type { ListingPhotos, Photo } from '../types/listing-photos.types';
-import type { ListingKey } from '../types/real-estate.types';
+import { LISTED_OFFERS } from './listed-offers';
 
 export interface StoredPhoto {
   source: string;
@@ -13,11 +13,21 @@ export interface HomePhotos {
   shown: (StoredPhoto & { position: number })[];
 }
 
+interface StoredOffer {
+  domain: string;
+  storedId: string;
+  photos: Photo[];
+}
+
 const WHOLE_LISTING = '';
 
-const LISTED_KEYS = '(domain, listing_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
+const LINKS_OF_HOME = `(domain, listing_id) IN (
+  SELECT offer.domain, offer.listing_id FROM home_sources link JOIN home_sources offer USING (domain, advert_id)
+  WHERE link.home_id = :code)`;
 
-const LINKS_OF_HOME = '(domain, listing_id) IN (SELECT domain, listing_id FROM home_sources WHERE home_id = :code)';
+const TAKEN_DOWN = `SELECT offer.domain, offer.listing_id, photo_key FROM photo_takedowns
+  JOIN home_sources link USING (domain, listing_id)
+  JOIN home_sources offer ON offer.domain = link.domain AND offer.advert_id = link.advert_id`;
 
 const KEY_OF_PHOTO = `SELECT photo_key FROM listing_photos WHERE url = :url AND ${LINKS_OF_HOME}`;
 
@@ -35,7 +45,7 @@ const TAKE_DOWN_PHOTO = `WITH
   ON CONFLICT DO NOTHING`;
 
 const DELETE_TAKEN_DOWN = `DELETE FROM listing_photos WHERE ${LINKS_OF_HOME}
-  AND (domain, listing_id, photo_key) IN (SELECT domain, listing_id, photo_key FROM photo_takedowns)`;
+  AND (domain, listing_id, photo_key) IN (${TAKEN_DOWN})`;
 
 const PHOTOS_WITHOUT_PERMISSION = `DELETE FROM listing_photos WHERE NOT EXISTS (
   SELECT 1 FROM home_source_searches f JOIN photo_permissions p USING (search)
@@ -88,8 +98,9 @@ export class TursoPhotoStore {
         [
           {
             sql: `INSERT INTO photo_takedowns (domain, listing_id, photo_key, taken_down_at)
-              SELECT domain, listing_id, ?, ? FROM home_sources WHERE home_id = ? ON CONFLICT DO NOTHING`,
-            args: [WHOLE_LISTING, takenDownAt.toISOString(), code],
+              SELECT domain, listing_id, :wholeListing, :takenDownAt FROM home_sources WHERE ${LINKS_OF_HOME}
+              ON CONFLICT DO NOTHING`,
+            args: { wholeListing: WHOLE_LISTING, takenDownAt: takenDownAt.toISOString(), code },
           },
           { sql: `DELETE FROM listing_photos WHERE ${LINKS_OF_HOME}`, args: { code } },
         ],
@@ -122,60 +133,62 @@ export class TursoPhotoStore {
     const [stored, takedowns] = await this.client.batch(
       [
         {
-          sql: `SELECT domain, listing_id, photo_key, listing_photos.url
-            FROM home_sources LEFT JOIN listing_photos USING (domain, listing_id)
-            WHERE last_seen_at = ? AND ${LISTED_KEYS} ORDER BY position`,
+          sql: `SELECT domain, listing_id, advert_id, operation, photo_key, listing_photos.url
+            FROM home_sources JOIN homes USING (home_id) LEFT JOIN listing_photos USING (domain, listing_id)
+            WHERE home_sources.last_seen_at = ? AND ${LISTED_OFFERS} ORDER BY position`,
           args: [observedAt, listed],
         },
-        { sql: `SELECT domain, listing_id, photo_key FROM photo_takedowns WHERE ${LISTED_KEYS}`, args: [listed] },
+        { sql: `SELECT * FROM (${TAKEN_DOWN}) WHERE ${LISTED_OFFERS}`, args: [listed] },
       ],
       'read',
     );
-    const storedPhotos = groupPhotos(stored.rows);
-    const takenDown = new Set(takedowns.rows.map((row) => keyOf(listingOf(row), String(row.photo_key))));
+    const offers = groupPhotos(stored.rows);
+    const takenDown = new Set(takedowns.rows.map((row) => keyOf(row.domain, row.listing_id, row.photo_key)));
 
-    const changed = photosOfPage
-      .map(({ listing, photos }) => ({ listing, photos: withoutTakenDown(listing, photos, takenDown) }))
-      .filter(({ listing, photos }) => {
-        const before = storedPhotos.get(keyOf(listing));
-        return before !== undefined && !areSamePhotos(before, photos);
-      });
+    const changed = photosOfPage.flatMap(({ listing, photos }) => {
+      const offer = offers.get(keyOf(...listing));
+      if (!offer) return [];
+      const kept = withoutTakenDown(offer, photos, takenDown);
+      return areSamePhotos(offer.photos, kept) ? [] : [{ ...offer, photos: kept }];
+    });
     if (changed.length > 0) await this.client.batch(replacePhotos(changed), 'write');
   }
 }
 
-function replacePhotos(changed: ListingPhotos[]): InStatement[] {
-  const rows = changed.flatMap(({ listing, photos }) =>
-    photos.map(({ key, url }, index) => [...listing, index + 1, key, url]),
+function replacePhotos(changed: StoredOffer[]): InStatement[] {
+  const rows = changed.flatMap(({ domain, storedId, photos }) =>
+    photos.map(({ key, url }, index) => [domain, storedId, index + 1, key, url]),
   );
   return [
     {
-      sql: `DELETE FROM listing_photos WHERE ${LISTED_KEYS}`,
-      args: [JSON.stringify(changed.map(({ listing }) => listing))],
+      sql: `DELETE FROM listing_photos
+        WHERE (domain, listing_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))`,
+      args: [JSON.stringify(changed.map(({ domain, storedId }) => [domain, storedId]))],
     },
     {
       sql: `INSERT INTO listing_photos (domain, listing_id, position, photo_key, url)
         SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4 FROM json_each(?)
-        WHERE (value ->> 0, value ->> 1, value ->> 3) NOT IN (SELECT domain, listing_id, photo_key FROM photo_takedowns)
-          AND (value ->> 0, value ->> 1, ?) NOT IN (SELECT domain, listing_id, photo_key FROM photo_takedowns)`,
+        WHERE (value ->> 0, value ->> 1, value ->> 3) NOT IN (${TAKEN_DOWN})
+          AND (value ->> 0, value ->> 1, ?) NOT IN (${TAKEN_DOWN})`,
       args: [JSON.stringify(rows), WHOLE_LISTING],
     },
   ];
 }
 
-function withoutTakenDown(listing: ListingKey, photos: Photo[], takenDown: Set<string>): Photo[] {
-  if (takenDown.has(keyOf(listing, WHOLE_LISTING))) return [];
-  return photos.filter(({ key }) => !takenDown.has(keyOf(listing, key)));
+function withoutTakenDown({ domain, storedId }: StoredOffer, photos: Photo[], takenDown: Set<string>): Photo[] {
+  if (takenDown.has(keyOf(domain, storedId, WHOLE_LISTING))) return [];
+  return photos.filter(({ key }) => !takenDown.has(keyOf(domain, storedId, key)));
 }
 
-function groupPhotos(rows: Row[]): Map<string, Photo[]> {
-  const photos = new Map<string, Photo[]>();
+function groupPhotos(rows: Row[]): Map<string, StoredOffer> {
+  const offers = new Map<string, StoredOffer>();
   for (const row of rows) {
-    const key = keyOf(listingOf(row));
+    const key = keyOf(row.domain, row.advert_id, row.operation);
     const photo = row.photo_key === null ? [] : [{ key: String(row.photo_key), url: String(row.url) }];
-    photos.set(key, [...(photos.get(key) ?? []), ...photo]);
+    const photos = [...(offers.get(key)?.photos ?? []), ...photo];
+    offers.set(key, { domain: String(row.domain), storedId: String(row.listing_id), photos });
   }
-  return photos;
+  return offers;
 }
 
 function areSamePhotos(some: Photo[], others: Photo[]): boolean {
@@ -183,10 +196,6 @@ function areSamePhotos(some: Photo[], others: Photo[]): boolean {
     some.length === others.length &&
     some.every(({ key, url }, index) => key === others[index].key && url === others[index].url)
   );
-}
-
-function listingOf(row: Row): ListingKey {
-  return [String(row.domain), String(row.listing_id)];
 }
 
 function readStoredPhoto(row: Row): StoredPhoto {

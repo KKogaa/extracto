@@ -66,37 +66,57 @@ export function normalizeListings(candidates: ListingCandidate[]): {
   unread: ListingKey[];
   galleries: ListingGallery[];
 } {
-  const factsById = new Map<string, ListingFacts>();
   const rejected = new Map<RejectionReason, number>();
-  const imagesById = new Map<string, PhotoCandidate[]>();
+  const read: { facts: ListingFacts; photos?: PhotoCandidate[] }[] = [];
 
   for (const candidate of candidates) {
     const facts = readFacts(candidate);
-    if (typeof facts === 'string') {
-      rejected.set(facts, (rejected.get(facts) ?? 0) + 1);
-      continue;
-    }
-    const earlier = factsById.get(facts.listingId);
-    factsById.set(facts.listingId, earlier ? fillMissing(facts, earlier) : facts);
-    if (candidate.photos?.length) imagesById.set(facts.listingId, candidate.photos);
+    if (typeof facts === 'string') rejected.set(facts, (rejected.get(facts) ?? 0) + 1);
+    else read.push({ facts, photos: candidate.photos });
   }
 
-  const joined = [...factsById.values()].map(fillRental).map(fillAddressKey).map(applyRoomRule);
+  const severalOffers = idsWithSeveralOffers(read.map(({ facts }) => facts));
+  const offerOf = ({ listingId, operation }: Pick<RealEstateListing, 'listingId' | 'operation'>) =>
+    severalOffers.has(listingId) ? `${operation}:${listingId}` : listingId;
+  const factsByOffer = new Map<string, ListingFacts>();
+  const imagesByOffer = new Map<string, PhotoCandidate[]>();
+
+  for (const { facts, photos } of read) {
+    const offer = offerOf(facts);
+    const earlier = factsByOffer.get(offer);
+    factsByOffer.set(offer, earlier ? fillMissing(facts, earlier) : facts);
+    if (photos?.length) imagesByOffer.set(offer, photos);
+  }
+
+  const joined = [...factsByOffer.values()].map(fillRental).map(fillAddressKey).map(applyRoomRule);
   const listings = joined.filter(hasMainFact);
-  const unread = joined
-    .filter((listing) => !hasMainFact(listing))
-    .map(({ domain, listingId }): ListingKey => [domain, listingId]);
+  const unread = joined.filter((listing) => !hasMainFact(listing)).map(keyOfListing);
   if (unread.length > 0) rejected.set('no price, area or bedrooms', unread.length);
 
   return {
     listings,
     rejections: [...rejected].map(([reason, count]) => ({ reason, count })),
     unread,
-    galleries: listings.map(({ domain, listingId }) => ({
-      listing: [domain, listingId],
-      images: imagesById.get(listingId) ?? [],
+    galleries: listings.map((listing) => ({
+      listing: keyOfListing(listing),
+      images: imagesByOffer.get(offerOf(listing)) ?? [],
     })),
   };
+}
+
+export function keyOfListing({ domain, listingId, operation }: RealEstateListing): ListingKey {
+  return [domain, listingId, operation];
+}
+
+function idsWithSeveralOffers(listings: ListingFacts[]): Set<string> {
+  const operations = new Map<string, RealEstateListing['operation']>();
+  const several = new Set<string>();
+  for (const { listingId, operation } of listings) {
+    if (operation === 'other') continue;
+    if ((operations.get(listingId) ?? operation) !== operation) several.add(listingId);
+    operations.set(listingId, operation);
+  }
+  return several;
 }
 
 function readFacts(candidate: ListingCandidate): ListingFacts | RejectionReason {

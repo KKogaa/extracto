@@ -6,6 +6,7 @@ import type { RealEstateListing } from '../types/real-estate.types';
 export type OfferFacts = Omit<RealEstateListing, 'listingId' | 'domain' | 'url' | 'cardOnly'>;
 type Price = NonNullable<RealEstateListing['price']>;
 type ListingId = Pick<RealEstateListing, 'domain' | 'listingId'>;
+type OfferId = ListingId & Pick<RealEstateListing, 'operation'>;
 
 interface Sighting {
   active: boolean;
@@ -15,9 +16,13 @@ interface Sighting {
 }
 
 export interface HomeLink extends ListingId, Sighting {
+  storedId: string;
   url: string;
   price: Price | null;
 }
+
+type LinkRow = Pick<HomeLink, 'domain' | 'storedId'>;
+type LinkOrigin = Pick<HomeLink, 'storedId' | 'firstSeenAt'>;
 
 export interface PricePoint extends Price {
   observedAt: string;
@@ -79,16 +84,16 @@ function placeListing(
   observedAt: string,
   newHomeId: () => string,
 ): Home[] {
-  const home = homes.find(({ links }) => links.some((link) => isSameListing(link, listing)));
+  const home = homeOffering(listing, homes);
   const known = home?.links.find((link) => isSameListing(link, listing));
   if (known && known.lastSeenAt >= observedAt) return [];
 
-  const firstSeenAt = known?.firstSeenAt ?? observedAt;
+  const origin = known ?? newOrigin(listing, homes, observedAt);
   const sighted = listing.cardOnly ? addToStored(listing, home, known) : listing;
-  if (home && !mustLeave(home, sighted)) return [collect(home, sighted, firstSeenAt, observedAt)];
+  if (home && !mustLeave(home, sighted)) return [collect(home, sighted, origin, observedAt)];
 
   const match = findHome(sighted, homes) ?? emptyHome(newHomeId(), sighted, observedAt);
-  const joined = collect(match, sighted, firstSeenAt, observedAt);
+  const joined = collect(match, sighted, origin, observedAt);
   return home ? [{ ...home, links: linksWithout(home, listing) }, joined] : [joined];
 }
 
@@ -98,9 +103,12 @@ function correctListing(
   observedAt: string,
   newHomeId: () => string,
 ): Home[] {
-  const home = homes.find(({ links }) => links.some((link) => isSameListing(link, listing)));
+  const home = homeOffering(listing, homes);
   const known = home?.links.find((link) => isSameListing(link, listing));
-  if (!home || !known) return [collect(emptyHome(newHomeId(), listing, observedAt), listing, observedAt, observedAt)];
+  if (!home || !known) {
+    const origin = newOrigin(listing, homes, observedAt);
+    return [collect(emptyHome(newHomeId(), listing, observedAt), listing, origin, observedAt)];
+  }
   if (known.lastSeenAt !== observedAt) return [];
 
   const sighted = listing.cardOnly ? addToStored(listing, home, known) : listing;
@@ -136,6 +144,17 @@ function correctListing(
   ];
 }
 
+function homeOffering(offer: OfferId, homes: Home[]): Home | undefined {
+  return homes.find(
+    ({ operation, links }) => operation === offer.operation && links.some((link) => isSameListing(link, offer)),
+  );
+}
+
+function newOrigin({ domain, listingId, operation }: OfferId, homes: Home[], firstSeenAt: string): LinkOrigin {
+  const isTaken = homes.some(({ links }) => links.some((link) => isSameRow(link, { domain, storedId: listingId })));
+  return { storedId: isTaken ? `${operation}:${listingId}` : listingId, firstSeenAt };
+}
+
 function addToStored(card: RealEstateListing, home?: Home, known?: HomeLink): RealEstateListing {
   const price = card.price ?? known?.price ?? null;
   if (!home || !statesRental(home)) return { ...card, price };
@@ -163,10 +182,15 @@ function emptyHome(homeId: string, listing: RealEstateListing, observedAt: strin
   };
 }
 
-function collect(home: Home, listing: RealEstateListing, firstSeenAt: string, observedAt: string): Home {
+function collect(
+  home: Home,
+  listing: RealEstateListing,
+  { storedId, firstSeenAt }: LinkOrigin,
+  observedAt: string,
+): Home {
   const { domain, listingId, url, price } = listing;
   const seen = { active: true, delistedAt: null, lastSeenAt: observedAt };
-  const link: HomeLink = { domain, listingId, url, price, firstSeenAt, ...seen };
+  const link: HomeLink = { domain, listingId, storedId, url, price, firstSeenAt, ...seen };
   const others = linksWithout(home, listing);
   const active = [...others.filter((other) => other.active), link].sort(bySeen);
   const leads = active[0] === link;
@@ -208,7 +232,6 @@ function fillMissing(preferred: OfferFacts, other: OfferFacts): OfferFacts {
   return {
     ...other,
     ...stated,
-    operation: preferred.operation === 'other' ? other.operation : preferred.operation,
     propertyType: preferred.propertyType === 'other' ? other.propertyType : preferred.propertyType,
     rentalUnit,
     roommateOption,
@@ -260,6 +283,10 @@ function isSameListing(a: ListingId, b: ListingId): boolean {
   return a.domain === b.domain && a.listingId === b.listingId;
 }
 
+function isSameRow(a: LinkRow, b: LinkRow): boolean {
+  return a.domain === b.domain && a.storedId === b.storedId;
+}
+
 function factsOf({ listingId, domain, url, cardOnly, ...facts }: RealEstateListing): OfferFacts {
   return facts;
 }
@@ -276,7 +303,7 @@ function compare(before: Home[], after: Home[]): HomeWrites {
     .flatMap(({ homeId, links }) => links.map((link) => ({ homeId, link })))
     .filter(({ link }) => !storedLinks.includes(link))
     .map(({ homeId, link }) => ({ ...link, homeId }));
-  const isStored = (link: HomeLink) => storedLinks.some((stored) => isSameListing(stored, link));
+  const isStored = (link: HomeLink) => storedLinks.some((stored) => isSameRow(stored, link));
 
   return {
     newHomes: changed.filter(({ homeId }) => !storedHomes.has(homeId)),

@@ -18,7 +18,8 @@ const SEQUENTIAL_RUN = { hasNextPages: true, isRefused: false };
 const SEARCH = 'https://one.example.test/search';
 const OTHER_SEARCH = 'https://one.example.test/other-search';
 const at = (day: number, hour = 0) => new Date(Date.UTC(2026, 0, day, hour));
-const key = (id: string): ListingKey => ['one.example.test', id];
+const key = (id: string): ListingKey => ['one.example.test', id, 'rent'];
+const saleKey = (id: string): ListingKey => ['one.example.test', id, 'sale'];
 const reading = (ids: string[], facts: Partial<PageReading> = {}): PageReading => ({
   problem: null,
   listings: ids.map(key),
@@ -35,9 +36,10 @@ async function setUp(t: TestContext) {
   const homes = new TursoHomeStore(client);
   const collections = new TursoCollectionStore(client, COLLECTION_SETTINGS);
 
-  const save = (ids: string[], day: number) => {
+  const save = (ids: string[], day: number, operation = 'rent') => {
     const adverts = ids.map((listingId) => ({
       listingId,
+      operation,
       domain: 'one.example.test',
       url: `https://one.example.test/${listingId}`,
       price: { amount: 1500, currency: 'PEN' },
@@ -355,4 +357,53 @@ test('the photo counts of a page are kept once per page, also after its collecti
 
   const [[kept]] = await rows('SELECT photo_counts FROM collections');
   assert.deepEqual(JSON.parse(String(kept)), { 1: { ...counts, kept: 5 }, 2: { allowed: false } });
+});
+
+test('when only the sale offer of an advert disappears, its rental stays active', async (t) => {
+  const { save, run, collect, rows } = await setUp(t);
+  const active = () =>
+    rows('SELECT operation, advert_id FROM home_sources JOIN homes USING (home_id) WHERE home_sources.active = 1 ORDER BY 1, 2');
+  await collect(1, ['a', 'b']);
+  await save(['a', 'b'], 1, 'sale');
+  await run(OTHER_SEARCH, 1, reading([], { listings: [saleKey('a'), saleKey('b')] }));
+
+  for (const day of [2, 3, 4]) {
+    await collect(day, ['a', 'b']);
+    await save(['b'], day, 'sale');
+    await run(OTHER_SEARCH, day, reading([], { listings: [saleKey('b')] }));
+  }
+
+  assert.deepEqual(await active(), [['rent', 'a'], ['rent', 'b'], ['sale', 'b']]);
+});
+
+test('an unreadable sale card keeps only the sale offer of its advert active', async (t) => {
+  const { save, run, rows } = await setUp(t);
+  await save(['a'], 1);
+  await save(['a'], 1, 'sale');
+
+  await run(SEARCH, 2, reading([], { listings: [saleKey('a')], unread: [saleKey('a')] }));
+
+  assert.deepEqual(
+    await rows('SELECT operation, home_sources.last_seen_at FROM home_sources JOIN homes USING (home_id) ORDER BY 1'),
+    [['rent', at(1, 1).toISOString()], ['sale', at(2, 1).toISOString()]],
+  );
+});
+
+test('an unreadable card that states no operation keeps active the offer its own search has shown', async (t) => {
+  const { save, run, collect, rows } = await setUp(t);
+  await collect(1, ['a', 'b']);
+  await save(['a'], 1, 'sale');
+  await run(OTHER_SEARCH, 1, reading([], { listings: [saleKey('a')] }));
+  const unclear: ListingKey = ['one.example.test', 'a', 'other'];
+
+  for (const day of [2, 3, 4]) {
+    await save(['b'], day);
+    await run(SEARCH, day, reading(['b'], { listings: [key('b'), unclear], unread: [unclear] }));
+    await run(OTHER_SEARCH, day, reading([], { listings: [saleKey('c')] }));
+  }
+
+  assert.deepEqual(
+    await rows('SELECT operation, advert_id FROM home_sources JOIN homes USING (home_id) WHERE home_sources.active = 1 ORDER BY 2'),
+    [['rent', 'a'], ['rent', 'b']],
+  );
 });

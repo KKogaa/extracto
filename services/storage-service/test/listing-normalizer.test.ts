@@ -56,7 +56,7 @@ test('leaves every fact that is not stated missing', () => {
     ],
     rejections: [],
     unread: [],
-    galleries: [{ listing: ['urbania.pe', '900000001'], images: [] }],
+    galleries: [{ listing: ['urbania.pe', '900000001', 'other'], images: [] }],
   });
 });
 
@@ -158,8 +158,23 @@ test('hands the photos over beside the listing, from the last card that has some
     candidate({ listingId: '900000002', price: undefined, photos: images('rejected') }),
   ]);
 
-  assert.deepEqual(galleries, [{ listing: ['urbania.pe', '900000001'], images: images('last') }]);
+  assert.deepEqual(galleries, [{ listing: ['urbania.pe', '900000001', 'other'], images: images('last') }]);
   assert.deepEqual(listings, [normalize({})]);
+});
+
+test('an advert offered both ways on one page is two listings that share no price or photo', () => {
+  const photos = [{ sizes: [{ url: 'https://images.example.test/rental.jpg' }] }];
+  const { listings, galleries } = normalizeListings([
+    candidate({ operation: 'rent', price: { amount: 1500, currency: 'PEN' }, photos }),
+    candidate({ operation: 'sale', price: undefined, areaM2: 60 }),
+    candidate({ operation: undefined, price: { amount: 900, currency: 'PEN' } }),
+  ]);
+
+  assert.deepEqual(
+    listings.map(({ operation, price }) => [operation, price?.amount]),
+    [['rent', 1500], ['sale', undefined], ['other', 900]],
+  );
+  assert.deepEqual(galleries.map(({ images }) => images), [photos, [], []]);
 });
 
 test('keeps the address for rooms and unknown kinds without creating an address key', () => {
@@ -426,7 +441,7 @@ test('rejects a room left with no main fact after the room rule', () => {
   assert.deepEqual(normalizeListings([room]), {
     listings: [],
     rejections: [{ reason: 'no price, area or bedrooms', count: 1 }],
-    unread: [['urbania.pe', '900000001']],
+    unread: [['urbania.pe', '900000001', 'other']],
     galleries: [],
   });
   assert.equal(normalizeListings([{ ...room, roomAreaM2: 12 }]).listings[0].areaM2, 12);
