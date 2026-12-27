@@ -206,13 +206,13 @@ test('keeps the advertiser out of the listing, the rejections and the log', () =
 });
 
 test('the parser has a version', () => {
-  assert.equal(new RoommatesPeruStrategy().version, 3);
+  assert.equal(new RoommatesPeruStrategy().version, 4);
 });
 
-test('takes the photos above the text of the card and no icon', () => {
+test('takes the photos of the carousel of the card, lazy ones too, and no other picture', () => {
   const withPhotos = SEARCH_PAGE.replace(
     '<div class="bd">',
-    '<div><img src="/fotos/1.jpg"><img src="/fotos/2.jpg"></div><div class="bd"><img src="/iconos/anunciante.jpg">',
+    '<div class="ph car"><div class="trk"><div class="csl"><img src="/fotos/1.jpg"></div><div class="csl"><img src="data:image/gif;base64,AA" data-src="/fotos/2.jpg"></div></div><img src="/iconos/flecha.png"></div><div class="bd"><img src="/iconos/anunciante.jpg">',
   );
   const { galleries } = extract(withPhotos, SEARCH);
 

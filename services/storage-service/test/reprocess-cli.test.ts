@@ -69,7 +69,7 @@ test('knownSiteVersions includes every scheduled real-estate and product site', 
     'roomver.com',
     'urbania.pe',
   ]);
-  assert.equal(sites.get('properati.com.pe'), 6);
+  assert.equal(sites.get('properati.com.pe'), 7);
 });
 
 test('unknown site or bad arguments fail before touching MongoDB', async () => {
@@ -91,7 +91,7 @@ test('--dry-run prints counts by state and parser version and changes nothing', 
   await seed(fake.raw, fake.store, 'a', 'https://www.properati.com.pe/a', 'completed', 1);
   await seed(fake.raw, fake.store, 'b', 'https://www.properati.com.pe/b', 'completed', 1);
   await seed(fake.raw, fake.store, 'c', 'https://www.properati.com.pe/c', 'needs_review', 1);
-  await seed(fake.raw, fake.store, 'd', 'https://www.properati.com.pe/d', 'completed', 6);
+  await seed(fake.raw, fake.store, 'd', 'https://www.properati.com.pe/d', 'completed', 7);
   await seed(fake.raw, fake.store, 'e', 'https://www.properati.com.pe/e', 'failed', null);
   await seed(fake.raw, fake.store, 'f', 'https://www.properati.com.pe/f', 'waiting', 1);
   await seed(fake.raw, fake.store, 'g', 'https://urbania.pe/g', 'completed', 1);
@@ -102,7 +102,7 @@ test('--dry-run prints counts by state and parser version and changes nothing', 
   assert.equal(fake.updateManyCalls(), 0);
   assert.equal(fake.isClosed(), true);
   assert.deepEqual(lines, [
-    'properati.com.pe (current parser version: 6, dry run)',
+    'properati.com.pe (current parser version: 7, dry run)',
     'completed, parser version 1: 2',
     'needs_review, parser version 1: 1',
     'Total: 3 pages would be marked for reprocessing (nothing changed).',
@@ -126,7 +126,7 @@ test('without --all, marks only older parser versions of the named site', async 
   await seed(fake.raw, fake.store, 'old-ok', 'https://www.properati.com.pe/1', 'completed', 1);
   await seed(fake.raw, fake.store, 'old-review', 'https://properati.com.pe/2', 'needs_review', 1);
   await seed(fake.raw, fake.store, 'old-fail', 'https://www.properati.com.pe/3', 'failed', 1);
-  await seed(fake.raw, fake.store, 'current', 'https://www.properati.com.pe/4', 'completed', 6);
+  await seed(fake.raw, fake.store, 'current', 'https://www.properati.com.pe/4', 'completed', 7);
   await seed(fake.raw, fake.store, 'null-ver', 'https://www.properati.com.pe/5', 'failed', null);
   await seed(fake.raw, fake.store, 'waiting', 'https://www.properati.com.pe/6', 'waiting', 1);
   await seed(fake.raw, fake.store, 'other-site', 'https://urbania.pe/1', 'completed', 1);
@@ -136,7 +136,7 @@ test('without --all, marks only older parser versions of the named site', async 
 
   assert.equal(fake.isClosed(), true);
   assert.deepEqual(lines, [
-    'properati.com.pe (current parser version: 6)',
+    'properati.com.pe (current parser version: 7)',
     'completed, parser version 1: 1',
     'needs_review, parser version 1: 1',
     'failed, parser version 1: 1',
@@ -159,7 +159,7 @@ test('without --all, marks only older parser versions of the named site', async 
 test('with --all, marks current version and unversioned processed pages too', async () => {
   const fake = makeFakeStore();
   await seed(fake.raw, fake.store, 'old-ok', 'https://www.properati.com.pe/1', 'completed', 1);
-  await seed(fake.raw, fake.store, 'current', 'https://www.properati.com.pe/2', 'completed', 6);
+  await seed(fake.raw, fake.store, 'current', 'https://www.properati.com.pe/2', 'completed', 7);
   await seed(fake.raw, fake.store, 'null-ver', 'https://www.properati.com.pe/3', 'failed', null);
   await seed(fake.raw, fake.store, 'waiting', 'https://www.properati.com.pe/4', 'waiting', 1);
   await seed(fake.raw, fake.store, 'other-site', 'https://urbania.pe/1', 'completed', 1);
@@ -167,9 +167,9 @@ test('with --all, marks current version and unversioned processed pages too', as
   const lines: string[] = [];
   await runReprocessCli(['properati.com.pe', '--all', '--dry-run'], MONGO, () => fake.wrapped, (line) => lines.push(line));
   assert.deepEqual(lines, [
-    'properati.com.pe (current parser version: 6, dry run)',
+    'properati.com.pe (current parser version: 7, dry run)',
     'completed, parser version 1: 1',
-    'completed, parser version 6: 1',
+    'completed, parser version 7: 1',
     'failed, parser version none: 1',
     'Total: 3 pages would be marked for reprocessing (nothing changed).',
   ]);

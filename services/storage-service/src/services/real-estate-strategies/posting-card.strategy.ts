@@ -29,7 +29,8 @@ const PARKING = /^(\d+)\s*(?:estac|coch|garage|parking)/i;
 
 const MANY_HOMES = 'DEVELOPMENT';
 export const POSTING_CARD_SELECTOR = 'div[data-to-posting]';
-const GALLERY_SELECTOR = '[data-qa="POSTING_CARD_GALLERY"] img';
+const GALLERY_SELECTOR = '[data-qa="POSTING_CARD_GALLERY"] img, .multimediaGallery img';
+const GALLERY_CONTROL_SELECTOR = 'button img';
 
 const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
 const ANY_PROPERTY = /\bpropiedades\b/;
@@ -95,7 +96,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
     readonly domain: string,
   ) {}
 
-  readonly version = 5;
+  readonly version = 6;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -171,7 +172,7 @@ export class PostingCardStrategy implements ExtractionStrategy {
       title: entity?.name,
       description: textOf('[data-qa="POSTING_CARD_DESCRIPTION"]'),
       photos: [
-        ...readGallery($, card.find(GALLERY_SELECTOR), search.pageUrl),
+        ...readGallery($, card.find(GALLERY_SELECTOR).not(GALLERY_CONTROL_SELECTOR), search.pageUrl),
         ...readStructuredImages(entity?.image, search.pageUrl),
       ],
     };

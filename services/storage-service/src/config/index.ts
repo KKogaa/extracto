@@ -49,12 +49,12 @@ export const CONFIG = {
     maxPerListing: 50,
     maxUrlLength: 2048,
     hosts: {
-      'urbania.pe': [],
-      'adondevivir.com': [],
-      'properati.com.pe': [],
+      'urbania.pe': ['img10.naventcdn.com'],
+      'adondevivir.com': ['img10.naventcdn.com'],
+      'properati.com.pe': ['img.properati.com', 'images.proppit.com', 'multimedia.properati.com'],
       'nexoinmobiliario.pe': [],
-      'roommatesperu.com': [],
-      'roomver.com': [],
+      'roommatesperu.com': ['roommatesperu.com'],
+      'roomver.com': ['www.roomver.com'],
     } as Record<string, string[]>,
   },
   telegramAlert: {

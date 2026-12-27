@@ -25,6 +25,7 @@ const ACCENTED_DISTRICTS = new Map([
 const PERSON_LOOKING = 'personas buscando habitacion';
 const COUNTRY = 'peru';
 export const ROOMVER_CARD_SELECTOR = 'div.property-item';
+const GALLERY_SELECTOR = '.item-media a.hover-effect > img';
 
 const PRIVATE_ROOM: Kind = { rentalUnit: 'private_room', roommateOption: true, propertyType: 'other' };
 const APARTMENT: Kind = { rentalUnit: 'whole_home', roommateOption: false, propertyType: 'apartment' };
@@ -50,7 +51,7 @@ const UNKNOWN_KIND: Kind = {
 export class RoomverStrategy implements ExtractionStrategy {
   readonly name = 'Roomver';
   readonly domain = 'roomver.com';
-  readonly version = 3;
+  readonly version = 4;
 
   extract(html: string, url: string): ListingCandidate[] {
     const { origin, pathname } = new URL(url);
@@ -104,7 +105,7 @@ export class RoomverStrategy implements ExtractionStrategy {
           district: districtOf(address, districtSlug),
           address,
           title,
-          photos: readGallery($, card.find('.item-media img').not('.item-user-info img'), pageUrl),
+          photos: readGallery($, card.find(GALLERY_SELECTOR), pageUrl),
         };
       });
   }

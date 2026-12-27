@@ -23,7 +23,8 @@ const BEDROOMS = /^(\d+) dormitorios?$/i;
 const PROJECT = /^proyecto$/i;
 const PROJECT_TITLE = /^lima,/i;
 export const PROPERATI_CARD_SELECTOR = 'article.snippet';
-const GALLERY_SELECTOR = '[data-test="snippet__image"] img, img[data-test="snippet__image"]';
+const GALLERY_SELECTOR = '.gallery-swiper-container img';
+const GALLERY_COPY_SELECTOR = '.swiper-slide-duplicate img';
 const districtSet = (names: string[]) => new Set(names.map(plain));
 const CALLAO_DISTRICTS = districtSet([
   'Bellavista', 'Callao', 'Callao Cercado', 'Cercado del Callao', 'Carmen de la Legua',
@@ -55,7 +56,7 @@ const DISTRICTS_IN_LIMA = new Map<string, ReadonlySet<string>>([
 export class ProperatiStrategy implements ExtractionStrategy {
   readonly name = 'Properati';
   readonly domain = 'properati.com.pe';
-  readonly version = 6;
+  readonly version = 7;
 
   extract(html: string, url: string): ListingCandidate[] {
     const $ = load(html);
@@ -105,7 +106,7 @@ export class ProperatiStrategy implements ExtractionStrategy {
       district: districtOf(factOf('snippet__location')),
       category: kind,
       title,
-      photos: readGallery($, card.find(GALLERY_SELECTOR), pageUrl),
+      photos: readGallery($, card.find(GALLERY_SELECTOR).not(GALLERY_COPY_SELECTOR), pageUrl),
     };
   }
 }
