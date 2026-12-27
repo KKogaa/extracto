@@ -20,9 +20,9 @@ Times are America/Lima.
 
 | Schedule | What it collects | Starts | Searches × pages | Longest run | Default |
 |---|---|---|---|---|---|
-| `urbania-lima-24h` | Rentals of every type, by district | 0:00 | 43 × 10 | 3 h 57 min | on |
+| `urbania-lima-24h` | Apartment, house and room rentals, by district | 0:00 | 43 × 10 | 3 h 57 min | on |
 | `adondevivir-lima-24h` | Apartment rentals, by district | 5:00 | 43 × 10 | 3 h 57 min | on |
-| `properati-lima-24h` | Rentals of every type, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
+| `properati-lima-24h` | Apartment, house and room rentals, by district | 10:00 | 43 × 10 | 3 h 57 min | on |
 | `roomver-lima-24h` | Room rentals, by district | 15:00 | 27 × 10 | 2 h 29 min | on |
 | `roommatesperu-lima-12h` | Room rentals in Lima and Callao: the `/buscar` page, which lists them all | 9:00, 21:00 | 1 × 1 | 1 min | on |
 | `nexoinmobiliario-lima-12h` | New apartments **for sale**, by district: the site has no rentals | 9:15, 21:15 | 30 × 1 | 17 min | off |
@@ -53,7 +53,9 @@ only has projects for sale. To turn a plan on, set `"enabled": true` in its file
 `test/schedules.test.ts`, which lists the enabled plans.
 
 43 is every district of Lima province. Roomver and Nexo Inmobiliario have only the districts
-whose page was found. The addresses come from a web search. On 2026-12-25 one live page each of
+whose page was found. The addresses come from a web search. Urbania and Properati leave out
+offices, shops and land: their combined searches were each opened once, for Miraflores, on
+2026-12-26. On 2026-12-25 one live page each of
 the Urbania (29 of 30 cards saved), Adondevivir (29 of 30), Properati (30 of 32) and RoommatesPeru
 (11 of 11) plans was run on the Pi, and on 2026-12-26 one Roomver district page (9 of 9). No page
 past the first has been checked card by card (for all but Roomver, pages 2 to 10 are untested), and
@@ -69,7 +71,7 @@ to every page of these plans until you add one for its site.
 
 | Schedule | `source` | `collect`, one entry per district |
 |---|---|---|
-| `urbania-lima-24h` | `urbania.pe` | `/buscar/alquiler-de-propiedades-en-<district>--lima--lima` |
+| `urbania-lima-24h` | `urbania.pe` | `/buscar/alquiler-de-casas-o-departamentos-o-habitaciones-en-<district>--lima--lima` |
 | `adondevivir-lima-24h` | `www.adondevivir.com` | `/departamentos-en-alquiler-en-<district>.html`, and `/departamentos-en-alquiler-en-<district>-pagina-<N>.html` for pages 2 to 10 |
 | `properati-lima-24h` | `www.properati.com.pe` | `/s/<district>/alquiler` |
 | `roomver-lima-24h` | `www.roomver.com` | `/distrito/<district>` |
@@ -79,7 +81,7 @@ to every page of these plans until you add one for its site.
 This prints the `collect` list of a plan by district, except Adondevivir's:
 
 ```bash
-jq '.scrapeConfig | [.searches[] as $search | .baseUrl | sub("https://[^/]+"; "") | sub("[{]{2}search[}]{2}"; $search) | sub("/$"; "")]' \
+jq '.scrapeConfig | [.searches[] as $search | .baseUrl | sub("https://[^/]+"; "") | sub("[{]{2}search[}]{2}"; $search) | sub("[?].*"; "") | sub("/$"; "")]' \
   src/schedules/urbania-lima-24h.json
 ```
 
@@ -206,7 +208,7 @@ page from `fetch-api` only while the search has not reached its end.
 
 - **In the query:** the parameter's name. `"page"` gives `<baseUrl>?page=2`.
 - **In the path:** the path of a page, with `{{page}}` for the number. `"/rooms/{{page}}"` gives
-  `/rooms/2` on the site of `baseUrl`.
+  `/rooms/2` on the site of `baseUrl`. A query the site needs on every page goes in it too.
 
 The first page of a run that starts at page 1 or 0 is always `baseUrl` itself.
 

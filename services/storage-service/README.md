@@ -58,7 +58,7 @@ a person looking for a room, so it is left out like a building project.
 Each listing says what is rented: `whole_home`, `private_room`, `shared_room` (a bed or a
 shared bedroom) or `unknown`. It comes from the words of the advert, then from its
 category. The category is the search's. When the search covers every property type
-(`propiedades`), it is the link's, but only if the link states a home in the site's own form
+(`propiedades`) or several (`casas-o-departamentos-o-habitaciones`), it is the link's, but only if the link states a home in the site's own form
 (`…-alquiler-de-departamento-en-…`, `…-alquiler-de-casa-en-…`). `roommate_option` says the home is offered for sharing, and
 `rental_evidence` says why.
 

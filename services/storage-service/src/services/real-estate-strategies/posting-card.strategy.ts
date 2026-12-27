@@ -34,6 +34,7 @@ const GALLERY_CONTROL_SELECTOR = 'button img';
 
 const PLACE_SEPARATOR = /-en-(?!alquiler\b|venta\b)/;
 const ANY_PROPERTY = /\bpropiedades\b/;
+const SEVERAL_TYPES = / de \S+(?: o \S+)+$/;
 const HOME_LINK = /\/[a-z]+-(alquiler-de-(?:departamento|casa))-en-[^/]*$/;
 
 const REGIONS_AND_CITIES = [
@@ -219,7 +220,7 @@ function readSearch(url: string): Search {
   const [category, ...place] = slug.split(PLACE_SEPARATOR);
   return {
     pageUrl: url,
-    category: category.replace(/-/g, ' '),
+    category: category.replace(/-/g, ' ').replace(SEVERAL_TYPES, ' de propiedades'),
     widerPlaces: place.join('-en-').split('--').slice(1),
   };
 }

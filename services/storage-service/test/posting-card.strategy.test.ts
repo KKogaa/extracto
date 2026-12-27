@@ -128,6 +128,18 @@ test('Urbania: in a search of every property type, only a link that states a hom
   for (const slug of others) assert.deepEqual(read(slug), ['rent', 'unknown'], slug);
 });
 
+test('Urbania: in a search of apartments, houses and rooms, the link says what each card is', () => {
+  const read = (slug: string) => {
+    const search = 'https://urbania.pe/buscar/alquiler-de-casas-o-departamentos-o-habitaciones-en-lince--lima--lima?page=2';
+    const listing = readCard(`/inmueble/clasificado/${slug}-900000001`, search);
+    return [listing.operation, listing.propertyType, listing.rentalUnit];
+  };
+
+  assert.deepEqual(read('invented-alquiler-de-departamento-en-valle-inventado'), ['rent', 'apartment', 'whole_home']);
+  assert.deepEqual(read('invented-alquiler-de-casa-en-valle-inventado'), ['rent', 'house', 'whole_home']);
+  assert.deepEqual(read('invented-alquiler-de-habitacion-en-valle-inventado'), ['rent', 'other', 'unknown']);
+});
+
 test('Urbania: a district search keeps the district that each card shows', () => {
   const search = 'https://urbania.pe/buscar/alquiler-de-propiedades-en-lince--lima--lima';
   const districtOf = (location: string) =>

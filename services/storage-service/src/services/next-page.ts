@@ -53,7 +53,7 @@ function pagesInAddress(address: URL, pageParam?: string): number[] {
 }
 
 function pagesInPath(path: string, pageParam = ''): number[] {
-  const [before, after] = trimSlash(pageParam).split(PAGE_SLOT);
+  const [before, after] = trimSlash(pageParam.split('?')[0]).split(PAGE_SLOT);
   if (after === undefined || !path.startsWith(before) || !path.endsWith(after)) return [];
 
   const page = path.slice(before.length, path.length - after.length);
