@@ -90,11 +90,12 @@ A site is supported when extracto has a parser for it.
 - `roommatesperu.com`: read from the cards of its list pages, or from a listing's page.
 - `nexoinmobiliario.pe`: read only from schema.org structured data.
 
-Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules). Those of
+Every portal has a [schedule for Lima](./services/scheduler/README.md#default-schedules). That of
 Nexo Inmobiliario is off. All but RoommatesPeru's search district by district.
 
 The Urbania, Adondevivir, Properati, Roomver and RoommatesPeru plans have each saved listings from
-one live page. Pages 2 to 10 were not checked card by card, and the other plans are **unproven**.
+one live page. No page past the first has been checked card by card (for all but Roomver, pages 2 to
+10 are untested), and the other plans are **unproven**.
 [What is not known yet about each site](./services/storage-service/README.md#what-the-card-readers-have-not-proven).
 
 For any other product site, a generic fallback picks up common JSON shapes from the data
