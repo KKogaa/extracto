@@ -398,10 +398,10 @@ copies within a minute of the file reaching the pod and gives the sites' own add
 still permitted. Withdrawing `photos` or the whole source deletes the copies too.
 
 The copier deletes the files within an hour of the file reaching its pod, or later for a very large site. It is
-done when `waitingFiles` is 0 in the last line:
+done when a line newer than the withdrawal has `waitingFiles` at 0. Older lines are from other deletions:
 
 ```bash
-sudo kubectl -n extracto logs deployment/extracto-photo-copier | grep photo_copy_deletions
+sudo kubectl -n extracto logs --timestamps deployment/extracto-photo-copier | grep photo_copy_deletions
 ```
 
 - To withdraw, change the records or leave `[]` in the file. Don't delete the ConfigMap or the file: a missing or

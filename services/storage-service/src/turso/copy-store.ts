@@ -2,7 +2,7 @@ import type { Client, Row } from '@libsql/client';
 import type { CopySnapshot, PhotoId, PhotoToCopy, StoredCopy } from '../copies/plan-pass';
 
 const SITES = `SELECT domain FROM photo_copies
-  UNION SELECT domain FROM home_source_searches JOIN photo_copy_permissions USING (search)
+  UNION SELECT domain FROM photo_copy_permissions CROSS JOIN home_source_searches USING (search)
     WHERE :today BETWEEN starts_on AND ends_on`;
 
 const ACTIVE_PHOTOS = `SELECT domain, listing_id, photo_key, listing_photos.url, position
