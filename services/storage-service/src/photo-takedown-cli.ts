@@ -16,6 +16,7 @@ interface TakedownArgs {
 
 const USAGE = 'Usage: node dist/photo-takedown-cli.js <home code> [position] [--dry-run]';
 const POSITION = /^[1-9]\d*$/;
+const COPIES_FOLLOW = 'The photo copier deletes any stored copies within an hour.';
 
 export async function runPhotoTakedownCli(
   args: string[],
@@ -50,6 +51,7 @@ async function takeDownHome(
   }
   await store.takeDownHome(code, new Date());
   log(`Every photo of the home was taken down: ${stored.length} addresses deleted.`);
+  log(COPIES_FOLLOW);
 }
 
 async function takeDownPhoto(
@@ -71,6 +73,7 @@ async function takeDownPhoto(
   const deleted = await store.takeDownPhoto(code, photo.url, new Date());
   if (deleted === 0) throw new Error('Nothing was taken down: the photos of the home just changed. Do the dry run again');
   log(`The photo at position ${position} was taken down. The next photo has that position now.`);
+  log(COPIES_FOLLOW);
 }
 
 function parseArgs(args: string[]): TakedownArgs {

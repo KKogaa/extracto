@@ -307,10 +307,12 @@ sudo kubectl -n extracto rollout restart deployment/extracto-photo-copier \
    [permission record](#adding-permission-records) are copied. See what each pass did:
 
 ```bash
-sudo kubectl -n extracto logs deployment/extracto-photo-copier | grep photo_copies
+sudo kubectl -n extracto logs deployment/extracto-photo-copier | grep photo_
 ```
 
-To stop copying, delete the secret and restart the copier. The copies stay in the bucket.
+To stop copying and delete the copies, [withdraw `photoCopies`](#withdrawing-photo-copies). Deleting the secret
+and restarting the copier stops the deletions too: the copies stay in the bucket. Use the same bucket and Turso
+database together, because the copier deletes files in the bucket that the database doesn't know.
 
 ## Seeing a bad release
 
@@ -388,6 +390,25 @@ If an owner agreed to photos after the record's `startDate`, add a second record
 its own `startDate`. Adding `photos` to the old record would allow photos from pages fetched before they
 agreed. To withdraw only the photos, take `photos` out of every record of the source: they leave encaja's
 view, and their addresses are deleted from Turso, within a minute of the file reaching the pod.
+
+### Withdrawing photo copies
+
+Take `photoCopies` out of every record of the source and apply the file as above. Encaja's view stops giving the
+copies within a minute of the file reaching the pod and gives the sites' own addresses again, if the photos are
+still permitted. Withdrawing `photos` or the whole source deletes the copies too.
+
+The copier deletes the files within an hour of the file reaching its pod, or later for a very large site. It is
+done when `waitingFiles` is 0 in the last line:
+
+```bash
+sudo kubectl -n extracto logs deployment/extracto-photo-copier | grep photo_copy_deletions
+```
+
+- To withdraw, change the records or leave `[]` in the file. Don't delete the ConfigMap or the file: a missing or
+  broken file deletes no copy.
+- Pictures already served can stay in Vercel's cache and in browsers for up to 13 hours.
+- While the Pi is off, or can't reach Turso, encaja's view changes only on the day a record ends, and no file is
+  deleted. Withdraw the source in encaja too. The files are deleted in the first pass after the Pi is back.
 
 ## Turning the scheduler on
 
@@ -541,6 +562,11 @@ sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/p
 The number is the photo's position in the view now. The next photo moves up, so running the command twice
 takes down two photos. Without a number it takes down every photo of the home. The photos
 [don't come back](../services/storage-service/README.md#taking-photos-down) when they are collected again.
+
+When the command ends, encaja's view no longer has the photos. The photo copier deletes their files from R2 within
+an hour, and logs a `photo_copy_deletions` line with `waitingFiles` at 0. Pictures already served can stay in
+Vercel's cache and in browsers for up to 13 hours. If the same photo is in another home, take it down there too.
+If the Pi is off the command can't run: turn the photos off in encaja until it is back.
 
 ## Filling in photos from stored pages
 

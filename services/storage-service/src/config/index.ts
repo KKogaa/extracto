@@ -86,6 +86,9 @@ export const CONFIG = {
     maxBusyInARow: 5,
     maxStoredBytes: 9_000_000_000,
     abandonedAfterMs: 60 * 60 * 1000,
+    deletesAtOnce: 8,
+    orphanAgeMs: 24 * 60 * 60 * 1000,
+    maxOrphans: 1_000,
     shutdownWaitMs: 25_000,
   },
   telegramAlert: {

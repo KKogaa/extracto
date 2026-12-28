@@ -1,12 +1,17 @@
 import type { Client, Row } from '@libsql/client';
-import type { CopySnapshot, PhotoId, PhotoToCopy } from '../copies/plan-pass';
+import type { CopySnapshot, PhotoId, PhotoToCopy, StoredCopy } from '../copies/plan-pass';
 
-const PERMITTED_PHOTOS = `SELECT DISTINCT domain, listing_id, photo_key, listing_photos.url, position
-  FROM home_source_searches
+const SITES = `SELECT domain FROM photo_copies
+  UNION SELECT domain FROM home_source_searches JOIN photo_copy_permissions USING (search)
+    WHERE :today BETWEEN starts_on AND ends_on`;
+
+const ACTIVE_PHOTOS = `SELECT domain, listing_id, photo_key, listing_photos.url, position
+  FROM listing_photos
   JOIN home_sources USING (domain, listing_id)
   JOIN homes USING (home_id)
-  JOIN listing_photos USING (domain, listing_id)
-  WHERE search IN (SELECT value FROM json_each(?)) AND home_sources.active = 1 AND homes.active = 1`;
+  WHERE domain IN (${SITES}) AND home_sources.active = 1 AND homes.active = 1`;
+
+const SEARCHES = `SELECT domain, listing_id, search FROM home_source_searches WHERE domain IN (${SITES})`;
 
 const IS_WANTED = `SELECT 1 FROM listing_photos p
   JOIN home_sources s USING (domain, listing_id)
@@ -27,20 +32,13 @@ const IS_WANTED = `SELECT 1 FROM listing_photos p
 export class TursoCopyStore {
   constructor(private readonly client: Client) {}
 
-  async permittedSearches(today: string): Promise<string[]> {
-    const { rows } = await this.client.execute({
-      sql: 'SELECT DISTINCT search FROM photo_copy_permissions WHERE ? BETWEEN starts_on AND ends_on',
-      args: [today],
-    });
-    return rows.map(({ search }) => String(search));
-  }
-
-  async snapshot(searches: string[]): Promise<CopySnapshot> {
-    const [photos, takedowns, copied, failures, paused, stored] = await this.client.batch(
+  async snapshot(today: string): Promise<CopySnapshot> {
+    const [photos, searches, takedowns, copies, failures, paused, stored] = await this.client.batch(
       [
-        { sql: PERMITTED_PHOTOS, args: [JSON.stringify(searches)] },
+        { sql: ACTIVE_PHOTOS, args: { today } },
+        { sql: SEARCHES, args: { today } },
         'SELECT domain, listing_id, photo_key FROM photo_takedowns',
-        "SELECT domain, photo_key FROM photo_copies WHERE state = 'copied'",
+        "SELECT copy_id, domain, photo_key, state, bytes FROM photo_copies WHERE state IN ('copied', 'deleting')",
         'SELECT domain, photo_key, next_try_at FROM photo_copy_failures',
         "SELECT domain, retry_at FROM photo_copy_sites WHERE state = 'waiting'",
         'SELECT coalesce(sum(bytes), 0) AS bytes FROM photo_copies',
@@ -49,8 +47,13 @@ export class TursoCopyStore {
     );
     return {
       photos: photos.rows.map((row) => ({ ...readListedPhoto(row), url: String(row.url), position: Number(row.position) })),
+      searches: searches.rows.map((row) => ({
+        site: String(row.domain),
+        listingId: String(row.listing_id),
+        search: String(row.search),
+      })),
       takenDown: takedowns.rows.map(readListedPhoto),
-      copied: copied.rows.map(readPhotoId),
+      copies: copies.rows.map(readStoredCopy),
       failures: failures.rows.map((row) => ({ ...readPhotoId(row), nextTryAt: String(row.next_try_at) })),
       pausedSites: paused.rows.map((row) => ({ site: String(row.domain), retryAt: String(row.retry_at) })),
       storedBytes: Number(stored.rows[0].bytes),
@@ -93,6 +96,26 @@ export class TursoCopyStore {
     });
   }
 
+  async markDeleting(copyIds: string[], now: Date): Promise<void> {
+    await this.client.execute({
+      sql: `UPDATE photo_copies SET state = 'deleting', changed_at = ?
+        WHERE state = 'copied' AND copy_id IN (SELECT value FROM json_each(?))`,
+      args: [now.toISOString(), JSON.stringify(copyIds)],
+    });
+  }
+
+  async forget(copyId: string): Promise<void> {
+    await this.client.execute({
+      sql: "DELETE FROM photo_copies WHERE copy_id = ? AND state = 'deleting'",
+      args: [copyId],
+    });
+  }
+
+  async copyIds(): Promise<string[]> {
+    const { rows } = await this.client.execute('SELECT copy_id FROM photo_copies');
+    return rows.map(({ copy_id }) => String(copy_id));
+  }
+
   async saveFailure({ site, key }: PhotoId, reason: string, nextTryAt: Date): Promise<void> {
     await this.client.execute({
       sql: `INSERT INTO photo_copy_failures (domain, photo_key, tries, reason, next_try_at) VALUES (?, ?, 1, ?, ?)
@@ -113,6 +136,11 @@ export class TursoCopyStore {
 
 function readPhotoId(row: Row): PhotoId {
   return { site: String(row.domain), key: String(row.photo_key) };
+}
+
+function readStoredCopy(row: Row): StoredCopy {
+  const state = row.state === 'deleting' ? 'deleting' : 'copied';
+  return { ...readPhotoId(row), copyId: String(row.copy_id), state, bytes: Number(row.bytes) };
 }
 
 function readListedPhoto(row: Row): PhotoId & { listingId: string } {

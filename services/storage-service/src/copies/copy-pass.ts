@@ -4,13 +4,15 @@ import { includesDay, photoCopyDates, readPermissionRecords } from '../permissio
 import type { OperatorNotice } from '../services/alert-channel';
 import { PassLoop } from '../services/pass-loop';
 import type { TursoCopyStore } from '../turso/copy-store';
+import { CopyDeleter, type CopyDeleterSettings } from './copy-deleter';
 import { CopyRound } from './copy-round';
 import { BUSY, type DownloadedPhoto, type Refusal } from './download-photo';
-import { makeCopies, type CopyFile, type ImageRules } from './make-copies';
+import { copyFileNames, makeCopies, type CopyFile, type ImageRules } from './make-copies';
 import { planPass, type PhotoToCopy } from './plan-pass';
 import type { R2Bucket } from './r2-bucket';
+import { tellOperator } from './tell-operator';
 
-export interface CopyPassSettings {
+export interface CopyPassSettings extends CopyDeleterSettings {
   images: ImageRules;
   passIntervalMs: number;
   paceMs: number;
@@ -23,7 +25,6 @@ export interface CopyPassSettings {
 export interface CopyPassParts {
   store: Pick<
     TursoCopyStore,
-    | 'permittedSearches'
     | 'abandonUploads'
     | 'snapshot'
     | 'isStillWanted'
@@ -31,8 +32,11 @@ export interface CopyPassParts {
     | 'finishCopy'
     | 'saveFailure'
     | 'pauseSite'
+    | 'markDeleting'
+    | 'forget'
+    | 'copyIds'
   >;
-  bucket: Pick<R2Bucket, 'put'>;
+  bucket: Pick<R2Bucket, 'put' | 'delete' | 'list'>;
   download: (url: string, site: string) => Promise<DownloadedPhoto | Refusal>;
   notice: OperatorNotice;
   recordsPath: string;
@@ -45,10 +49,12 @@ const SITE_REFUSALS = ['status 403', 'status 429'];
 export class CopyPass extends PassLoop {
   private readonly nextTurns = new Map<string, number>();
   private readonly busyInARow = new Map<string, number>();
+  private readonly deleter: CopyDeleter;
   private readonly now: () => Date;
   private readonly wait: (ms: number) => Promise<unknown>;
   private lastPicture: Promise<unknown> = Promise.resolve();
   private warnedOn?: string;
+  private orphansCheckedOn?: string;
 
   constructor(
     private readonly parts: CopyPassParts,
@@ -57,6 +63,10 @@ export class CopyPass extends PassLoop {
     super('Photos are copied again at the next pass');
     this.now = parts.now ?? (() => new Date());
     this.wait = parts.wait ?? sleep;
+    this.deleter = new CopyDeleter(
+      { ...parts, fileNames: copyFileNames(settings.images), isStopped: () => this.stopped },
+      settings,
+    );
   }
 
   start(): void {
@@ -68,19 +78,30 @@ export class CopyPass extends PassLoop {
     const { store } = this.parts;
     const { passIntervalMs, maxStoredBytes, abandonedAfterMs } = this.settings;
     const startedAt = this.now();
-    const searches = this.stillPermitted(await store.permittedSearches(this.today()));
-    if (searches.length === 0) return console.log('No photo is copied: no search permits it today');
-
     await store.abandonUploads(new Date(startedAt.getTime() - abandonedAfterMs), startedAt);
-    const snapshot = await store.snapshot(searches);
-    const { lanes, waiting } = planPass(snapshot, startedAt);
-    const round = new CopyRound(waiting, snapshot.storedBytes, maxStoredBytes, startedAt.getTime() + passIntervalMs);
+    const snapshot = await store.snapshot(this.today());
+    const permitted = this.stillPermitted(snapshot.searches.map(({ search }) => search));
+    const { toDelete, lanes, waiting } = planPass(snapshot, permitted, startedAt);
+    if (!permitted) console.log('No photo is copied, and no permission counts as ended: the permission file cannot be used');
+    if (permitted?.size === 0) console.log('No photo is copied: no search permits it today');
+
+    const freedBytes = await this.deleter.deleteCopies(toDelete, startedAt);
+    const storedBytes = snapshot.storedBytes - freedBytes;
+    const round = new CopyRound(waiting, storedBytes, maxStoredBytes, startedAt.getTime() + passIntervalMs);
+    const searches = [...(permitted ?? [])];
     this.busyInARow.clear();
     await Promise.all(lanes.map(({ host, photos }) => this.copyLane(host, photos, searches, round)));
 
     round.log();
     if (round.isFull) await this.warnFull();
     if (round.failure !== undefined) throw round.failure;
+    await this.deleteOrphansOnceADay();
+  }
+
+  private async deleteOrphansOnceADay(): Promise<void> {
+    if (this.stopped || this.orphansCheckedOn === this.today()) return;
+    await this.deleter.deleteOrphans(this.now());
+    this.orphansCheckedOn = this.today();
   }
 
   private async copyLane(host: string, photos: PhotoToCopy[], searches: string[], round: CopyRound): Promise<void> {
@@ -110,7 +131,7 @@ export class CopyPass extends PassLoop {
   }
 
   private isStillWanted(photo: PhotoToCopy, searches: string[]): Promise<boolean> {
-    return this.parts.store.isStillWanted(photo, this.stillPermitted(searches));
+    return this.parts.store.isStillWanted(photo, [...(this.stillPermitted(searches) ?? [])]);
   }
 
   private async keep(photo: PhotoToCopy, files: CopyFile[], round: CopyRound): Promise<void> {
@@ -157,21 +178,19 @@ export class CopyPass extends PassLoop {
     return !this.stopped && round.canCopy(site, this.now());
   }
 
-  private stillPermitted(searches: string[]): string[] {
-    const { records } = readPermissionRecords(this.parts.recordsPath);
-    const open = photoCopyDates(records, searches).filter((range) => includesDay(range, this.today()));
-    return [...new Set(open.map(({ search }) => search))];
+  private stillPermitted(searches: string[]): Set<string> | undefined {
+    const { records, problem } = readPermissionRecords(this.parts.recordsPath);
+    if (problem !== undefined) return undefined;
+    const open = photoCopyDates(records, [...new Set(searches)]).filter((range) => includesDay(range, this.today()));
+    return new Set(open.map(({ search }) => search));
   }
 
   private async warnFull(): Promise<void> {
     if (this.warnedOn === this.today()) return;
     const limit = this.settings.maxStoredBytes / 1_000_000_000;
     this.warnedOn = this.today();
-    try {
-      await this.parts.notice.send(`Extracto stopped copying photos: the copies reached the limit of ${limit} GB`);
-    } catch (error) {
-      console.error('The operator was not told that the copies are full:', (error as Error).name);
-    }
+    const text = `Extracto stopped copying photos: the copies reached the limit of ${limit} GB`;
+    await tellOperator(this.parts.notice, text);
   }
 
   private today(): string {

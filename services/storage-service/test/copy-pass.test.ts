@@ -98,12 +98,12 @@ async function setUp(t: TestContext, databaseFile?: string) {
   const homes = new TursoHomeStore(client);
   const collections = new TursoCollectionStore(client, CONFIG.collections);
   const photos = new TursoPhotoStore(client);
-  const collectPage = async (name: string, keys: string[], minutesLater = 0, problem: string | null = null) => {
+  const collectPage = async (name: string, keys: string[], minutesLater = 0, problem: string | null = null, id = 'home') => {
     const observedAt = new Date(clock.now + minutesLater * 60_000);
     const startedAt = observedAt.toISOString();
-    const listing: ListingKey = [name, 'home', 'rent'];
+    const listing: ListingKey = [name, id, 'rent'];
     const price = { amount: 1500, currency: 'PEN' };
-    const advert = { listingId: 'home', operation: 'rent', domain: name, url: `https://${name}/home`, propertyType: 'apartment', rentalUnit: 'whole_home', price };
+    const advert = { listingId: id, operation: 'rent', domain: name, url: `https://${name}/${id}`, propertyType: 'apartment', rentalUnit: 'whole_home', price };
     const listings = problem === null ? [listing] : [];
     if (problem === null) await homes.saveListings(normalizeListings([advert]).listings, observedAt);
     await collections.recordPage(
@@ -116,12 +116,31 @@ async function setUp(t: TestContext, databaseFile?: string) {
     if (problem === null) await photos.save([{ listing, photos: found }], observedAt, () => true);
   };
 
+  const collectWithoutHome = async (secondPageProblem: string | null) => {
+    const reading = (id: string, hasNextPage: boolean, problem: string | null = null) => {
+      const listings: ListingKey[] = [[ONE, id, 'rent']];
+      return { listings, problem, unread: [], hasNextPage };
+    };
+    const pages = [reading('another', true), reading('third', false, secondPageProblem), reading('third', false)];
+    const writes = [10, 20, 30].flatMap((minutesLater) =>
+      pages.map((page, index) => ({ page, number: index + 1, observedAt: new Date(clock.now + minutesLater * 60_000) })),
+    );
+    for (const { page, number, observedAt } of writes) {
+      const key = { search: searchOf(ONE), startedAt: observedAt.toISOString(), page: number, pages: pages.length };
+      await collections.recordPage(key, page, observedAt, { hasNextPages: false, isRefused: false });
+    }
+  };
+
   const rows = async (sql: string) => (await client.execute(sql)).rows.map((row) => Object.values({ ...row }));
   const shown = async () => Object.fromEntries(await rows('SELECT url, copy_id FROM encaja_home_photos_v1 ORDER BY url'));
   const states = async () => (await rows('SELECT state FROM photo_copies ORDER BY changed_at, state')).flat();
   const roundOf = (name: string) =>
     lines.filter((line) => line.includes('"photo_copies"') && line.includes(name)).map((line) => JSON.parse(line)).at(-1);
-  return { permit, clock, r2, site, downloads, notices, newProcess, collectPage, client, rows, shown, states, lines, roundOf, recordsPath };
+  const deletedFiles = () => r2.requests.filter(({ method }) => method === 'DELETE').map(({ path }) => path);
+  return {
+    permit, clock, r2, site, downloads, notices, newProcess, collectPage, collectWithoutHome, client, photos,
+    rows, shown, states, lines, roundOf, recordsPath, deletedFiles,
+  };
 }
 
 test('each permitted photo is downloaded once, stored as four files, and shown to encaja by its copy', async (t) => {
@@ -234,19 +253,23 @@ test('copy_id is not shown while the files are being stored', async (t) => {
   assert.deepEqual(await Promise.all(during.slice(0, 3)), Array(3).fill({ [urlOf(ONE, 'front')]: null }));
 });
 
-test('an upload abandoned for over an hour is left to be deleted, and the photo is copied anew', async (t) => {
-  const { permit, collectPage, newProcess, r2, clock, states } = await setUp(t);
+test('an upload abandoned for over an hour is deleted, and the photo is copied anew', async (t) => {
+  const { permit, collectPage, newProcess, r2, clock, rows, states } = await setUp(t);
   await permit(ONE);
   await collectPage(ONE, ['front']);
   r2.answers.statusOf = () => 500;
   await assert.rejects(newProcess().run());
   r2.answers.statusOf = () => 200;
+  const [[abandoned]] = await rows('SELECT copy_id FROM photo_copies');
 
   clock.now += HOUR_MS + 1;
   await newProcess().run();
 
-  assert.deepEqual((await states()).sort(), ['copied', 'deleting']);
+  assert.deepEqual(await states(), ['copied']);
+  assert.equal(r2.objects.size, FILES.length);
+  assert.deepEqual([...r2.objects.keys()].filter((path) => path.includes(String(abandoned))), []);
 });
+
 
 test('without a permission for copies nothing is requested or stored, and the photo is shown as before', async (t) => {
   const { permit, collectPage, newProcess, downloads, r2, rows, shown, recordsPath } = await setUp(t);
@@ -473,4 +496,282 @@ test('the log never has an address, a photo or a file name', async (t) => {
   const secrets = ['front', 'kitchen', 'patio', 'garden', 'https://photos', '127.0.0.1', 'invented', ...ids.map(String)];
   assert.ok(lines.some((line) => line.includes('R2Http500')));
   assert.deepEqual(lines.filter((line) => secrets.some((secret) => line.includes(secret))), []);
+});
+
+test('a home missing from three complete collections loses its files, and gets new ones when it is back', async (t) => {
+  const { permit, collectPage, collectWithoutHome, newProcess, r2, rows, shown, clock } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  const before = Object.values(await shown());
+
+  await collectWithoutHome(null);
+  await newProcess().run();
+  assert.deepEqual([r2.objects.size, await rows('SELECT * FROM photo_copies')], [0, []]);
+
+  clock.now += HOUR_MS;
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  const after = Object.values(await shown());
+  assert.equal(r2.objects.size, 2 * FILES.length);
+  assert.deepEqual(after.filter((id) => id === null || before.includes(id)), []);
+});
+
+test('collections read only in part delete no copy, and neither do eight days without seeing the home', async (t) => {
+  const { permit, collectPage, collectWithoutHome, newProcess, r2, rows, clock, deletedFiles } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  await newProcess().run();
+  const copies = await rows('SELECT * FROM photo_copies');
+
+  await collectWithoutHome('HTTP status 500');
+  assert.deepEqual(await rows("SELECT count(*) FROM collections WHERE reason = 'page 2: HTTP status 500'"), [[3]]);
+  await newProcess().run();
+  clock.now += 8 * DAY_MS;
+  await newProcess().run();
+
+  assert.deepEqual(deletedFiles(), []);
+  assert.equal(r2.objects.size, FILES.length);
+  assert.deepEqual(await rows('SELECT * FROM photo_copies'), copies);
+});
+
+test('a withdrawn permission hides the copies at once, deletes their files, and leaves the photos and the other site', async (t) => {
+  const { permit, collectPage, newProcess, r2, rows, shown, recordsPath, downloads } = await setUp(t);
+  await permit(ONE, TWO);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await collectPage(TWO, ['patio']);
+  await newProcess().run();
+  const { [urlOf(TWO, 'patio')]: kept } = await shown();
+
+  await permit(TWO);
+  writeFileSync(recordsPath, JSON.stringify([{ ...recordOf(ONE), photoCopies: false }, recordOf(TWO)]));
+  const { [urlOf(TWO, 'patio')]: stillShown, ...hidden } = await shown();
+  assert.deepEqual([stillShown, Object.values(hidden).filter((id) => id !== null)], [kept, []]);
+  await newProcess().run();
+
+  assert.deepEqual(await rows('SELECT copy_id FROM photo_copies'), [[kept]]);
+  assert.deepEqual([...r2.objects.keys()].filter((path) => !path.includes(String(kept))), []);
+  assert.deepEqual(await rows(`SELECT count(*) FROM listing_photos WHERE domain = '${ONE}'`), [[2]]);
+  assert.equal(downloads.length, 3);
+});
+
+for (const [when, records] of [
+  ['no permission is left', '[]'],
+  ['the last permission has ended', JSON.stringify([{ ...recordOf(ONE), endDate: day(-1) }])],
+]) {
+  test(`every copy is deleted when ${when}`, async (t) => {
+    const { permit, collectPage, newProcess, r2, rows, recordsPath } = await setUp(t);
+    await permit(ONE);
+    await collectPage(ONE, ['front']);
+    await newProcess().run();
+
+    writeFileSync(recordsPath, records);
+    await newProcess().run();
+
+    assert.deepEqual([r2.objects.size, await rows('SELECT * FROM photo_copies')], [0, []]);
+  });
+}
+
+for (const [problem, spoil] of [
+  ['missing', (path: string) => rmSync(path)],
+  ['cut short', (path: string) => writeFileSync(path, '[{"source": "one.exa')],
+  ['empty', (path: string) => writeFileSync(path, '')],
+  ['not a list of records', (path: string) => writeFileSync(path, '[{"source": 7}]')],
+] as const) {
+  test(`a permission file that is ${problem} copies nothing and deletes no copy, also right after it is repaired`, async (t) => {
+    const { permit, collectPage, newProcess, r2, client, rows, recordsPath, downloads, deletedFiles, lines } = await setUp(t);
+    await permit(ONE);
+    await collectPage(ONE, ['front']);
+    await newProcess().run();
+    const copies = await rows('SELECT * FROM photo_copies');
+    await collectPage(ONE, ['front', 'kitchen'], 1);
+
+    spoil(recordsPath);
+    await client.execute('DELETE FROM photo_copy_permissions');
+    await newProcess().run();
+    assert.equal(downloads.length, 1);
+    assert.ok(lines.some((line) => line.includes('the permission file cannot be used')));
+
+    writeFileSync(recordsPath, JSON.stringify([recordOf(ONE)]));
+    await newProcess().run();
+    assert.deepEqual(deletedFiles(), []);
+    assert.ok(r2.objects.size >= FILES.length);
+    assert.deepEqual(await rows(`SELECT * FROM photo_copies WHERE copy_id = '${copies[0][0]}'`), copies);
+  });
+}
+
+test('a photo taken down leaves the view at once, loses its files, and is never copied again', async (t) => {
+  const { permit, collectPage, newProcess, photos, rows, shown, downloads, clock, r2 } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  const [[code]] = await rows('SELECT home_id FROM homes');
+  const { [urlOf(ONE, 'front')]: removed, ...left } = await shown();
+
+  await photos.takeDownPhoto(String(code), urlOf(ONE, 'front'), new Date(clock.now));
+  assert.deepEqual(await shown(), left);
+  await newProcess().run();
+  await collectPage(ONE, ['front', 'kitchen'], 1);
+  await newProcess().run();
+
+  assert.deepEqual([...r2.objects.keys()].filter((path) => path.includes(String(removed))), []);
+  assert.equal(r2.objects.size, FILES.length);
+  assert.deepEqual(await shown(), left);
+  assert.equal(downloads.length, 2);
+});
+
+test('a home taken down whole loses every file, and is never copied again', async (t) => {
+  const { permit, collectPage, newProcess, photos, rows, shown, downloads, clock, r2 } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  const [[code]] = await rows('SELECT home_id FROM homes');
+
+  await photos.takeDownHome(String(code), new Date(clock.now));
+  assert.deepEqual(await shown(), {});
+  await newProcess().run();
+  await collectPage(ONE, ['front', 'kitchen', 'patio'], 1);
+  await newProcess().run();
+
+  assert.deepEqual([r2.objects.size, await rows('SELECT * FROM photo_copies')], [0, []]);
+  assert.equal(downloads.length, 2);
+});
+
+test('a photo replaced on the site loses its files, and the ones that stay keep theirs', async (t) => {
+  const { permit, collectPage, newProcess, shown, r2 } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  const { [urlOf(ONE, 'front')]: replaced, [urlOf(ONE, 'kitchen')]: kept } = await shown();
+
+  await collectPage(ONE, ['patio', 'kitchen'], 1);
+  await newProcess().run();
+
+  assert.equal((await shown())[urlOf(ONE, 'kitchen')], kept);
+  assert.deepEqual([...r2.objects.keys()].filter((path) => path.includes(String(replaced))), []);
+  assert.equal(r2.objects.size, 2 * FILES.length);
+});
+
+test('a file used by two homes stays until the last one leaves', async (t) => {
+  const { permit, collectPage, newProcess, photos, rows, clock, r2, deletedFiles } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['shared']);
+  await collectPage(ONE, ['shared'], 0, null, 'neighbour');
+  await newProcess().run();
+  const codes = (await rows('SELECT home_id FROM homes')).flat().map(String);
+  assert.deepEqual([codes.length, r2.objects.size], [2, FILES.length]);
+
+  await photos.takeDownHome(codes[0], new Date(clock.now));
+  await newProcess().run();
+  assert.deepEqual(deletedFiles(), []);
+
+  await photos.takeDownHome(codes[1], new Date(clock.now));
+  await newProcess().run();
+  assert.equal(r2.objects.size, 0);
+});
+
+test('a deletion that R2 refuses hides the copy, copies nothing, and is finished by the next process', async (t) => {
+  const { permit, collectPage, newProcess, rows, shown, states, r2, lines, downloads } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  await collectPage(ONE, ['kitchen', 'patio'], 1);
+  r2.answers.statusOf = (path, method) => (method === 'DELETE' && path.endsWith('/960.webp') ? 503 : 200);
+
+  await assert.rejects(newProcess().run(), { name: 'R2Http503' });
+  assert.ok(lines.includes('{"event":"photo_copy_deletions","deletedFiles":0,"waitingFiles":4}'));
+  assert.deepEqual((await states()).sort(), ['copied', 'deleting']);
+  assert.equal((await shown())[urlOf(ONE, 'patio')], null);
+  assert.equal(downloads.length, 2);
+
+  r2.answers.statusOf = (path, method) => (method === 'DELETE' && path.endsWith('/320.webp') ? 404 : 200);
+  await newProcess().run();
+  assert.ok(lines.includes('{"event":"photo_copy_deletions","deletedFiles":4,"waitingFiles":0}'));
+  assert.equal(r2.objects.size, 2 * FILES.length);
+  assert.deepEqual(await rows('SELECT state, count(*) FROM photo_copies GROUP BY state'), [['copied', 2]]);
+});
+
+test('a copier stopped during a deletion ends it after a restart', async (t) => {
+  const { permit, collectPage, newProcess, r2, recordsPath, states, rows } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['1', '2', '3', '4']);
+  await newProcess().run();
+  writeFileSync(recordsPath, '[]');
+  const stopping = newProcess({ deletesAtOnce: 1 });
+  r2.answers.statusOf = () => {
+    void stopping.stop();
+    return 200;
+  };
+
+  await stopping.run();
+  assert.deepEqual(await states(), ['deleting', 'deleting', 'deleting']);
+
+  r2.answers.statusOf = () => 200;
+  await newProcess().run();
+  assert.deepEqual([r2.objects.size, await rows('SELECT * FROM photo_copies')], [0, []]);
+});
+
+test('a database that cannot be read deletes nothing', async (t) => {
+  const { permit, collectPage, newProcess, r2, recordsPath, deletedFiles } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  await newProcess().run();
+  writeFileSync(recordsPath, '[]');
+  t.mock.method(TursoCopyStore.prototype, 'snapshot', async () => {
+    throw new Error('invented failure');
+  });
+
+  await assert.rejects(newProcess().run(), /invented failure/);
+
+  assert.deepEqual(deletedFiles(), []);
+  assert.equal(r2.objects.size, FILES.length);
+});
+
+test('at the storage limit the deletions go on', async (t) => {
+  const { permit, collectPage, newProcess, r2, shown, downloads } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  await collectPage(ONE, ['kitchen', 'patio'], 1);
+
+  await newProcess({ maxStoredBytes: 1 }).run();
+
+  assert.equal(r2.objects.size, FILES.length);
+  assert.equal(downloads.length, 2);
+  assert.match(String((await shown())[urlOf(ONE, 'kitchen')]), /^[0-9a-f]{32}$/);
+});
+
+test('files that no copy uses are deleted once a day, and the stored copies stay however old they are', async (t) => {
+  const { permit, collectPage, newProcess, r2, clock } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  const pass = newProcess();
+  await pass.run();
+  const files = [...r2.objects.keys()];
+  const leaveOrphan = () => {
+    r2.objects.set('/invented-bucket/orphan/full', { bytes: Buffer.from('invented') });
+    r2.storedAt.set('/invented-bucket/orphan/full', new Date(clock.now - 2 * DAY_MS).toISOString());
+  };
+
+  leaveOrphan();
+  await pass.run();
+  assert.deepEqual([r2.lists.length, r2.objects.size], [1, FILES.length + 1]);
+
+  clock.now += 2 * DAY_MS;
+  await pass.run();
+  assert.equal(r2.lists.length, 2);
+  assert.deepEqual([...r2.objects.keys()], files);
+});
+
+test('a daily check that fails is done again at the next pass', async (t) => {
+  const { newProcess, r2 } = await setUp(t);
+  const pass = newProcess();
+  r2.answers.statusOf = () => 500;
+  await assert.rejects(pass.run(), { name: 'R2Http500' });
+
+  r2.answers.statusOf = () => 200;
+  await pass.run();
+  await pass.run();
+
+  assert.equal(r2.lists.length, 2);
 });
