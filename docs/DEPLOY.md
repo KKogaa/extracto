@@ -195,8 +195,8 @@ than 5 minutes, Flux reports a failure first and success on a later try.
 sudo kubectl -n extracto get pods
 ```
 
-fetch-api, spider-worker, storage-service, `redis-0`, `mongodb-0` and the scheduler must be
-`Running`.
+fetch-api, spider-worker, storage-service, the photo copier, `redis-0`, `mongodb-0` and the scheduler
+must be `Running`.
 
 Nobody has tested MongoDB on this Pi's system, so watch its first start (step 3 of
 [#81](https://github.com/KKogaa/extracto/issues/81)). After 10 minutes the `RESTARTS` column must
@@ -260,6 +260,57 @@ sudo kubectl -n extracto rollout restart deployment/extracto-storage-service
 ```
 
 No message is sent until a run is flagged.
+
+## Photo copies in Cloudflare R2
+
+Optional, and can be done at any time. Without it, the
+[photo copier](../services/storage-service/README.md#photo-copies) runs but copies nothing, and encaja gets
+the sites' own photo addresses.
+
+1. In Cloudflare, create an R2 bucket. Leave its public access off.
+2. Create an R2 API token with **Object Read & Write** on that bucket only. It gives an access key id, a
+   secret access key and the account's address (`https://….r2.cloudflarestorage.com`). Keep all three out of
+   the repo, commands and chats.
+3. On the Pi, run these one at a time. Each waits for a value: the address, the bucket's name, the access
+   key id and the secret access key. The last two aren't shown:
+
+```bash
+read -r R2_ENDPOINT
+```
+
+```bash
+read -r R2_BUCKET
+```
+
+```bash
+read -rs R2_KEY_ID
+```
+
+```bash
+read -rs R2_SECRET
+```
+
+4. Store them and restart the copier, which reads them only when it starts:
+
+```bash
+printf 'PHOTO_COPIES_R2_ENDPOINT=%s\nPHOTO_COPIES_R2_BUCKET=%s\nPHOTO_COPIES_R2_ACCESS_KEY_ID=%s\nPHOTO_COPIES_R2_SECRET_ACCESS_KEY=%s\n' \
+  "$R2_ENDPOINT" "$R2_BUCKET" "$R2_KEY_ID" "$R2_SECRET" |
+  sudo kubectl -n extracto create secret generic photo-copies-secret \
+    --from-env-file=/dev/stdin --dry-run=client -o yaml |
+  sudo kubectl apply -f -
+unset R2_ENDPOINT R2_BUCKET R2_KEY_ID R2_SECRET
+sudo kubectl -n extracto rollout restart deployment/extracto-photo-copier \
+  --field-manager=flux-client-side-apply
+```
+
+5. Only photos with `"photos": true` and `"photoCopies": true` in a current
+   [permission record](#adding-permission-records) are copied. See what each pass did:
+
+```bash
+sudo kubectl -n extracto logs deployment/extracto-photo-copier | grep photo_copies
+```
+
+To stop copying, delete the secret and restart the copier. The copies stay in the bucket.
 
 ## Seeing a bad release
 
@@ -365,7 +416,7 @@ Without the last option, Flux undoes the restart's mark and the pod restarts a s
 ## Adding a Turso migration
 
 When a release adds a migration, run it **before** merging: storage-service refuses to start on
-a database without it. See
+a database without it, and so does the photo copier. See
 [Connecting the real database](../services/storage-service/README.md#connecting-the-real-database).
 
 ## Deleting data on purpose
