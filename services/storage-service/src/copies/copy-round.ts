@@ -13,6 +13,7 @@ interface SiteState {
   probing: boolean;
   inBatch: boolean;
   batchTarget: number;
+  batchPendingRetry: boolean;
   batchCopyIds: string[];
   hadSiteRefusal: boolean;
   lanesLeft: number;
@@ -50,6 +51,7 @@ export class CopyRound {
         probing: plan?.probing ?? false,
         inBatch: plan?.inBatch ?? false,
         batchTarget: plan?.batchTarget ?? 0,
+        batchPendingRetry: plan?.batchPendingRetry ?? false,
         batchCopyIds: [...(plan?.existingCopyIds ?? [])],
         hadSiteRefusal: false,
         lanesLeft: lanesBySite.get(site) ?? 0,
@@ -122,7 +124,7 @@ export class CopyRound {
   finishedBatches(): FinishedBatch[] {
     const batches: FinishedBatch[] = [];
     for (const [site, state] of this.sites) {
-      if (!state.inBatch) continue;
+      if (!state.inBatch || state.batchPendingRetry) continue;
       if (state.batchTarget === 0 && state.batchCopyIds.length === 0) continue;
       const done = state.hadSiteRefusal || (!state.aborted && state.lanesLeft === 0 && this.failure === undefined);
       if (!done) continue;
@@ -151,6 +153,7 @@ export class CopyRound {
       probing: false,
       inBatch: false,
       batchTarget: 0,
+      batchPendingRetry: false,
       batchCopyIds: [],
       hadSiteRefusal: false,
       lanesLeft: 0,

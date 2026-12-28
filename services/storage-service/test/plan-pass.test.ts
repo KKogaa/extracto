@@ -189,9 +189,8 @@ test('photos added in the last 48 hours go first, then by position, then newest'
 
 test('a photo that failed and a site that refused wait for their next try', () => {
   const photos = [photo('one', 'a', 'failed'), photo('one', 'a', 'due', 2), photo('two', 'b', 'refused'), photo('three', 'c', 'again')];
-
-  assert.deepEqual(
-    plan({
+  const result = planOf(
+    {
       photos,
       failures: [failure('one', 'failed', AFTER), failure('one', 'due', BEFORE)],
       sites: [
@@ -199,8 +198,17 @@ test('a photo that failed and a site that refused wait for their next try', () =
         releasedSite('two', { state: 'waiting', retryAt: AFTER }),
         releasedSite('three', { state: 'waiting', retryAt: BEFORE }),
       ],
-    }),
-    { order: { 'photos.example.test': ['again', 'due'] }, waiting: { one: 2, two: 1, three: 1 } },
+    },
+    EVERY_SITE,
+  );
+
+  assert.deepEqual(
+    {
+      order: Object.fromEntries(result.lanes.map(({ host, photos: lane }) => [host, lane.map(({ key }) => key)])),
+      probe: result.sites.get('three')?.probePhoto?.key,
+      waiting: Object.fromEntries(result.waiting),
+    },
+    { order: { 'photos.example.test': ['due'] }, probe: 'again', waiting: { one: 2, two: 1, three: 1 } },
   );
 });
 
@@ -314,4 +322,65 @@ test('a copy that was being deleted is deleted to the end, and its photo is copi
   assert.deepEqual(deletedBy(facts), ['one/back/deleting']);
   assert.deepEqual(deletedBy(facts, undefined), ['one/back/deleting']);
   assert.deepEqual(plan(facts), { order: { 'photos.example.test': ['back'] }, waiting: { one: 1 } });
+});
+
+test('an interrupted batch counts failed photos in its target and waits when only retries remain', () => {
+  const copies = [copy('one', 'c1'), copy('one', 'c2')];
+  const retryOnly = planOf(
+    {
+      photos: [photo('one', 'a', 'c1'), photo('one', 'a', 'c2'), photo('one', 'a', 'r1'), photo('one', 'a', 'r2')],
+      copies,
+      failures: [failure('one', 'r1', AFTER), failure('one', 'r2', AFTER)],
+      sites: [],
+    },
+    EVERY_SITE,
+  );
+  assert.equal(retryOnly.sites.get('one')?.batchPendingRetry, true);
+  assert.equal(retryOnly.sites.get('one')?.batchTarget, 4);
+
+  const mixed = planOf(
+    {
+      photos: [
+        photo('one', 'a', 'c1'),
+        photo('one', 'a', 'c2'),
+        photo('one', 'a', 'r1'),
+        photo('one', 'a', 'd1'),
+        photo('one', 'a', 'l1'),
+      ],
+      copies,
+      failures: [failure('one', 'r1', AFTER), failure('one', 'l1', BEFORE, 3)],
+      sites: [],
+    },
+    EVERY_SITE,
+  );
+  assert.equal(mixed.sites.get('one')?.batchPendingRetry, false);
+  assert.equal(mixed.sites.get('one')?.batchTarget, 5);
+});
+
+test('a resumed partial batch does not add a home that pushes it past batchSize', () => {
+  const copies = [copy('one', 'done1'), copy('one', 'done2')];
+  const photos = [
+    photo('one', 'h-done', 'done1', 1),
+    photo('one', 'h-done', 'done2', 2),
+    ...Array.from({ length: 5 }, (_, i) => photo('one', 'h-big', `big-${i}`, i + 1)),
+  ];
+  const result = planOf({ photos, copies, sites: [] }, EVERY_SITE, { ...RULES, batchSize: 4 });
+  assert.deepEqual(result.lanes, []);
+});
+
+test('a waiting site whose retry time arrived schedules a single probePhoto apart from host lanes', () => {
+  const photos = [
+    photo('one', 'a', 'p1', 1, 'host-a.example.test'),
+    photo('one', 'b', 'p2', 1, 'host-b.example.test'),
+  ];
+  const result = planOf(
+    { photos, sites: [releasedSite('one', { state: 'waiting', retryAt: BEFORE })] },
+    EVERY_SITE,
+  );
+  assert.equal(result.sites.get('one')?.probing, true);
+  assert.equal(result.sites.get('one')?.probePhoto?.key, 'p1');
+  assert.deepEqual(
+    result.lanes.map(({ host, photos: lane }) => [host, lane.map(({ key }) => key)]),
+    [['host-b.example.test', ['p2']]],
+  );
 });

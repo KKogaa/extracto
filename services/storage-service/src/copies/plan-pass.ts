@@ -60,8 +60,10 @@ export type SiteHold = 'batch-wait' | 'batch-failed' | 'stopped' | 'waiting' | '
 export interface SitePlan {
   inBatch: boolean;
   batchTarget: number;
+  batchPendingRetry: boolean;
   existingCopyIds: string[];
   probing: boolean;
+  probePhoto?: PhotoToCopy;
   remainingDownloads: number;
   waiting: number;
   leftOut: number;
@@ -135,9 +137,15 @@ function planSite(
   rules: PlanRules,
 ): { plan: SitePlan; photos: PhotoToCopy[] } {
   const unique = dedupeForQueue(photos);
-  const leftOut = unique.filter((photo) => (failuresByPhoto.get(idOf(photo))?.tries ?? 0) >= rules.maxTries).length;
+  const leftOutPhotos = unique.filter((photo) => (failuresByPhoto.get(idOf(photo))?.tries ?? 0) >= rules.maxTries);
+  const activeUnique = unique.filter((photo) => (failuresByPhoto.get(idOf(photo))?.tries ?? 0) < rules.maxTries);
+  const notYetDueCount = activeUnique.filter((photo) => {
+    const failure = failuresByPhoto.get(idOf(photo));
+    return Boolean(failure && failure.nextTryAt > moment);
+  }).length;
   const active = photos.filter((photo) => (failuresByPhoto.get(idOf(photo))?.tries ?? 0) < rules.maxTries);
-  const waiting = unique.length - leftOut;
+  const leftOut = leftOutPhotos.length;
+  const waiting = activeUnique.length;
   const downloadsToday = row?.day === today ? row.downloads : 0;
   const remainingDownloads = Math.max(0, rules.dailyLimit - downloadsToday);
   const inBatch = !row || row.batchDoneAt === null;
@@ -146,7 +154,17 @@ function planSite(
 
   if (held) {
     return {
-      plan: { inBatch, batchTarget: 0, existingCopyIds, probing: false, remainingDownloads, waiting, leftOut, held },
+      plan: {
+        inBatch,
+        batchTarget: 0,
+        batchPendingRetry: false,
+        existingCopyIds,
+        probing: false,
+        remainingDownloads,
+        waiting,
+        leftOut,
+        held,
+      },
       photos: [],
     };
   }
@@ -157,17 +175,39 @@ function planSite(
   });
   if (!inBatch) {
     const ordered = orderScheduled(dedupeForQueue(due), failuresByPhoto, newSince);
+    const probePhoto = probing ? ordered[0] : undefined;
     return {
-      plan: { inBatch: false, batchTarget: 0, existingCopyIds, probing, remainingDownloads, waiting, leftOut },
-      photos: ordered,
+      plan: {
+        inBatch: false,
+        batchTarget: 0,
+        batchPendingRetry: false,
+        existingCopyIds,
+        probing,
+        ...(probePhoto && { probePhoto }),
+        remainingDownloads,
+        waiting,
+        leftOut,
+      },
+      photos: probePhoto ? ordered.slice(1) : ordered,
     };
   }
 
   const batchRemaining = Math.max(0, rules.batchSize - existingCopyIds.length);
-  const batchPhotos = pickBatchPhotos(due, batchRemaining);
-  const batchTarget = existingCopyIds.length + batchPhotos.length;
+  const batchPhotos = pickBatchPhotos(due, batchRemaining, existingCopyIds.length);
+  const failedSlots = Math.min(Math.max(0, batchRemaining - batchPhotos.length), notYetDueCount + leftOut);
+  const batchTarget = existingCopyIds.length + batchPhotos.length + failedSlots;
+  const batchPendingRetry = batchPhotos.length === 0 && notYetDueCount > 0;
   return {
-    plan: { inBatch: true, batchTarget, existingCopyIds, probing, remainingDownloads, waiting, leftOut },
+    plan: {
+      inBatch: true,
+      batchTarget,
+      batchPendingRetry,
+      existingCopyIds,
+      probing,
+      remainingDownloads,
+      waiting,
+      leftOut,
+    },
     photos: batchPhotos,
   };
 }
@@ -204,7 +244,7 @@ function findSitesToForget(
     .filter((site) => !sitesWithCopies.has(site) && !sitesWithPermission.has(site));
 }
 
-function pickBatchPhotos(due: PhotoToCopy[], limit: number): PhotoToCopy[] {
+function pickBatchPhotos(due: PhotoToCopy[], limit: number, existingCount: number): PhotoToCopy[] {
   if (limit <= 0 || due.length === 0) return [];
   const deduped = dedupeForBatch(due);
   const byHome = groupBy(deduped, ({ homeId }) => homeId);
@@ -218,7 +258,7 @@ function pickBatchPhotos(due: PhotoToCopy[], limit: number): PhotoToCopy[] {
 
   const picked: PhotoToCopy[] = [];
   for (const home of homes) {
-    if (picked.length > 0 && picked.length + home.photos.length > limit) break;
+    if (existingCount + picked.length > 0 && picked.length + home.photos.length > limit) break;
     picked.push(...home.photos);
   }
   return picked;
@@ -302,7 +342,7 @@ function photosWithoutCopy(photos: PhotoToCopy[], { copies }: CopySnapshot): Pho
   return photos.filter((photo) => !done.has(idOf(photo)));
 }
 
-function hostOf(url: string): string {
+export function hostOf(url: string): string {
   return URL.canParse(url) ? new URL(url).host : '';
 }
 

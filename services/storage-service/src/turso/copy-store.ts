@@ -176,8 +176,8 @@ export class TursoCopyStore {
       sql: `INSERT INTO photo_copy_sites (domain, day, downloads, state, retry_at, batch_done_at, batch_result)
         VALUES (?, ?, 0, ?, ?, ?, ?)
         ON CONFLICT (domain) DO UPDATE SET
-          state = CASE WHEN ? THEN 'waiting' ELSE state END,
-          retry_at = CASE WHEN ? THEN excluded.retry_at ELSE retry_at END,
+          state = CASE WHEN ? AND state <> 'stopped' THEN 'waiting' ELSE state END,
+          retry_at = CASE WHEN ? AND state <> 'stopped' THEN excluded.retry_at ELSE retry_at END,
           batch_done_at = excluded.batch_done_at,
           batch_result = excluded.batch_result`,
       args: [site, today, state, retryAt, now.toISOString(), result, pauseUntil ? 1 : 0, pauseUntil ? 1 : 0],

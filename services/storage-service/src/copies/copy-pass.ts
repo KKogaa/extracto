@@ -10,7 +10,7 @@ import { CopyRound, type FinishedBatch } from './copy-round';
 import { formatBytes, summarizeSites } from './copy-status';
 import { BUSY, type DownloadedPhoto, type Refusal } from './download-photo';
 import { copyFileNames, makeCopies, type CopyFile, type ImageRules } from './make-copies';
-import { planPass, type PhotoToCopy, type PlanRules } from './plan-pass';
+import { hostOf, planPass, type PhotoToCopy, type PlanRules, type SitePlan } from './plan-pass';
 import type { R2Bucket } from './r2-bucket';
 import { tellOperator } from './tell-operator';
 
@@ -104,14 +104,30 @@ export class CopyPass extends PassLoop {
     const round = new CopyRound(waiting, storedBytes, maxStoredBytes, startedAt.getTime() + passIntervalMs, sites, lanesBySite);
     const searches = [...(permitted ?? [])];
     this.busyInARow.clear();
+    await this.probeWaitingSites(sites, searches, round);
     await Promise.all(lanes.map(({ host, photos }) => this.copyLane(host, photos, searches, round)));
 
     round.log();
     await this.finishBatches(round);
-    await this.logDailyOnceADay(permitted);
     if (round.isFull) await this.warnFull();
     if (round.failure !== undefined) throw round.failure;
+    await this.logDailyOnceADay(permitted);
     await this.deleteOrphansOnceADay();
+  }
+
+  private async probeWaitingSites(
+    sites: Map<string, SitePlan>,
+    searches: string[],
+    round: CopyRound,
+  ): Promise<void> {
+    const probes = [...sites.values()].flatMap((plan) => (plan.probePhoto ? [plan.probePhoto] : []));
+    try {
+      for (const photo of probes) {
+        if (this.canCopy(photo, round)) await this.copy(hostOf(photo.url), photo, searches, round);
+      }
+    } catch (error) {
+      round.failure ??= error;
+    }
   }
 
   private async finishBatches(round: CopyRound): Promise<void> {
@@ -326,10 +342,8 @@ export class CopyPass extends PassLoop {
 
 function countLanesBySite(lanes: { host: string; photos: PhotoToCopy[] }[]): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const { photos } of lanes) {
-    const sites = new Set(photos.map(({ site }) => site));
-    for (const site of sites) counts.set(site, (counts.get(site) ?? 0) + 1);
-  }
+  const sites = lanes.flatMap(({ photos }) => [...new Set(photos.map(({ site }) => site))]);
+  for (const site of sites) counts.set(site, (counts.get(site) ?? 0) + 1);
   return counts;
 }
 
