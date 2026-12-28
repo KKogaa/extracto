@@ -40,7 +40,7 @@ function setUp(t: TestContext) {
     photoDates: [] as PermittedDates[],
     cacheDirty: false,
   };
-  const read = t.mock.fn(async () => ({ ...table }));
+  const read = t.mock.fn(async () => ({ ...table, today: clock.today }));
   const replace = t.mock.fn(async (dates: PermittedDates[], photoDates: PermittedDates[]) => {
     table.dates = dates;
     table.photoDates = photoDates;
@@ -243,7 +243,7 @@ test('a missing file hides the photos but deletes none', async (t) => {
   assert.equal(purge.mock.callCount(), 0);
 });
 
-test('a dirty cache or a new UTC day rebuilds the cached home views even when dates match', async (t) => {
+test('a dirty cache or a new database UTC day rebuilds the cached home views even when dates match', async (t) => {
   const { writeRecords, table, replace, rebuildCache, clock, start, nextMinute } = setUp(t);
   writeRecords(RECORD);
   table.dates = [range(SEARCH)];
@@ -260,7 +260,25 @@ test('a dirty cache or a new UTC day rebuilds the cached home views even when da
   assert.equal(rebuildCache.mock.callCount(), 2);
   assert.equal(table.cacheDirty, false);
 
-  clock.today = '2026-06-11';
-  await nextMinute();
+  const dbToday = { value: '2026-06-10' };
+  const readWithLag = t.mock.fn(async () => ({ ...table, today: dbToday.value }));
+  const folder = mkdtempSync(join(tmpdir(), 'permission-check-skew-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const path = join(folder, 'permissions.json');
+  writeFileSync(path, JSON.stringify([RECORD]));
+  const skewed = new PermissionCheck(
+    { read: readWithLag, replace, rebuildCache },
+    { purge: async () => 0 },
+    path,
+    () => new Date('2026-06-11T00:00:05.000Z'),
+  );
+  skewed.start();
+  await settle();
   assert.equal(rebuildCache.mock.callCount(), 3);
+
+  dbToday.value = '2026-06-11';
+  t.mock.timers.tick(MINUTE);
+  await settle();
+  assert.equal(rebuildCache.mock.callCount(), 4);
+  await skewed.stop();
 });

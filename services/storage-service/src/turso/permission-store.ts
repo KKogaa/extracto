@@ -16,13 +16,14 @@ export class TursoPermissionStore {
     dates: PermittedDates[];
     photoDates: PermittedDates[];
     cacheDirty: boolean;
+    today: string;
   }> {
     const [searches, dates, photoDates, state] = await this.client.batch(
       [
         KNOWN_SEARCHES,
         'SELECT search, starts_on, ends_on FROM search_permissions',
         'SELECT search, starts_on, ends_on FROM photo_permissions',
-        'SELECT dirty FROM encaja_cache_state WHERE id = 1',
+        "SELECT dirty, date('now') AS today FROM encaja_cache_state WHERE id = 1",
       ],
       'read',
     );
@@ -31,6 +32,7 @@ export class TursoPermissionStore {
       dates: dates.rows.map(readDates),
       photoDates: photoDates.rows.map(readDates),
       cacheDirty: state.rows[0]?.dirty === 1,
+      today: String(state.rows[0].today),
     };
   }
 

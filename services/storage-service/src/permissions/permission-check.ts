@@ -34,7 +34,6 @@ export class PermissionCheck extends PassLoop {
     if (problem && problem !== this.lastProblem) console.error(`No search is permitted in Turso: ${problem}`);
     this.lastProblem = problem;
 
-    const today = this.now().toISOString().slice(0, 10);
     const before = await this.store.read();
     const dates = permittedDates(records, before.searches);
     const photos = photoDates(records, before.searches);
@@ -42,20 +41,21 @@ export class PermissionCheck extends PassLoop {
     const isSameForPhotos = areSameDates(before.photoDates, photos);
     if (!isSame || !isSameForPhotos) {
       await this.store.replace(dates, photos);
-      this.refreshedFor = today;
-    } else if (before.cacheDirty || this.refreshedFor !== today) {
+      this.refreshedFor = before.today;
+    } else if (before.cacheDirty || this.refreshedFor !== before.today) {
       await this.store.rebuildCache();
-      this.refreshedFor = today;
+      this.refreshedFor = before.today;
     }
     if (!isSame) console.log(`Permission dates in Turso replaced: ${before.dates.length} before, ${dates.length} now`);
     if (!isSameForPhotos) {
       console.log(`Photo dates in Turso replaced: ${before.photoDates.length} before, ${photos.length} now`);
     }
 
-    if (problem === undefined) await this.purgePhotos(photos, today);
+    if (problem === undefined) await this.purgePhotos(photos);
   }
 
-  private async purgePhotos(photos: PermittedDates[], today: string): Promise<void> {
+  private async purgePhotos(photos: PermittedDates[]): Promise<void> {
+    const today = this.now().toISOString().slice(0, 10);
     const open = photos.filter((range) => includesDay(range, today)).map(({ search }) => search);
     const allowed = JSON.stringify([...new Set(open)].sort());
     if (allowed === this.purgedFor) return;

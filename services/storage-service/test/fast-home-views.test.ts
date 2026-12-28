@@ -349,10 +349,10 @@ test('storage-service stores keep the cache clean and consistent across saves, d
     district: 'Miraflores',
     address: 'Av. Inventada 10',
     addressKey: null,
-    balcony: 1,
+    balcony: true,
     parking: null,
     petsAllowed: null,
-    furnished: 1,
+    furnished: true,
     fridge: null,
     washingMachine: null,
     publishedAt: null,
@@ -465,4 +465,234 @@ test('an expired permission or age cutoff hides a cached row without any rebuild
   assert.deepEqual((await read(client, 'SELECT code FROM encaja_homes_v1 ORDER BY code')).rows, [
     { code: 'active_ok' },
   ]);
+});
+
+function sampleListing(overrides: Partial<RealEstateListing> = {}): RealEstateListing {
+  return {
+    domain: 'one.example.test',
+    listingId: 'offer-1',
+    url: 'https://one.example.test/offer-1',
+    operation: 'rent',
+    propertyType: 'apartment',
+    price: { amount: 2200, currency: 'PEN', usdAmount: null },
+    maintenance: null,
+    areaM2: 75,
+    builtAreaM2: null,
+    ageYears: null,
+    saleCondition: null,
+    bedrooms: 2,
+    bathrooms: 1,
+    district: 'Miraflores',
+    address: 'Av. Inventada 10, dpto 201',
+    addressKey: 'miraflores|av|inventada|10|201',
+    balcony: true,
+    parking: null,
+    petsAllowed: null,
+    furnished: true,
+    fridge: null,
+    washingMachine: null,
+    publishedAt: null,
+    rentalUnit: 'whole_home',
+    roommateOption: null,
+    rentalEvidence: null,
+    bathroomType: null,
+    maxOccupants: null,
+    currentHousemates: null,
+    tenantPreference: null,
+    billsIncluded: null,
+    billsCovered: null,
+    billsCoveredBy: null,
+    minimumStayMonths: null,
+    visitorsAllowed: null,
+    smokingAllowed: null,
+    sharedAreas: null,
+    ...overrides,
+  };
+}
+
+test('correctListings, link splits and partial delists keep cached rows and bounds accurate', async (t) => {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS);
+  const searchOne = 'https://one.example.test/rent';
+  const searchTwo = 'https://two.example.test/rent';
+  const permissions = new TursoPermissionStore(client);
+  let nextId = 0;
+  const homes = new TursoHomeStore(client, () => `home_test_${++nextId}`);
+  const collections = new TursoCollectionStore(client, COLLECTION_SETTINGS);
+  const observed = daysAgo(5);
+  const later = daysAgo(1);
+
+  await permissions.replace(
+    [
+      { search: searchOne, startsOn: day(-10), endsOn: day(2) },
+      { search: searchTwo, startsOn: day(-10), endsOn: day(20) },
+    ],
+    [],
+  );
+
+  const first = sampleListing();
+  await homes.saveListings([first], new Date(observed));
+  await collections.recordPage(
+    { search: searchOne, startedAt: observed, page: 1, pages: 2 },
+    { problem: null, listings: [[first.domain, first.listingId, 'rent']], unread: [], hasNextPage: false },
+    new Date(observed),
+    { hasNextPages: true, isRefused: false },
+  );
+
+  await homes.correctListings([{ ...first, price: { amount: 2350, currency: 'PEN', usdAmount: null } }], new Date(observed));
+  assert.equal((await permissions.read()).cacheDirty, false);
+  assert.deepEqual((await read(client, 'SELECT code, rent_amount FROM encaja_homes_v1')).rows, [
+    { code: 'home_test_1', rent_amount: 2350 },
+  ]);
+
+  const second = sampleListing({
+    domain: 'two.example.test',
+    listingId: 'offer-2',
+    url: 'https://two.example.test/offer-2',
+    price: { amount: 2350, currency: 'PEN', usdAmount: null },
+  });
+  await homes.saveListings([second], new Date(later));
+  await collections.recordPage(
+    { search: searchTwo, startedAt: later, page: 1, pages: 2 },
+    { problem: null, listings: [[second.domain, second.listingId, 'rent']], unread: [], hasNextPage: false },
+    new Date(later),
+    { hasNextPages: true, isRefused: false },
+  );
+  assert.deepEqual(
+    (await read(client, 'SELECT code, url, permitted_until FROM encaja_homes_cache ORDER BY code')).rows,
+    [{ code: 'home_test_1', url: first.url, permitted_until: day(2) }],
+  );
+
+  await homes.saveListings([{ ...second, areaM2: 120 }], new Date(daysAgo(0)));
+  assert.equal((await permissions.read()).cacheDirty, false);
+  assert.deepEqual(
+    (await read(client, 'SELECT code, url, area_m2, permitted_until FROM encaja_homes_cache ORDER BY code')).rows,
+    [
+      { code: 'home_test_1', url: first.url, area_m2: 75, permitted_until: day(2) },
+      { code: 'home_test_2', url: second.url, area_m2: 120, permitted_until: day(20) },
+    ],
+  );
+
+  const third = sampleListing({
+    domain: 'two.example.test',
+    listingId: 'offer-3',
+    url: 'https://two.example.test/offer-3',
+    price: { amount: 2350, currency: 'PEN', usdAmount: null },
+  });
+  await homes.saveListings([third], new Date(daysAgo(0)));
+  await collections.recordPage(
+    { search: searchTwo, startedAt: daysAgo(0), page: 1, pages: 2 },
+    { problem: null, listings: [[third.domain, third.listingId, 'rent']], unread: [], hasNextPage: false },
+    new Date(daysAgo(0)),
+    { hasNextPages: true, isRefused: false },
+  );
+  for (const offset of [4, 3, 2, 1]) {
+    await collections.recordPage(
+      { search: searchOne, startedAt: daysAgo(offset), page: 1, pages: 2 },
+      { problem: null, listings: [['one.example.test', 'unrelated', 'rent']], unread: [], hasNextPage: false },
+      new Date(daysAgo(offset)),
+      { hasNextPages: true, isRefused: false },
+    );
+    await collections.recordPage(
+      { search: searchOne, startedAt: daysAgo(offset), page: 2, pages: 2 },
+      { problem: null, listings: [], unread: [], hasNextPage: false },
+      new Date(daysAgo(offset)),
+      { hasNextPages: true, isRefused: false },
+    );
+  }
+  assert.equal((await permissions.read()).cacheDirty, false);
+  assert.deepEqual(
+    (await read(client, "SELECT code, url, permitted_until FROM encaja_homes_cache WHERE code = 'home_test_1'")).rows,
+    [{ code: 'home_test_1', url: third.url, permitted_until: day(20) }],
+  );
+});
+
+test('every update and delete trigger flips dirty so live fallback takes over', async (t) => {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS);
+  const search = 'https://one.example.test/rent';
+  const permissions = new TursoPermissionStore(client);
+  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], []);
+  await insertJson(client, 'homes', [
+    {
+      home_id: 'trig_home',
+      operation: 'rent',
+      property_type: 'apartment',
+      rental_unit: 'whole_home',
+      price_amount: 1800,
+      price_currency: 'PEN',
+      active: 1,
+      first_seen_at: daysAgo(1),
+      last_seen_at: daysAgo(0),
+    },
+  ]);
+  await insertJson(client, 'home_sources', [
+    {
+      domain: 'one.example.test',
+      listing_id: 'trig_1',
+      home_id: 'trig_home',
+      url: 'https://one.example.test/trig_1',
+      active: 1,
+      first_seen_at: daysAgo(1),
+      last_seen_at: daysAgo(0),
+    },
+  ]);
+  await insertJson(client, 'home_source_searches', [
+    { domain: 'one.example.test', listing_id: 'trig_1', search },
+  ]);
+
+  const cases: Array<{ label: string; sql: string; args?: InValue[]; expected: string[] }> = [
+    {
+      label: 'homes UPDATE',
+      sql: "UPDATE homes SET active = 0 WHERE home_id = 'trig_home'",
+      expected: [],
+    },
+    {
+      label: 'home_sources UPDATE',
+      sql: "UPDATE home_sources SET url = 'https://one.example.test/trig_2' WHERE listing_id = 'trig_1'",
+      expected: ['trig_home'],
+    },
+    {
+      label: 'home_source_searches UPDATE',
+      sql: "UPDATE home_source_searches SET search = 'https://other.example.test/rent' WHERE listing_id = 'trig_1'",
+      expected: [],
+    },
+    {
+      label: 'search_permissions UPDATE',
+      sql: 'UPDATE search_permissions SET ends_on = ? WHERE search = ?',
+      args: [day(-1), search],
+      expected: [],
+    },
+    {
+      label: 'home_source_searches DELETE',
+      sql: "DELETE FROM home_source_searches WHERE listing_id = 'trig_1'",
+      expected: [],
+    },
+    {
+      label: 'home_sources DELETE',
+      sql: "DELETE FROM home_sources WHERE listing_id = 'trig_1'",
+      expected: [],
+    },
+    {
+      label: 'homes DELETE',
+      sql: "DELETE FROM homes WHERE home_id = 'trig_home'",
+      expected: [],
+    },
+  ];
+
+  for (const item of cases) {
+    await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], []);
+    await client.execute('UPDATE homes SET active = 1 WHERE home_id = \'trig_home\'');
+    await permissions.rebuildCache();
+    assert.equal((await permissions.read()).cacheDirty, false, item.label);
+
+    await client.execute({ sql: item.sql, args: item.args ?? [] });
+
+    assert.equal((await permissions.read()).cacheDirty, true, item.label);
+    assert.deepEqual(
+      (await read(client, 'SELECT code FROM encaja_homes_v1')).rows.map(({ code }) => code),
+      item.expected,
+      item.label,
+    );
+  }
 });

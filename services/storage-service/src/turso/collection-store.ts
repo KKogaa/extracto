@@ -174,6 +174,22 @@ function pageWrites(
   observedAt: string,
 ): InStatement[] {
   const listed = JSON.stringify(listings);
+  const linkWrites: InStatement[] = [];
+  if (listings.length > 0) {
+    linkWrites.push({
+      sql: `INSERT INTO home_source_searches (domain, listing_id, search)
+        SELECT domain, listing_id, ? FROM home_sources WHERE ${LISTED_OFFERS}
+        ON CONFLICT DO NOTHING`,
+      args: [search, listed],
+    });
+  }
+  if (unread.length > 0) {
+    linkWrites.push({
+      sql: `UPDATE home_sources SET last_seen_at = ? WHERE last_seen_at < ? AND ${UNREAD_OFFERS}`,
+      args: [observedAt, observedAt, JSON.stringify(unread), search],
+    });
+  }
+  const cacheRefresh = listings.length > 0 ? refreshEncajaCacheBySelectStatements(LISTED_HOME_IDS, [listed]) : [];
   return [
     {
       sql: `INSERT INTO collections (search, started_at, pages, state) VALUES (?, ?, ?, 'open') ON CONFLICT DO NOTHING`,
@@ -186,21 +202,7 @@ function pageWrites(
         ON CONFLICT DO NOTHING`,
       args: [page, problem, listed, hasNextPage, search, startedAt],
     },
-    ...wrapEncajaCacheWrite(
-      [
-        {
-          sql: `INSERT INTO home_source_searches (domain, listing_id, search)
-            SELECT domain, listing_id, ? FROM home_sources WHERE ${LISTED_OFFERS}
-            ON CONFLICT DO NOTHING`,
-          args: [search, listed],
-        },
-        {
-          sql: `UPDATE home_sources SET last_seen_at = ? WHERE last_seen_at < ? AND ${UNREAD_OFFERS}`,
-          args: [observedAt, observedAt, JSON.stringify(unread), search],
-        },
-      ],
-      refreshEncajaCacheBySelectStatements(LISTED_HOME_IDS, [listed]),
-    ),
+    ...(linkWrites.length > 0 ? wrapEncajaCacheWrite(linkWrites, cacheRefresh) : []),
   ];
 }
 
