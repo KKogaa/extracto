@@ -190,7 +190,7 @@ spec:
           value: production
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:6e32a10ef1f5
+        image: ghcr.io/kkogaa/extracto/storage-service:a2eb7bb535c0
         imagePullPolicy: IfNotPresent
         name: copier
         resources:
@@ -377,7 +377,7 @@ spec:
               optional: true
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:6e32a10ef1f5
+        image: ghcr.io/kkogaa/extracto/storage-service:a2eb7bb535c0
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
