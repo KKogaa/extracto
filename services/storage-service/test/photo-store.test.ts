@@ -65,6 +65,27 @@ test('the kept photos follow the page: added, removed and reordered', async (t) 
   assert.deepEqual(await rows(), ['a1 one', 'b1 four']);
 });
 
+test('a photo keeps the day it was added when its listing is written again', async (t) => {
+  const { client, store } = await setUp(t);
+  const later = new Date(SEEN.getTime() + DAY_MS);
+  const added = async () =>
+    (await client.execute('SELECT photo_key, added_at FROM listing_photos ORDER BY position')).rows.map((row) => [
+      row.photo_key,
+      row.added_at,
+    ]);
+  await store.save([photosOf('a', 'one', 'two')], SEEN, allowed);
+  await client.execute("UPDATE listing_photos SET added_at = NULL WHERE photo_key = 'two'");
+  await client.execute({ sql: 'UPDATE home_sources SET last_seen_at = ?', args: [later.toISOString()] });
+
+  await store.save([photosOf('a', 'three', 'two', 'one')], later, allowed);
+
+  assert.deepEqual(await added(), [
+    ['three', later.toISOString()],
+    ['two', null],
+    ['one', SEEN.toISOString()],
+  ]);
+});
+
 test('photos that did not change are not written again', async (t) => {
   const { store, countWrites } = await setUp(t);
   const page = [photosOf('a', 'one', 'two'), photosOf('b')];

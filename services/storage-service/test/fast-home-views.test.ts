@@ -275,7 +275,7 @@ test('direct writes flip dirty without breaking reads, and permission-store rebu
   await migrate(client, MIGRATIONS);
   const search = 'https://one.example.test/rent';
   const permissions = new TursoPermissionStore(client);
-  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], []);
+  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], [], []);
 
   await insertJson(client, 'homes', [
     {
@@ -331,7 +331,7 @@ test('storage-service stores keep the cache clean and consistent across saves, d
   const homes = new TursoHomeStore(client, () => 'home_saved_1');
   const collections = new TursoCollectionStore(client, COLLECTION_SETTINGS);
 
-  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], []);
+  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], [], []);
   const listing: RealEstateListing = {
     domain: 'one.example.test',
     listingId: 'offer-1',
@@ -385,11 +385,11 @@ test('storage-service stores keep the cache clean and consistent across saves, d
   assert.equal((await permissions.read()).cacheDirty, false);
   assert.deepEqual((await read(client, 'SELECT code FROM encaja_homes_v1')).rows, [{ code: 'home_saved_1' }]);
 
-  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(-1) }], []);
+  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(-1) }], [], []);
   assert.equal((await permissions.read()).cacheDirty, false);
   assert.deepEqual((await read(client, 'SELECT code FROM encaja_homes_v1')).rows, []);
 
-  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], []);
+  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], [], []);
   assert.equal((await permissions.read()).cacheDirty, false);
   assert.deepEqual((await read(client, 'SELECT code FROM encaja_homes_v1')).rows, [{ code: 'home_saved_1' }]);
 
@@ -528,6 +528,7 @@ test('correctListings, link splits and partial delists keep cached rows and boun
       { search: searchTwo, startsOn: day(-10), endsOn: day(20) },
     ],
     [],
+    [],
   );
 
   const first = sampleListing();
@@ -612,7 +613,7 @@ test('every update and delete trigger flips dirty so live fallback takes over', 
   await migrate(client, MIGRATIONS);
   const search = 'https://one.example.test/rent';
   const permissions = new TursoPermissionStore(client);
-  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], []);
+  await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], [], []);
   await insertJson(client, 'homes', [
     {
       home_id: 'trig_home',
@@ -681,7 +682,7 @@ test('every update and delete trigger flips dirty so live fallback takes over', 
   ];
 
   for (const item of cases) {
-    await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], []);
+    await permissions.replace([{ search, startsOn: day(-10), endsOn: day(10) }], [], []);
     await client.execute('UPDATE homes SET active = 1 WHERE home_id = \'trig_home\'');
     await permissions.rebuildCache();
     assert.equal((await permissions.read()).cacheDirty, false, item.label);

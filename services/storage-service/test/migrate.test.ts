@@ -109,7 +109,7 @@ test('a roommate flag without evidence is refused', async (t) => {
 test('an empty database gets every table, and a second run changes nothing', async (t) => {
   const client = await emptyDatabase(t);
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
   const schema = await schemaOf(client);
   assert.deepEqual(await migrate(client, MIGRATIONS), []);
 
@@ -128,6 +128,10 @@ test('an empty database gets every table, and a second run changes nothing', asy
       'home_sources',
       'homes',
       'listing_photos',
+      'photo_copies',
+      'photo_copy_failures',
+      'photo_copy_permissions',
+      'photo_copy_sites',
       'photo_permissions',
       'photo_takedowns',
       'product_prices',
@@ -156,10 +160,10 @@ test('a migration that fails halfway applies nothing and is named', async (t) =>
 
 test('the check names a missing migration and changes nothing', async (t) => {
   const client = await migratedDatabase(t);
-  const later: Migration = { version: 16, name: '016-later', statements: ['CREATE TABLE later (id TEXT)'] };
+  const later: Migration = { version: 17, name: '017-later', statements: ['CREATE TABLE later (id TEXT)'] };
   const schema = await schemaOf(client);
 
-  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 016-later\./);
+  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 017-later\./);
 
   assert.deepEqual(await schemaOf(client), schema);
   await assertMigrated(client, MIGRATIONS);
@@ -248,7 +252,7 @@ test('migration 005 can be applied before 004 and 004 applies afterwards', async
   const withoutFourth = MIGRATIONS.slice(0, 14).filter(({ version }) => version !== 4);
 
   assert.deepEqual(await migrate(client, withoutFourth), [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16]);
   await assertMigrated(client, MIGRATIONS);
 });
 
@@ -542,4 +546,29 @@ test('migration 013 only adds the project tables and encaja_projects_v1', async 
     after.filter(({ name }) => !names.has(name)).map(({ name }) => String(name)).filter((name) => !name.startsWith('sqlite_')).sort(),
     ['encaja_projects_v1', 'project_searches', 'projects'],
   );
+});
+
+test('migration 016 keeps the photos and permissions of a filled database, and copies nothing', async (t) => {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS.slice(0, 15));
+  const now = new Date().toISOString();
+  await insertHome(client, { price_amount: 1500, price_currency: 'PEN', first_seen_at: now, last_seen_at: now });
+  await client.batch([
+    {
+      sql: `INSERT INTO home_sources (domain, listing_id, home_id, url, active, first_seen_at, last_seen_at)
+        VALUES ('example.test', '1', 'inventedhome', 'https://example.test/1', 1, ?, ?)`,
+      args: [now, now],
+    },
+    `INSERT INTO listing_photos (domain, listing_id, position, photo_key, url)
+      VALUES ('example.test', '1', 1, 'front', 'https://photos.example.test/front.jpg')`,
+    `INSERT INTO photo_permissions (search, starts_on, ends_on) VALUES ('example.test/rent', '2020-01-01', '2099-12-31')`,
+  ]);
+  const read = async (table: string) => (await client.execute(`SELECT * FROM ${table}`)).rows.map((row) => ({ ...row }));
+  const [photos, permissions] = [await read('listing_photos'), await read('photo_permissions')];
+
+  assert.deepEqual(await migrate(client, MIGRATIONS.slice(0, 16)), [16]);
+
+  assert.deepEqual(await read('listing_photos'), photos.map((row) => ({ ...row, added_at: null })));
+  assert.deepEqual(await read('photo_permissions'), permissions);
+  assert.deepEqual([await read('photo_copy_permissions'), await read('photo_copies')], [[], []]);
 });

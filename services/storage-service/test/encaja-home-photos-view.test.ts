@@ -86,7 +86,7 @@ async function readView(client: Client) {
 }
 
 const rowsOf = (code: string, domain: string, names: string[]) =>
-  names.map((name, index) => ({ code, position: index + 1, url: photoOf(domain, name), source: domain }));
+  names.map((name, index) => ({ code, position: index + 1, url: photoOf(domain, name), source: domain, copy_id: null }));
 
 test('a home with allowed photos has one row per photo, in the order of the site', async (t) => {
   const client = await setUp(t);
@@ -216,4 +216,46 @@ test('a sale photo taken down leaves no gap in the positions', async (t) => {
   await takeDown(client, 'sale', ONE, 'kitchen');
 
   assert.deepEqual(await readView(client), rowsOf('sale', ONE, ['front', 'patio']));
+});
+
+async function homeWithCopies(t: TestContext) {
+  const client = await setUp(t);
+  await addHome(client, 'home');
+  await addLink(client, 'home', ONE, ['front', 'kitchen', 'patio']);
+  const addCopy = (id: string, key: string, state: string, domain = ONE) =>
+    insert(client, 'photo_copies', { copy_id: id, domain, photo_key: key, state, bytes: 1, changed_at: daysAgo(0) });
+  const copyIds = async () => (await readView(client)).map(({ copy_id }) => copy_id);
+  return { client, addCopy, copyIds };
+}
+
+test('a photo has its copy_id only when the copy is complete and its site allows copies', async (t) => {
+  const { client, addCopy, copyIds } = await homeWithCopies(t);
+  await addCopy('complete', 'front', 'copied');
+  await addCopy('unfinished', 'kitchen', 'uploading');
+  await addCopy('discarded', 'patio', 'deleting');
+  await addCopy('of-other-site', 'patio', 'copied', TWO);
+  assert.deepEqual(await copyIds(), [null, null, null]);
+
+  await permit(client, 'photo_copy_permissions', TWO);
+  assert.deepEqual(await copyIds(), [null, null, null]);
+
+  await permit(client, 'photo_copy_permissions', ONE);
+  assert.deepEqual(await copyIds(), ['complete', null, null]);
+});
+
+test('outside the dates of the copies the photo is shown without its copy_id', async (t) => {
+  const { client, addCopy, copyIds } = await homeWithCopies(t);
+  await addCopy('complete', 'front', 'copied');
+  await permit(client, 'photo_copy_permissions', ONE, day(-30), day(-1));
+  await permit(client, 'photo_copy_permissions', ONE, day(1), day(30));
+
+  assert.deepEqual(await copyIds(), [null, null, null]);
+});
+
+test('a photo cannot have two copies that count, and a discarded one does not', async (t) => {
+  const { addCopy } = await homeWithCopies(t);
+  await addCopy('discarded', 'front', 'deleting');
+  await addCopy('complete', 'front', 'copied');
+
+  await assert.rejects(addCopy('second', 'front', 'copied'), /UNIQUE constraint failed/);
 });

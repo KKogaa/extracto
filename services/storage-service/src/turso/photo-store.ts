@@ -13,10 +13,14 @@ export interface HomePhotos {
   shown: (StoredPhoto & { position: number })[];
 }
 
+interface DatedPhoto extends Photo {
+  addedAt: string | null;
+}
+
 interface StoredOffer {
   domain: string;
   storedId: string;
-  photos: Photo[];
+  photos: DatedPhoto[];
 }
 
 const WHOLE_LISTING = '';
@@ -133,7 +137,7 @@ export class TursoPhotoStore {
     const [stored, takedowns] = await this.client.batch(
       [
         {
-          sql: `SELECT domain, listing_id, advert_id, operation, photo_key, listing_photos.url
+          sql: `SELECT domain, listing_id, advert_id, operation, photo_key, listing_photos.url, added_at
             FROM home_sources JOIN homes USING (home_id) LEFT JOIN listing_photos USING (domain, listing_id)
             WHERE home_sources.last_seen_at = ? AND ${LISTED_OFFERS} ORDER BY position`,
           args: [observedAt, listed],
@@ -149,7 +153,7 @@ export class TursoPhotoStore {
       const offer = offers.get(keyOf(...listing));
       if (!offer) return [];
       const kept = withoutTakenDown(offer, photos, takenDown);
-      return areSamePhotos(offer.photos, kept) ? [] : [{ ...offer, photos: kept }];
+      return areSamePhotos(offer.photos, kept) ? [] : [{ ...offer, photos: withDates(kept, offer, observedAt) }];
     });
     if (changed.length > 0) await this.client.batch(replacePhotos(changed), 'write');
   }
@@ -157,7 +161,7 @@ export class TursoPhotoStore {
 
 function replacePhotos(changed: StoredOffer[]): InStatement[] {
   const rows = changed.flatMap(({ domain, storedId, photos }) =>
-    photos.map(({ key, url }, index) => [domain, storedId, index + 1, key, url]),
+    photos.map(({ key, url, addedAt }, index) => [domain, storedId, index + 1, key, url, addedAt]),
   );
   return [
     {
@@ -166,8 +170,8 @@ function replacePhotos(changed: StoredOffer[]): InStatement[] {
       args: [JSON.stringify(changed.map(({ domain, storedId }) => [domain, storedId]))],
     },
     {
-      sql: `INSERT INTO listing_photos (domain, listing_id, position, photo_key, url)
-        SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4 FROM json_each(?)
+      sql: `INSERT INTO listing_photos (domain, listing_id, position, photo_key, url, added_at)
+        SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5 FROM json_each(?)
         WHERE (value ->> 0, value ->> 1, value ->> 3) NOT IN (${TAKEN_DOWN})
           AND (value ->> 0, value ->> 1, ?) NOT IN (${TAKEN_DOWN})`,
       args: [JSON.stringify(rows), WHOLE_LISTING],
@@ -180,11 +184,17 @@ function withoutTakenDown({ domain, storedId }: StoredOffer, photos: Photo[], ta
   return photos.filter(({ key }) => !takenDown.has(keyOf(domain, storedId, key)));
 }
 
+function withDates(photos: Photo[], { photos: stored }: StoredOffer, observedAt: string): DatedPhoto[] {
+  const dates = new Map(stored.map(({ key, addedAt }) => [key, { addedAt }]));
+  return photos.map((photo) => ({ ...photo, addedAt: observedAt, ...dates.get(photo.key) }));
+}
+
 function groupPhotos(rows: Row[]): Map<string, StoredOffer> {
   const offers = new Map<string, StoredOffer>();
   for (const row of rows) {
     const key = keyOf(row.domain, row.advert_id, row.operation);
-    const photo = row.photo_key === null ? [] : [{ key: String(row.photo_key), url: String(row.url) }];
+    const addedAt = row.added_at === null ? null : String(row.added_at);
+    const photo = row.photo_key === null ? [] : [{ key: String(row.photo_key), url: String(row.url), addedAt }];
     const photos = [...(offers.get(key)?.photos ?? []), ...photo];
     offers.set(key, { domain: String(row.domain), storedId: String(row.listing_id), photos });
   }

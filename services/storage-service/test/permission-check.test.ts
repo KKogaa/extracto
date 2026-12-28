@@ -38,12 +38,14 @@ function setUp(t: TestContext) {
     searches: [SEARCH],
     dates: [] as PermittedDates[],
     photoDates: [] as PermittedDates[],
+    copyDates: [] as PermittedDates[],
     cacheDirty: false,
   };
   const read = t.mock.fn(async () => ({ ...table, today: clock.today }));
-  const replace = t.mock.fn(async (dates: PermittedDates[], photoDates: PermittedDates[]) => {
+  const replace = t.mock.fn(async (dates: PermittedDates[], photoDates: PermittedDates[], copyDates: PermittedDates[]) => {
     table.dates = dates;
     table.photoDates = photoDates;
+    table.copyDates = copyDates;
     table.cacheDirty = false;
   });
   const rebuildCache = t.mock.fn(async () => {
@@ -187,6 +189,27 @@ test('photo dates are written only for a record that allows photos', async (t) =
   assert.deepEqual(lines, [
     'Permission dates in Turso replaced: 0 before, 1 now',
     'Photo dates in Turso replaced: 0 before, 1 now',
+  ]);
+});
+
+test('photo copy dates are written only for a record that allows copies, and leave with it', async (t) => {
+  const { writeRecords, table, replace, start, nextMinute, lines } = setUp(t);
+  writeRecords(WITH_PHOTOS);
+  await start();
+  assert.deepEqual(table.copyDates, []);
+
+  writeRecords({ ...WITH_PHOTOS, photoCopies: true });
+  await nextMinute();
+  await nextMinute();
+  assert.deepEqual([table.photoDates, table.copyDates], [[range(SEARCH)], [range(SEARCH)]]);
+  assert.equal(replace.mock.callCount(), 2);
+
+  writeRecords(WITH_PHOTOS);
+  await nextMinute();
+  assert.deepEqual([table.photoDates, table.copyDates], [[range(SEARCH)], []]);
+  assert.deepEqual(lines.slice(2), [
+    'Photo copy dates in Turso replaced: 0 before, 1 now',
+    'Photo copy dates in Turso replaced: 1 before, 0 now',
   ]);
 });
 
