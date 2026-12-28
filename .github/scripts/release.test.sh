@@ -39,8 +39,8 @@ expect_equal 'a release outputs its deploy commit' \
   "$(cat "$GITHUB_OUTPUT")" "commit=$(git -C "$work/origin" rev-parse deploy)"
 expect_equal 'the branch holds only the manifests' \
   "$(git -C "$work/origin" ls-tree -r --name-only deploy)" 'release/manifests.yaml'
-expect_equal 'all four images have the tag of their last commit' \
-  "$(git -C "$work/origin" show deploy:release/manifests.yaml | grep -c "image: ghcr.io/kkogaa/extracto/.*:${first:0:12}$")" 4
+expect_equal 'all five images have the tag of their last commit' \
+  "$(git -C "$work/origin" show deploy:release/manifests.yaml | grep -c "image: ghcr.io/kkogaa/extracto/.*:${first:0:12}$")" 5
 
 commit_all 'change nothing that is deployed'
 git push --quiet origin master

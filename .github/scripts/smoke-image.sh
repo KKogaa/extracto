@@ -36,6 +36,7 @@ case "$service" in
   storage-service)
     docker run --rm --network none "$image" sh -ec '
       test -f dist/index.js
+      test -f dist/photo-copier.js
       npm ls --omit=dev
     '
     docker run --rm --network none "$image" node -e '
@@ -43,6 +44,10 @@ case "$service" in
       createClient({ url: ":memory:" }).execute("SELECT 1").then(({ rows }) => {
         if (rows[0][0] !== 1) process.exit(1);
       });
+    '
+    docker run --rm --network none "$image" node -e '
+      const pixel = { width: 1, height: 1, channels: 3, background: "teal" };
+      require("sharp")({ create: pixel }).webp().toBuffer();
     '
     ;;
   *)
