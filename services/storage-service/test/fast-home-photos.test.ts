@@ -190,7 +190,7 @@ async function read(client: Client, sql: string, args: InValue[] = []) {
 const readView = (client: Client) => read(client, 'SELECT * FROM encaja_home_photos_v1 ORDER BY code, position');
 
 const readOf = (codes: string[]) =>
-  `SELECT ${COLUMNS.join(', ')} FROM encaja_home_photos_v1
+  `SELECT ${COLUMNS.join(', ')}, copy_id FROM encaja_home_photos_v1
     WHERE code IN (${codes.map(() => '?').join(', ')}) ORDER BY code, position`;
 
 test('migration 014 keeps the columns and every row of the photo view', async (t) => {
@@ -217,6 +217,20 @@ test('migration 014 keeps the columns and every row of the photo view', async (t
       'single',
     ],
   );
+});
+
+test('migration 016 only adds copy_id to the photo view, empty in every row', async (t) => {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS.slice(0, 15));
+  await fill(client);
+  const before = await readView(client);
+
+  assert.deepEqual(await migrate(client, MIGRATIONS.slice(0, 16)), [16]);
+
+  const after = await readView(client);
+  assert.ok(before.rows.length > 0);
+  assert.deepEqual(after.columns, [...before.columns, 'copy_id']);
+  assert.deepEqual(after.rows, before.rows.map((row) => ({ ...row, copy_id: null })));
 });
 
 test('the homes with photos are those of the three home views', async (t) => {
@@ -254,7 +268,7 @@ for (const size of [1, 20]) {
       .filter(
         (step) =>
           step.includes('AUTOMATIC') ||
-          !/^SEARCH \w+ USING .*\((home_id=\?|rowid=\?|domain=\? AND listing_id=\?|search=\?)/.test(step),
+          !/^SEARCH \w+ USING .*\((home_id=\?|rowid=\?|domain=\? AND listing_id=\?|domain=\? AND photo_key=\?|search=\?)/.test(step),
       );
 
     assert.equal(codes.length, size);

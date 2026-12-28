@@ -16,13 +16,19 @@ test('under npm test the database is in memory, and the raw page settings come f
     'TURSO_DATABASE_URL=libsql://invented-db.invalid\nTURSO_AUTH_TOKEN=invented-token\nDOTENV_WAS_READ=yes\n' +
       'MONGODB_URL=mongodb://invented-db.invalid\nMONGODB_USER=invented-user\nMONGODB_PASSWORD=invented-password\n' +
       'RAW_PAGES_RETENTION_DAYS=14 days\nRAW_PAGES_MAX_GB=\n' +
-      'RUN_ALERT_TELEGRAM_BOT_TOKEN=invented-token\nRUN_ALERT_TELEGRAM_CHAT_ID=42\n',
+      'RUN_ALERT_TELEGRAM_BOT_TOKEN=invented-token\nRUN_ALERT_TELEGRAM_CHAT_ID=42\n' +
+      'PHOTO_COPIES_R2_ENDPOINT=https://r2.example.test\nPHOTO_COPIES_R2_BUCKET=invented-bucket\n' +
+      'PHOTO_COPIES_R2_ACCESS_KEY_ID=invented-id\nPHOTO_COPIES_R2_SECRET_ACCESS_KEY=invented-secret\n',
   );
   process.chdir(folder);
 
   // A real token exported in the shell must not reach a failing assertion's output.
   delete process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN;
   delete process.env.RUN_ALERT_TELEGRAM_CHAT_ID;
+  delete process.env.PHOTO_COPIES_R2_ENDPOINT;
+  delete process.env.PHOTO_COPIES_R2_BUCKET;
+  delete process.env.PHOTO_COPIES_R2_ACCESS_KEY_ID;
+  delete process.env.PHOTO_COPIES_R2_SECRET_ACCESS_KEY;
 
   const { CONFIG } = await import('../src/config');
 
@@ -41,6 +47,13 @@ test('under npm test the database is in memory, and the raw page settings come f
     abandonedCheckIntervalMs: 60 * 60 * 1000,
     minFailedInARow: 2,
     confirmedNextLinkHosts: ['urbania.pe'],
+  });
+  assert.deepEqual(CONFIG.photoCopies.r2, {
+    endpoint: 'https://r2.example.test',
+    bucket: 'invented-bucket',
+    accessKeyId: 'invented-id',
+    secretAccessKey: 'invented-secret',
+    timeoutMs: 30_000,
   });
   assert.deepEqual(CONFIG.telegramAlert, {
     apiUrl: 'https://api.telegram.org',

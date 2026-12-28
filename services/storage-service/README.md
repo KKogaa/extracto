@@ -29,6 +29,8 @@ Storage Service (this) ──► MongoDB raw_pages, then the job leaves Redis
 - **Price history** — a new row only when a price really changes
 - **Safe delisting** — a link is delisted only after it is missing from three complete
   collections of a search it was found in
+- **Photo copies** — a second program, [the photo copier](#photo-copies), keeps small copies of the photos
+  whose owner permits it
 - Graceful shutdown
 
 ## Routing: products vs real estate
@@ -472,6 +474,9 @@ Copy `.env.example` to `.env` and set:
 | `RUN_ALERT_FAILED_SHARE` | `0.5` | Share of a run's expected pages that failed or are missing from which the [run is flagged](#a-bad-run) |
 | `RUN_ALERT_NEW_HOMES_SHARE` | `0.2` | A run with fewer new homes than this share of the site's median is flagged |
 | `RUN_ALERT_DEADLINE_HOURS` | `6` | Hours after its start when a run is summarised, finished or not |
+| `PHOTO_COPIES_R2_ENDPOINT` | empty | `https://` address of the R2 account. [The photo copier](#photo-copies) is off without all four |
+| `PHOTO_COPIES_R2_BUCKET` | empty | The private bucket |
+| `PHOTO_COPIES_R2_ACCESS_KEY_ID`, `PHOTO_COPIES_R2_SECRET_ACCESS_KEY` | empty | A token that reads and writes objects of that bucket only |
 
 The service doesn't start without the `MONGODB_*` variables, and names the one that is missing. It
 also refuses a retention or a limit that is not a positive number. On the Pi the login comes from
@@ -516,6 +521,7 @@ npm test         # in-memory database
 ```bash
 npm run build
 npm start
+node dist/photo-copier.js   # the photo copier
 ```
 
 ## Docker
@@ -553,6 +559,10 @@ exactly one row, so collecting it again updates that row.
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
 | `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
 | `photo_permissions` | search and dates its photos are permitted | first and last permitted day, UTC; kept from the same records |
+| `photo_copy_permissions` | search and dates its photos may be copied | first and last permitted day, UTC; kept from the same records |
+| `photo_copies` | [copy of a photo](#photo-copies) | `copy_id`, site, key of the photo, `uploading`, `copied` or `deleting`, size of the four files |
+| `photo_copy_failures` | photo that was refused | how often, the last reason, when it is tried again |
+| `photo_copy_sites` | site that answered 403 or 429 | until when it is left alone |
 | `encaja_cache_state` | single row (`id = 1`) | whether `encaja_*_cache` must fall back to the live views (`dirty`) and whether storage-service is updating them (`writing`) |
 | `encaja_homes_cache`, `encaja_rooms_cache`, `encaja_sales_cache` | shown home, room or sale | precomputed columns of the three views plus `permitted_from`/`permitted_until`, refreshed inside the same write transactions by storage-service (migration `015-fast-home-views`) |
 | `schema_migrations` | migration | version, name, when it was applied |
@@ -565,7 +575,7 @@ The lead link is the active one seen first. Price changes on another link are no
 only its current price.
 
 **Not stored in Turso:** raw pages, job outcomes, failures and rejected records; listing titles,
-descriptions and contacts. Of a photo only its address is stored, never the picture. Readable addresses are kept in `homes.address` and
+descriptions and contacts. Of a photo only its address and the name of its copy are stored, never the picture. Readable addresses are kept in `homes.address` and
 shown in `encaja_homes_v1`, never in logs or alerts, and dropped when they contain a link, email or
 phone number (six digits or more with no letter or comma between them).
 
@@ -633,16 +643,17 @@ log.
 - A record's `photos` or `photoCopies` changes none of these dates. Photos of a search are allowed
   only on the days of a record that covers it and has `"photos": true`; stored copies are allowed
   only on the days of a record that covers it and has both `"photos": true` and
-  `"photoCopies": true` (off by default). With a missing or invalid file neither is allowed. Nothing
-  stores copies yet.
+  `"photoCopies": true` (off by default). With a missing or invalid file neither is allowed. The dates
+  of the copies are in `photo_copy_permissions`, and [the photo copier](#photo-copies) also reads the file
+  itself before each photo.
 - When the searches that allow photos today change, and once at each start, the photo addresses that no
   search allows any more are deleted. A deletion that fails is tried again at the next check.
 - If the owner agreed to photos later than the record's `startDate`, add a second record with its own
   `startDate`. Adding `photos` to the old one would allow photos from pages fetched before they agreed.
-- When the file is missing, unreadable or invalid, both tables are emptied, so encaja's views have no
+- When the file is missing, unreadable or invalid, the three tables are emptied, so encaja's views have no
   rows. The log says why once, not every minute. Pages are still stored, and stored photo addresses are
   not deleted, so repairing the file brings the photos back.
-- Both tables are replaced in one transaction, and only when a date changed.
+- The three tables are replaced in one transaction, and only when a date changed.
 - When Turso can't be reached, the tables stay as they were and the next check tries again.
 
 ## The view encaja reads
@@ -857,6 +868,7 @@ Columns are never renamed or removed and never change meaning. A breaking change
 | `position` | Order of the photo, from 1 without gaps, at most 50 |
 | `url` | The site's own address of the photo |
 | `source` | Domain of the site the photo comes from |
+| `copy_id` | Folder of [our own copy](#photo-copies) of the photo, or null when there is no complete one; added in migration `016-photo-copies` |
 
 Which homes have rows:
 
@@ -883,10 +895,12 @@ How they change:
   listings has a photo, the stored ones stay.
 - When a photo permission ends or is withdrawn, the photos leave the view as soon as the
   [dates](#permitted-dates) say so and the addresses are deleted at the next check. The homes stay.
-- `url` can later point to a copy of our own. Nothing else would change.
+- `url` is always the site's own address, also when there is a copy.
+- `copy_id` is null until all four files are stored, and again from the first day no search of the home's
+  link permits [copies](#permitted-dates). The photo itself stays in the view.
 
 ```sql
-SELECT position, url, source FROM encaja_home_photos_v1 WHERE code = ? ORDER BY position;
+SELECT position, url, source, copy_id FROM encaja_home_photos_v1 WHERE code = ? ORDER BY position;
 ```
 
 Read it by `code`, one or several with `IN`: such a read touches only the rows of those homes, however many
@@ -894,6 +908,52 @@ homes and photos are stored. For that, since migration `014-fast-home-photos` th
 the three home views instead of reading them. A migration that changes which homes they show must change
 this view too, and add a home with the new rule to `test/fast-home-photos.test.ts`, which compares them only
 on the homes it invents.
+
+### Photo copies
+
+`dist/photo-copier.js` runs apart from storage-service, as `extracto-photo-copier`, so a large picture
+can't stop collection. Every 30 minutes it copies the photos of active homes that a current record permits
+to copy, to a private Cloudflare R2 bucket. It starts after its [four settings](#configuration) are set; until
+then it stays up, copies nothing and logs `Photo copies are off, not set: …`.
+
+A copy is four files, named with 32 random characters that say nothing about the photo:
+
+| File | Holds |
+|---|---|
+| `<copy_id>/320.webp`, `<copy_id>/640.webp` | At most that width, 60 kB at most |
+| `<copy_id>/960.webp` | At most 960 wide, 150 kB at most |
+| `<copy_id>/full` | The photo's own width and height: WebP, or the file as it came when that is smaller and holds no hidden data |
+
+No file is enlarged or cropped. All are upright and without camera data, location or comments. The
+bucket is private, so Turso keeps the `copy_id` and no address.
+
+**A copy is permanent for later runs.** It belongs to the site and the photo, not to a run or a listing's rows:
+another pass, a restart, a release or a new collection finds it and never downloads or uploads that photo
+again, and its `copy_id` stays the same. A collection that fails changes no copy.
+
+What it never does:
+
+- It asks a site for a photo at most once every 5 seconds per image host, and works on one picture at a time.
+- It refuses a photo on a host outside `CONFIG.photos.hosts`, a redirect, a file that isn't JPEG, PNG, WebP or
+  AVIF, one above 5 MB, one above 8,192 px on a side or 40 million pixels. Encaja keeps showing the site's
+  own address. A refused photo is tried again after 24 hours, after the photos that haven't been refused.
+- After a 403 or 429 it asks that site for nothing more for 24 hours, and does not try another way. After 5
+  timeouts or server errors in a row it leaves the site until the next pass. The other sites go on.
+- Above 9 GB stored it stops, logs it and tells the operator on [Telegram](#a-bad-run), once a day.
+- When R2 or Turso fails, the pass ends, the photo has no copy, and the next pass tries again.
+- Nothing is written to the Pi's disk.
+
+Each pass ends with one line per site, never with an address, file name or key:
+
+```json
+{"event":"photo_copies","site":"example.test","copied":12,"waiting":3,"refused":{"size":1,"status 404":2}}
+```
+
+`waiting` is every permitted photo that still has no copy, the refused ones included. `stopped` appears
+with the reason when the site was left early.
+
+Copies are not deleted yet ([#151](https://github.com/KKogaa/extracto/issues/151)): when a permission ends,
+`copy_id` leaves the view and the files stay in the bucket.
 
 ### Taking photos down
 
@@ -932,7 +992,8 @@ See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) 
 
 Besides `job_outcome`, the log shows queue counts every 30s, and every hour the product and home
 counts and how many raw pages have waited for more than a day. It also has one line for each
-collection that was judged, and two for each [run](#a-bad-run): `run_summary` and `run_photos`.
+collection that was judged, and two for each [run](#a-bad-run): `run_summary` and `run_photos`. The photo
+copier has its own log, with one [`photo_copies`](#photo-copies) line per site and pass.
 
 ## Project Structure
 
@@ -952,11 +1013,13 @@ extracto-storage-service/
 │   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings, projects)
 │   │   ├── extraction-strategies/             # falabella / generic / base
 │   │   └── real-estate-strategies/            # one per property portal
+│   ├── copies/                                # downloads, resizes and stores photo copies
 │   ├── permissions/                           # permission records, and their dates in Turso
 │   ├── raw-pages/                             # MongoDB store of fetched pages
 │   ├── turso/                                 # client, migrations, stores
 │   ├── types/
 │   ├── index.ts                               # entry point
+│   ├── photo-copier.ts                        # entry point of the photo copier
 │   ├── photo-takedown-cli.ts                  # takes down the photos of a home
 │   └── test-extraction.ts                     # manual extraction check
 └── k8s/

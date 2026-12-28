@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { inspect } from 'node:util';
-import { createAlertChannel } from '../src/services/alert-channel';
+import { createAlertChannel, createOperatorNotice } from '../src/services/alert-channel';
 import type { RunAlert } from '../src/services/run-verdict';
 
 const SETTINGS = { apiUrl: 'https://api.telegram.org', botToken: 'invented-token', chatId: '42', timeoutMs: 1_000 };
@@ -61,6 +61,26 @@ for (const missing of ['botToken', 'chatId'] as const) {
     assert.equal(request.mock.callCount(), 0);
   });
 }
+
+test('a notice is logged and sent to the chat as it is', async (t) => {
+  const { request, lines } = setUp(t);
+
+  await createOperatorNotice(SETTINGS, request).send('An invented notice');
+
+  assert.deepEqual(lines(), ['{"event":"operator_notice","text":"An invented notice"}']);
+  assert.deepEqual(JSON.parse(String(request.mock.calls[0].arguments[1]?.body)), {
+    chat_id: '42',
+    text: 'An invented notice',
+  });
+});
+
+test('without the chat settings a notice is only logged', async (t) => {
+  const { request, lines } = setUp(t);
+
+  await createOperatorNotice({ ...SETTINGS, botToken: '' }, request).send('An invented notice');
+
+  assert.deepEqual([lines().length, request.mock.callCount()], [1, 0]);
+});
 
 async function failureOf(sending: Promise<void>): Promise<Error> {
   const error = await sending.then(() => assert.fail('the send did not fail'), (reason: Error) => reason);

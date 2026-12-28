@@ -5,6 +5,7 @@ import {
   areSameDates,
   includesDay,
   permittedDates,
+  photoCopyDates,
   photoDates,
   readPermissionRecords,
   type PermittedDates,
@@ -37,10 +38,12 @@ export class PermissionCheck extends PassLoop {
     const before = await this.store.read();
     const dates = permittedDates(records, before.searches);
     const photos = photoDates(records, before.searches);
+    const copies = photoCopyDates(records, before.searches);
     const isSame = areSameDates(before.dates, dates);
     const isSameForPhotos = areSameDates(before.photoDates, photos);
-    if (!isSame || !isSameForPhotos) {
-      await this.store.replace(dates, photos);
+    const isSameForCopies = areSameDates(before.copyDates, copies);
+    if (!isSame || !isSameForPhotos || !isSameForCopies) {
+      await this.store.replace(dates, photos, copies);
       this.refreshedFor = before.today;
     } else if (before.cacheDirty || this.refreshedFor !== before.today) {
       await this.store.rebuildCache();
@@ -49,6 +52,9 @@ export class PermissionCheck extends PassLoop {
     if (!isSame) console.log(`Permission dates in Turso replaced: ${before.dates.length} before, ${dates.length} now`);
     if (!isSameForPhotos) {
       console.log(`Photo dates in Turso replaced: ${before.photoDates.length} before, ${photos.length} now`);
+    }
+    if (!isSameForCopies) {
+      console.log(`Photo copy dates in Turso replaced: ${before.copyDates.length} before, ${copies.length} now`);
     }
 
     if (problem === undefined) await this.purgePhotos(photos);

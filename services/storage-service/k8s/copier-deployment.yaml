@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: extracto-photo-copier
+  namespace: extracto
+  labels:
+    app: extracto-photo-copier
+spec:
+  replicas: 1
+  minReadySeconds: 45
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: extracto-photo-copier
+  template:
+    metadata:
+      labels:
+        app: extracto-photo-copier
+    spec:
+      containers:
+      - name: copier
+        image: ghcr.io/kkogaa/extracto/storage-service:7a4a9b3
+        imagePullPolicy: IfNotPresent
+        command: ["node", "dist/photo-copier.js"]
+        env:
+        - name: TURSO_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: turso-secret
+              key: TURSO_DATABASE_URL
+        - name: TURSO_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: turso-secret
+              key: TURSO_AUTH_TOKEN
+        - name: PHOTO_COPIES_R2_ENDPOINT
+          valueFrom:
+            secretKeyRef:
+              name: photo-copies-secret
+              key: PHOTO_COPIES_R2_ENDPOINT
+              optional: true
+        - name: PHOTO_COPIES_R2_BUCKET
+          valueFrom:
+            secretKeyRef:
+              name: photo-copies-secret
+              key: PHOTO_COPIES_R2_BUCKET
+              optional: true
+        - name: PHOTO_COPIES_R2_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: photo-copies-secret
+              key: PHOTO_COPIES_R2_ACCESS_KEY_ID
+              optional: true
+        - name: PHOTO_COPIES_R2_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: photo-copies-secret
+              key: PHOTO_COPIES_R2_SECRET_ACCESS_KEY
+              optional: true
+        - name: RUN_ALERT_TELEGRAM_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: telegram-alert-secret
+              key: RUN_ALERT_TELEGRAM_BOT_TOKEN
+              optional: true
+        - name: RUN_ALERT_TELEGRAM_CHAT_ID
+          valueFrom:
+            secretKeyRef:
+              name: telegram-alert-secret
+              key: RUN_ALERT_TELEGRAM_CHAT_ID
+              optional: true
+        - name: NODE_ENV
+          value: "production"
+        - name: PERMISSION_RECORDS_PATH
+          value: "/etc/extracto/permissions.json"
+        volumeMounts:
+        - name: permissions
+          mountPath: /etc/extracto
+          readOnly: true
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "1536Mi"
+            cpu: "1000m"
+      volumes:
+      - name: permissions
+        configMap:
+          name: extracto-permissions
+          optional: true
