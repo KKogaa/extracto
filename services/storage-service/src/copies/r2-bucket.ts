@@ -1,4 +1,5 @@
 import { AwsClient } from 'aws4fetch';
+import { load } from 'cheerio';
 
 export interface R2Settings {
   endpoint: string;
@@ -6,6 +7,13 @@ export interface R2Settings {
   accessKeyId: string;
   secretAccessKey: string;
 }
+
+export interface StoredFile {
+  name: string;
+  storedAt: Date;
+}
+
+const NOT_FOUND = 404;
 
 const SETTING_NAMES: Record<keyof R2Settings, string> = {
   endpoint: 'PHOTO_COPIES_R2_ENDPOINT',
@@ -32,21 +40,45 @@ export class R2Bucket {
     if (!response.ok) throw r2Error(`R2Http${response.status}`);
   }
 
-  private async send(name: string, init: RequestInit): Promise<Response> {
+  async delete(name: string): Promise<void> {
+    const response = await this.send(name.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE' });
+    if (!response.ok && response.status !== NOT_FOUND) throw r2Error(`R2Http${response.status}`);
+  }
+
+  async list(after?: string): Promise<StoredFile[]> {
+    const query = new URLSearchParams({ 'list-type': '2', ...(after && { 'continuation-token': after }) });
+    const response = await this.send(`?${query}`, { method: 'GET' });
+    if (!response.ok) throw r2Error(`R2Http${response.status}`);
+
+    const { files, next } = readList(response.body);
+    return next ? [...files, ...(await this.list(next))] : files;
+  }
+
+  private async send(name: string, init: RequestInit): Promise<{ ok: boolean; status: number; body: string }> {
     const { endpoint, bucket, timeoutMs } = this.settings;
     try {
       const signed = await this.signer.sign(new URL(`/${bucket}/${name}`, endpoint), init);
       const response = await fetch(signed, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
-      await response.arrayBuffer();
-      return response;
+      return { ok: response.ok, status: response.status, body: await response.text() };
     } catch {
       throw r2Error('R2Unreachable');
     }
   }
 }
 
+function readList(xml: string): { files: StoredFile[]; next: string } {
+  const $ = load(xml, { xml: true });
+  const files = $('Contents')
+    .toArray()
+    .map((entry) => ({
+      name: $(entry).children('Key').text(),
+      storedAt: new Date($(entry).children('LastModified').text()),
+    }));
+  return { files, next: $('NextContinuationToken').text() };
+}
+
 function r2Error(name: string): Error {
-  const error = new Error('R2 did not store a photo copy');
+  const error = new Error('The request to R2 failed');
   error.name = name;
   return error;
 }

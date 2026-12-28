@@ -952,8 +952,31 @@ Each pass ends with one line per site, never with an address, file name or key:
 `waiting` is every permitted photo that still has no copy, the refused ones included. `stopped` appears
 with the reason when the site was left early.
 
-Copies are not deleted yet ([#151](https://github.com/KKogaa/extracto/issues/151)): when a permission ends,
-`copy_id` leaves the view and the files stay in the bucket.
+**Deletion comes first in every pass**, so the files go within an hour. Only withdrawing a very large site can
+take longer. A copy stays while an active listing of an active home has its photo, not taken down, and a
+current record permits copies of it. Otherwise it leaves the view, its four files are deleted, and then its row:
+
+- A delisted home, a permission that ended or was withdrawn, a takedown, and a photo replaced or removed on
+  the site all delete copies. A photo that several homes of a site share stays until the last one leaves.
+- A home counts as gone when it is delisted, not when it leaves the view after 7 or 10 days unseen. Its copies
+  wait for it until then.
+- A failed or partial collection delists nothing, so it deletes nothing. When Turso can't be read, the pass ends
+  without deleting.
+- When the permission file is missing or broken, nothing is copied and no permission counts as ended. Only
+  copies whose photo left its listings are deleted.
+- When R2 fails or the Pi restarts, the next pass goes on where this one ended.
+- A photo that comes back is copied again, except one taken down.
+
+Once a day the copier lists the bucket and deletes the files older than 24 hours that belong to no row of
+`photo_copies`. Above 1,000 of them it deletes none and tells the operator on Telegram: it probably reads the
+wrong database.
+
+Each deletion logs how many files are gone and how many still wait for the next pass:
+
+```json
+{"event":"photo_copy_deletions","deletedFiles":48,"waitingFiles":0}
+{"event":"photo_orphan_deletions","deletedFiles":0,"waitingFiles":0}
+```
 
 ### Taking photos down
 
@@ -969,6 +992,9 @@ node dist/photo-takedown-cli.js <home code> [position] [--dry-run]
   when it is collected again. The same goes for the [other offers](#rent-and-sale-offers) of its adverts.
 - After any takedown the home shows photos only from links that have a takedown of their own, so a
   link that joins the home later does not bring the photo back.
+- The photo leaves the view when the command ends. The [photo copier](#photo-copies) deletes its copy within an
+  hour and never copies it again. If another home shows the same photo, the copy stays for that home: take it
+  down there too.
 - An unknown code or position, or a photo whose address changed since the command read it, exits with 1
   and changes nothing.
 
@@ -993,7 +1019,8 @@ See [`PRODUCT_EXTRACTION.md`](../../docs/storage-service/PRODUCT_EXTRACTION.md) 
 Besides `job_outcome`, the log shows queue counts every 30s, and every hour the product and home
 counts and how many raw pages have waited for more than a day. It also has one line for each
 collection that was judged, and two for each [run](#a-bad-run): `run_summary` and `run_photos`. The photo
-copier has its own log, with one [`photo_copies`](#photo-copies) line per site and pass.
+copier has its own log, with one [`photo_copies`](#photo-copies) line per site and pass, and one line for
+each deletion.
 
 ## Project Structure
 
@@ -1013,7 +1040,7 @@ extracto-storage-service/
 │   │   ├── real-estate-extractor.service.ts   # strategy orchestrator (listings, projects)
 │   │   ├── extraction-strategies/             # falabella / generic / base
 │   │   └── real-estate-strategies/            # one per property portal
-│   ├── copies/                                # downloads, resizes and stores photo copies
+│   ├── copies/                                # makes, stores and deletes photo copies
 │   ├── permissions/                           # permission records, and their dates in Turso
 │   ├── raw-pages/                             # MongoDB store of fetched pages
 │   ├── turso/                                 # client, migrations, stores

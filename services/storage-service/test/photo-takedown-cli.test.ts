@@ -40,7 +40,9 @@ test('a home code takes down every photo, and a position takes down that one', a
   assert.deepEqual(writes(), [['home'], ['home', urlOf('two')]]);
   assert.deepEqual(lines, [
     'Every photo of the home was taken down: 3 addresses deleted.',
+    'The photo copier deletes any stored copies within an hour.',
     'The photo at position 2 was taken down. The next photo has that position now.',
+    'The photo copier deletes any stored copies within an hour.',
   ]);
   assert.equal(close.mock.callCount(), 2);
 });

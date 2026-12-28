@@ -22,9 +22,14 @@ export interface ImageRules {
 }
 
 const WEBP = 'image/webp';
+const FULL = 'full';
 
 sharp.concurrency(1);
 sharp.cache(false);
+
+export function copyFileNames({ sizes }: Pick<ImageRules, 'sizes'>): string[] {
+  return [...sizes.map(smallName), FULL];
+}
 
 export async function makeCopies(photo: DownloadedPhoto, rules: ImageRules): Promise<CopyFile[] | Refusal> {
   try {
@@ -43,7 +48,7 @@ async function makeSmallSizes(bytes: Buffer, { sizes, qualities }: ImageRules): 
   for (const size of sizes) {
     const small = await makeSmallSize(bytes, size, qualities);
     if (!small) return undefined;
-    files.push({ name: `${size.width}.webp`, bytes: small, type: WEBP });
+    files.push({ name: smallName(size), bytes: small, type: WEBP });
   }
   return files;
 }
@@ -66,6 +71,10 @@ async function makeSmallSize(
 
 async function makeFullSize({ bytes, type }: DownloadedPhoto, quality: number): Promise<CopyFile> {
   const compressed = await sharp(bytes).autoOrient().webp({ quality }).toBuffer();
-  if (bytes.length < compressed.length && isBareOriginal(bytes, type)) return { name: 'full', bytes, type };
-  return { name: 'full', bytes: compressed, type: WEBP };
+  if (bytes.length < compressed.length && isBareOriginal(bytes, type)) return { name: FULL, bytes, type };
+  return { name: FULL, bytes: compressed, type: WEBP };
+}
+
+function smallName({ width }: Pick<SmallSize, 'width'>): string {
+  return `${width}.webp`;
 }
