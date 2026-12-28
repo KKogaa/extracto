@@ -4,15 +4,17 @@ import { includesDay, photoCopyDates, readPermissionRecords } from '../permissio
 import type { OperatorNotice } from '../services/alert-channel';
 import { PassLoop } from '../services/pass-loop';
 import type { TursoCopyStore } from '../turso/copy-store';
+import { checkBatch } from './check-batch';
 import { CopyDeleter, type CopyDeleterSettings } from './copy-deleter';
-import { CopyRound } from './copy-round';
+import { CopyRound, type FinishedBatch } from './copy-round';
+import { formatBytes, summarizeSites } from './copy-status';
 import { BUSY, type DownloadedPhoto, type Refusal } from './download-photo';
 import { copyFileNames, makeCopies, type CopyFile, type ImageRules } from './make-copies';
-import { planPass, type PhotoToCopy } from './plan-pass';
+import { hostOf, planPass, type PhotoToCopy, type PlanRules, type SitePlan } from './plan-pass';
 import type { R2Bucket } from './r2-bucket';
 import { tellOperator } from './tell-operator';
 
-export interface CopyPassSettings extends CopyDeleterSettings {
+export interface CopyPassSettings extends CopyDeleterSettings, PlanRules {
   images: ImageRules;
   passIntervalMs: number;
   paceMs: number;
@@ -20,6 +22,8 @@ export interface CopyPassSettings extends CopyDeleterSettings {
   maxBusyInARow: number;
   maxStoredBytes: number;
   abandonedAfterMs: number;
+  batchMinShare: number;
+  batchRatioTolerance: number;
 }
 
 export interface CopyPassParts {
@@ -31,12 +35,17 @@ export interface CopyPassParts {
     | 'startCopy'
     | 'finishCopy'
     | 'saveFailure'
+    | 'recordDownload'
     | 'pauseSite'
+    | 'stopSite'
+    | 'resumeSite'
+    | 'finishBatch'
+    | 'forgetSite'
     | 'markDeleting'
     | 'forget'
     | 'copyIds'
   >;
-  bucket: Pick<R2Bucket, 'put' | 'delete' | 'list'>;
+  bucket: Pick<R2Bucket, 'put' | 'get' | 'delete' | 'list'>;
   download: (url: string, site: string) => Promise<DownloadedPhoto | Refusal>;
   notice: OperatorNotice;
   recordsPath: string;
@@ -55,6 +64,7 @@ export class CopyPass extends PassLoop {
   private lastPicture: Promise<unknown> = Promise.resolve();
   private warnedOn?: string;
   private orphansCheckedOn?: string;
+  private dailyLoggedOn?: string;
 
   constructor(
     private readonly parts: CopyPassParts,
@@ -81,21 +91,102 @@ export class CopyPass extends PassLoop {
     await store.abandonUploads(new Date(startedAt.getTime() - abandonedAfterMs), startedAt);
     const snapshot = await store.snapshot(this.today());
     const permitted = this.stillPermitted(snapshot.searches.map(({ search }) => search));
-    const { toDelete, lanes, waiting } = planPass(snapshot, permitted, startedAt);
+    const { toDelete, sitesToForget, lanes, waiting, sites } = planPass(snapshot, permitted, startedAt, this.settings);
     if (!permitted) console.log('No photo is copied, and no permission counts as ended: the permission file cannot be used');
     if (permitted?.size === 0) console.log('No photo is copied: no search permits it today');
 
     const freedBytes = await this.deleter.deleteCopies(toDelete, startedAt);
+    if (!this.stopped) {
+      for (const site of sitesToForget) await store.forgetSite(site);
+    }
     const storedBytes = snapshot.storedBytes - freedBytes;
-    const round = new CopyRound(waiting, storedBytes, maxStoredBytes, startedAt.getTime() + passIntervalMs);
+    const lanesBySite = countLanesBySite(lanes);
+    const round = new CopyRound(waiting, storedBytes, maxStoredBytes, startedAt.getTime() + passIntervalMs, sites, lanesBySite);
     const searches = [...(permitted ?? [])];
     this.busyInARow.clear();
+    await this.probeWaitingSites(sites, searches, round);
     await Promise.all(lanes.map(({ host, photos }) => this.copyLane(host, photos, searches, round)));
 
     round.log();
+    await this.finishBatches(round);
     if (round.isFull) await this.warnFull();
     if (round.failure !== undefined) throw round.failure;
+    await this.logDailyOnceADay(permitted);
     await this.deleteOrphansOnceADay();
+  }
+
+  private async probeWaitingSites(
+    sites: Map<string, SitePlan>,
+    searches: string[],
+    round: CopyRound,
+  ): Promise<void> {
+    const probes = [...sites.values()].flatMap((plan) => (plan.probePhoto ? [plan.probePhoto] : []));
+    try {
+      for (const photo of probes) {
+        if (this.canCopy(photo, round)) await this.copy(hostOf(photo.url), photo, searches, round);
+      }
+    } catch (error) {
+      round.failure ??= error;
+    }
+  }
+
+  private async finishBatches(round: CopyRound): Promise<void> {
+    const { store, bucket, notice } = this.parts;
+    const { images, batchMinShare, batchRatioTolerance, retryAfterMs } = this.settings;
+    for (const batch of round.finishedBatches()) {
+      await this.finishOneBatch(batch, { store, bucket, notice, images, batchMinShare, batchRatioTolerance, retryAfterMs });
+    }
+  }
+
+  private async finishOneBatch(
+    batch: FinishedBatch,
+    deps: {
+      store: CopyPassParts['store'];
+      bucket: CopyPassParts['bucket'];
+      notice: OperatorNotice;
+      images: ImageRules;
+      batchMinShare: number;
+      batchRatioTolerance: number;
+      retryAfterMs: number;
+    },
+  ): Promise<void> {
+    const result = batch.hadSiteRefusal
+      ? 'failed'
+      : await checkBatch(deps.bucket, batch, {
+          images: deps.images,
+          minShare: deps.batchMinShare,
+          ratioTolerance: deps.batchRatioTolerance,
+        });
+    const now = this.now();
+    const pauseUntil = batch.hadSiteRefusal ? new Date(now.getTime() + deps.retryAfterMs) : undefined;
+    await deps.store.finishBatch(batch.site, this.today(), result, now, pauseUntil);
+    console.log(
+      JSON.stringify({
+        event: 'photo_copy_batch',
+        site: batch.site,
+        copied: batch.copyIds.length,
+        target: batch.target,
+        refused: batch.refused,
+        storedBytes: batch.storedBytes,
+        result,
+      }),
+    );
+    const refused = formatRefused(batch.refused);
+    await tellOperator(
+      deps.notice,
+      `Photo copy batch for ${batch.site}: ${result} (${batch.copyIds.length}/${batch.target} copied, refused: ${refused}, space: ${formatBytes(batch.storedBytes)})`,
+    );
+  }
+
+  private async logDailyOnceADay(permitted: Set<string> | undefined): Promise<void> {
+    if (this.stopped || this.dailyLoggedOn === this.today()) return;
+    const now = this.now();
+    const snapshot = await this.parts.store.snapshot(this.today());
+    const statuses = summarizeSites(snapshot, permitted, now, this.settings);
+    for (const status of statuses) {
+      console.log(JSON.stringify({ event: 'photo_copy_daily', ...status }));
+    }
+    this.dailyLoggedOn = this.today();
   }
 
   private async deleteOrphansOnceADay(): Promise<void> {
@@ -105,13 +196,21 @@ export class CopyPass extends PassLoop {
   }
 
   private async copyLane(host: string, photos: PhotoToCopy[], searches: string[], round: CopyRound): Promise<void> {
+    const laneSites = new Set(photos.map(({ site }) => site));
+    const unfinished = new Set<string>();
     try {
       for (const photo of photos) {
-        if (this.canCopy(photo, round)) await this.copy(host, photo, searches, round);
+        if (!this.canCopy(photo, round)) {
+          unfinished.add(photo.site);
+          continue;
+        }
+        await this.copy(host, photo, searches, round);
       }
     } catch (error) {
       round.failure ??= error;
+      for (const site of laneSites) unfinished.add(site);
     }
+    for (const site of laneSites) round.finishLane(site, !unfinished.has(site));
   }
 
   private async copy(host: string, photo: PhotoToCopy, searches: string[], round: CopyRound): Promise<void> {
@@ -120,8 +219,15 @@ export class CopyPass extends PassLoop {
     if (!(await this.isStillWanted(photo, searches))) return round.addUnwanted(photo.site);
 
     this.nextTurns.set(host, this.now().getTime() + this.settings.paceMs);
+    await this.parts.store.recordDownload(photo.site, this.today());
+    round.markDownloaded(photo.site);
     const downloaded = await this.parts.download(photo.url, photo.site);
     if ('refused' in downloaded) return this.refuse(photo, downloaded.refused, round);
+
+    if (round.isProbing(photo.site)) {
+      round.clearProbing(photo.site);
+      await this.parts.store.resumeSite(photo.site);
+    }
     this.busyInARow.delete(photo.site);
 
     const files = await this.oneAtATime(() => makeCopies(downloaded, this.settings.images));
@@ -142,19 +248,55 @@ export class CopyPass extends PassLoop {
     round.addStored(bytes);
     for (const file of files) await bucket.put(`${copyId}/${file.name}`, file.bytes, file.type);
     await store.finishCopy(copyId, photo, this.now());
-    round.addCopied(photo.site);
+    round.addCopied(photo.site, copyId);
   }
 
   private async refuse(photo: PhotoToCopy, reason: string, round: CopyRound): Promise<void> {
     const { store } = this.parts;
     const nextTryAt = new Date(this.now().getTime() + this.settings.retryAfterMs);
-    round.addRefused(photo.site, reason);
-    if (SITE_REFUSALS.includes(reason)) {
-      round.stopSite(photo.site, reason);
-      await store.pauseSite(photo.site, this.today(), nextTryAt);
+    const isSiteRefusal = SITE_REFUSALS.includes(reason);
+    const wasProbing = round.isProbing(photo.site);
+    round.addRefused(photo.site, reason, isSiteRefusal);
+
+    if (isSiteRefusal) {
+      await this.handleSiteRefusal(photo.site, reason, wasProbing, nextTryAt, round);
+      await store.saveFailure(photo, reason, nextTryAt);
+      return;
     }
+
+    if (wasProbing && reason === BUSY) {
+      round.stopSite(photo.site, reason);
+      await store.saveFailure(photo, reason, nextTryAt);
+      return;
+    }
+
+    if (wasProbing) {
+      round.clearProbing(photo.site);
+      await store.resumeSite(photo.site);
+    }
+
     if (this.countBusy(photo.site, reason) >= this.settings.maxBusyInARow) round.stopSite(photo.site, reason);
     await store.saveFailure(photo, reason, nextTryAt);
+  }
+
+  private async handleSiteRefusal(
+    site: string,
+    reason: string,
+    wasProbing: boolean,
+    nextTryAt: Date,
+    round: CopyRound,
+  ): Promise<void> {
+    round.stopSite(site, reason);
+    if (!wasProbing) {
+      await this.parts.store.pauseSite(site, this.today(), nextTryAt);
+      return;
+    }
+    round.clearProbing(site);
+    await this.parts.store.stopSite(site, this.today());
+    await tellOperator(
+      this.parts.notice,
+      `Extracto stopped copying photos for ${site}: it refused again with ${reason}. Start it with photo-copies-cli.js start ${site}`,
+    );
   }
 
   private countBusy(site: string, reason: string): number {
@@ -196,4 +338,16 @@ export class CopyPass extends PassLoop {
   private today(): string {
     return this.now().toISOString().slice(0, 10);
   }
+}
+
+function countLanesBySite(lanes: { host: string; photos: PhotoToCopy[] }[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  const sites = lanes.flatMap(({ photos }) => [...new Set(photos.map(({ site }) => site))]);
+  for (const site of sites) counts.set(site, (counts.get(site) ?? 0) + 1);
+  return counts;
+}
+
+function formatRefused(refused: Record<string, number>): string {
+  const entries = Object.entries(refused);
+  return entries.length === 0 ? 'none' : entries.map(([reason, count]) => `${reason}: ${count}`).join(', ');
 }

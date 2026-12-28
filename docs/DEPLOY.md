@@ -304,11 +304,20 @@ sudo kubectl -n extracto rollout restart deployment/extracto-photo-copier \
 ```
 
 5. Only photos with `"photos": true` and `"photoCopies": true` in a current
-   [permission record](#adding-permission-records) are copied. See what each pass did:
+   [permission record](#adding-permission-records) are copied. Each new site starts with a batch of 40 photos
+   and then waits until `PHOTO_COPIES_CHECKED_UNTIL` in `services/storage-service/k8s/copier-deployment.yaml`
+   moves past its `batch_done_at` time. See what each pass did, check status, or start a stopped site / failed
+   batch:
 
 ```bash
 sudo kubectl -n extracto logs deployment/extracto-photo-copier | grep photo_
+sudo kubectl -n extracto exec deployment/extracto-photo-copier -- node dist/photo-copies-cli.js status
+sudo kubectl -n extracto exec deployment/extracto-photo-copier -- node dist/photo-copies-cli.js start <site>
 ```
+
+To release sites whose batch passed and has been checked visually, open a PR that sets
+`PHOTO_COPIES_CHECKED_UNTIL` to a UTC time (for example `2026-12-28T18:00:00Z`) after those batches ended. Do
+not name which sites it releases.
 
 To stop copying and delete the copies, [withdraw `photoCopies`](#withdrawing-photo-copies). Deleting the secret
 and restarting the copier stops the deletions too: the copies stay in the bucket. Use the same bucket and Turso

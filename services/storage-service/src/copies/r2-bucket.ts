@@ -40,8 +40,21 @@ export class R2Bucket {
     if (!response.ok) throw r2Error(`R2Http${response.status}`);
   }
 
+  async get(name: string): Promise<{ bytes: Buffer; type: string } | undefined> {
+    const response = await this.fetchSigned(encodeName(name), { method: 'GET' });
+    if (response.status === NOT_FOUND) {
+      await response.body?.cancel();
+      return undefined;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw r2Error(`R2Http${response.status}`);
+    }
+    return { bytes: Buffer.from(await response.arrayBuffer()), type: response.headers.get('content-type') ?? '' };
+  }
+
   async delete(name: string): Promise<void> {
-    const response = await this.send(name.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE' });
+    const response = await this.send(encodeName(name), { method: 'DELETE' });
     if (!response.ok && response.status !== NOT_FOUND) throw r2Error(`R2Http${response.status}`);
   }
 
@@ -55,15 +68,23 @@ export class R2Bucket {
   }
 
   private async send(name: string, init: RequestInit): Promise<{ ok: boolean; status: number; body: string }> {
+    const response = await this.fetchSigned(name, init);
+    return { ok: response.ok, status: response.status, body: await response.text() };
+  }
+
+  private async fetchSigned(name: string, init: RequestInit): Promise<Response> {
     const { endpoint, bucket, timeoutMs } = this.settings;
     try {
       const signed = await this.signer.sign(new URL(`/${bucket}/${name}`, endpoint), init);
-      const response = await fetch(signed, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
-      return { ok: response.ok, status: response.status, body: await response.text() };
+      return await fetch(signed, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
     } catch {
       throw r2Error('R2Unreachable');
     }
   }
+}
+
+function encodeName(name: string): string {
+  return name.split('/').map(encodeURIComponent).join('/');
 }
 
 function readList(xml: string): { files: StoredFile[]; next: string } {

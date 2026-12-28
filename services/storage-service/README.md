@@ -477,6 +477,7 @@ Copy `.env.example` to `.env` and set:
 | `PHOTO_COPIES_R2_ENDPOINT` | empty | `https://` address of the R2 account. [The photo copier](#photo-copies) is off without all four |
 | `PHOTO_COPIES_R2_BUCKET` | empty | The private bucket |
 | `PHOTO_COPIES_R2_ACCESS_KEY_ID`, `PHOTO_COPIES_R2_SECRET_ACCESS_KEY` | empty | A token that reads and writes objects of that bucket only |
+| `PHOTO_COPIES_CHECKED_UNTIL` | empty | UTC time (`YYYY-MM-DDTHH:MM:SSZ`). A site whose batch passed before this time copies the rest; empty or invalid holds every site after its batch |
 
 The service doesn't start without the `MONGODB_*` variables, and names the one that is missing. It
 also refuses a retention or a limit that is not a positive number. On the Pi the login comes from
@@ -562,7 +563,7 @@ exactly one row, so collecting it again updates that row.
 | `photo_copy_permissions` | search and dates its photos may be copied | first and last permitted day, UTC; kept from the same records |
 | `photo_copies` | [copy of a photo](#photo-copies) | `copy_id`, site, key of the photo, `uploading`, `copied` or `deleting`, size of the four files |
 | `photo_copy_failures` | photo that was refused | how often, the last reason, when it is tried again |
-| `photo_copy_sites` | site that answered 403 or 429 | until when it is left alone |
+| `photo_copy_sites` | copying state of a site | daily download count, `running`, `waiting` or `stopped`, next try time, when its batch ended and `passed` or `failed` |
 | `encaja_cache_state` | single row (`id = 1`) | whether `encaja_*_cache` must fall back to the live views (`dirty`) and whether storage-service is updating them (`writing`) |
 | `encaja_homes_cache`, `encaja_rooms_cache`, `encaja_sales_cache` | shown home, room or sale | precomputed columns of the three views plus `permitted_from`/`permitted_until`, refreshed inside the same write transactions by storage-service (migration `015-fast-home-views`) |
 | `schema_migrations` | migration | version, name, when it was applied |
@@ -933,12 +934,22 @@ again, and its `copy_id` stays the same. A collection that fails changes no copy
 
 What it never does:
 
-- It asks a site for a photo at most once every 5 seconds per image host, and works on one picture at a time.
+- It asks a site for a photo at most once every 5 seconds per image host, at most 3,000 downloads a day per
+  site (kept across restarts), and works on one picture at a time.
+- It copies photos added in the last 48 hours first, then by position (each home's first photo first), then
+  newest, so new photos don't wait behind the backfill.
 - It refuses a photo on a host outside `CONFIG.photos.hosts`, a redirect, a file that isn't JPEG, PNG, WebP or
   AVIF, one above 5 MB, one above 8,192 px on a side or 40 million pixels. Encaja keeps showing the site's
-  own address. A refused photo is tried again after 24 hours, after the photos that haven't been refused.
-- After a 403 or 429 it asks that site for nothing more for 24 hours, and does not try another way. After 5
-  timeouts or server errors in a row it leaves the site until the next pass. The other sites go on.
+  own address. A refused photo is tried again after 24 hours, after the photos that haven't been refused
+  (fewest tries and oldest retry first), and is left out after 3 failures.
+- After a 403 or 429 it leaves that site alone for 24 hours, then tries one request. If refused again it marks
+  the site `stopped` and tells the operator on Telegram until started again. After 5 timeouts or server errors
+  in a row it leaves the site until the next pass. The other sites go on.
+- A new site starts with a batch of up to 40 photos, whole homes at a time, most recently seen first. When the
+  batch ends, the copier reads its files back from R2 and marks it `passed` only with no 403/429, at least 90%
+  copied, four files per photo, WebP small sizes within width and weight, and matching proportions (1%). It
+  logs a `photo_copy_batch` line and sends a Telegram notice, then waits until `PHOTO_COPIES_CHECKED_UNTIL`
+  moves past that time. A `failed` batch stays held until `start <site>` resets it.
 - Above 9 GB stored it stops, logs it and tells the operator on [Telegram](#a-bad-run), once a day.
 - When R2 or Turso fails, the pass ends, the photo has no copy, and the next pass tries again.
 - Nothing is written to the Pi's disk.
@@ -948,6 +959,21 @@ Each pass ends with one line per site, never with an address, file name or key:
 ```json
 {"event":"photo_copies","site":"example.test","copied":12,"waiting":3,"refused":{"size":1,"status 404":2}}
 ```
+
+Once a day it also logs a `photo_copy_daily` line per site with its state, batch result, copied, waiting, left
+out, deleting and stored bytes.
+
+Check progress or start a stopped site / failed batch with:
+
+```bash
+node dist/photo-copies-cli.js status
+node dist/photo-copies-cli.js start <site>
+```
+
+`status` prints per site its state, batch result, copied, waiting, left out, deleting and space, never an
+address. `start <site>` resumes a `stopped` or `waiting` site whose batch passed, or clears a `failed` batch
+so it runs again (keeping today's download count). When a site has no permission and no copies left, its
+`photo_copy_sites` row is deleted so allowing it again starts with a new batch.
 
 `waiting` is every permitted photo that still has no copy, the refused ones included. `stopped` appears
 with the reason when the site was left early.
