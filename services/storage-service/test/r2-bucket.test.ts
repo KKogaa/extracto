@@ -96,3 +96,16 @@ test('a failed delete or list says its status only, also when a later page fails
   assert.equal(await failureOf(bucket.list()), 'R2Http403');
   assert.equal(await failureOf(bucket.delete('copy-id/full')), 'R2Http403');
 });
+
+test('a stored file is read back with its type, a missing one returns undefined, and failures say status only', async (t) => {
+  const { settings, objects, requests, answers } = await startFakeR2(t);
+  const bucket = new R2Bucket(settings);
+  objects.set('/invented-bucket/copy-id/320.webp', { type: 'image/webp', bytes: FILE });
+
+  assert.deepEqual(await bucket.get('copy-id/320.webp'), { bytes: FILE, type: 'image/webp' });
+  assert.equal(await bucket.get('copy-id/missing.webp'), undefined);
+  assert.match(String(requests[0].authorization), /^AWS4-HMAC-SHA256 Credential=invented-id/);
+
+  answers.statusOf = () => 500;
+  assert.equal(await failureOf(bucket.get('copy-id/320.webp')), 'R2Http500');
+});

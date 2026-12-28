@@ -55,6 +55,10 @@ test('under npm test the database is in memory, and the raw page settings come f
     secretAccessKey: 'invented-secret',
     timeoutMs: 30_000,
   });
+  assert.equal(CONFIG.photoCopies.checkedUntil, '');
+  assert.equal(CONFIG.photoCopies.dailyLimit, 3_000);
+  assert.equal(CONFIG.photoCopies.maxTries, 3);
+  assert.equal(CONFIG.photoCopies.batchSize, 40);
   assert.deepEqual(CONFIG.telegramAlert, {
     apiUrl: 'https://api.telegram.org',
     botToken: 'invented-token',
@@ -70,4 +74,17 @@ test('under npm test the database is in memory, and the raw page settings come f
     submissionSettleMs: 30 * 60 * 1000,
     lookbackMs: 48 * 60 * 60 * 1000,
   });
+});
+
+test('PHOTO_COPIES_CHECKED_UNTIL normalizes a valid UTC time and treats an invalid one as empty', async (t) => {
+  const warnings: string[] = [];
+  t.mock.method(console, 'warn', (line: unknown) => void warnings.push(String(line)));
+  const { parseCheckedUntil } = await import('../src/config');
+
+  assert.equal(parseCheckedUntil(''), '');
+  assert.equal(parseCheckedUntil(undefined), '');
+  assert.equal(parseCheckedUntil('2026-12-28T12:00:00Z'), '2026-12-28T12:00:00.000Z');
+  assert.equal(parseCheckedUntil('not-a-date'), '');
+  assert.equal(parseCheckedUntil('2026-02-30T00:00:00Z'), '');
+  assert.equal(warnings.length, 2);
 });

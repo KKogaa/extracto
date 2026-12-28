@@ -90,6 +90,13 @@ export const CONFIG = {
     orphanAgeMs: 24 * 60 * 60 * 1000,
     maxOrphans: 1_000,
     shutdownWaitMs: 25_000,
+    dailyLimit: 3_000,
+    maxTries: 3,
+    newPhotoWindowMs: 48 * 60 * 60 * 1000,
+    batchSize: 40,
+    batchMinShare: 0.9,
+    batchRatioTolerance: 0.01,
+    checkedUntil: parseCheckedUntil(process.env.PHOTO_COPIES_CHECKED_UNTIL),
   },
   telegramAlert: {
     apiUrl: 'https://api.telegram.org',
@@ -107,3 +114,16 @@ export const CONFIG = {
     lookbackMs: 48 * 60 * 60 * 1000,
   },
 } as const;
+
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+
+export function parseCheckedUntil(value: string | undefined): string {
+  const trimmed = value?.trim() ?? '';
+  if (trimmed === '') return '';
+  const date = new Date(trimmed);
+  if (!UTC_TIME.test(trimmed) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 19) !== trimmed.slice(0, 19)) {
+    console.warn('Invalid PHOTO_COPIES_CHECKED_UNTIL, treating it as empty');
+    return '';
+  }
+  return date.toISOString();
+}

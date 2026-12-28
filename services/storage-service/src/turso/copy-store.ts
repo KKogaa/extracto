@@ -1,17 +1,20 @@
 import type { Client, Row } from '@libsql/client';
-import type { CopySnapshot, PhotoId, PhotoToCopy, StoredCopy } from '../copies/plan-pass';
+import type { CopySite, CopySnapshot, PhotoFailure, PhotoId, PhotoToCopy, StoredCopy } from '../copies/plan-pass';
 
 const SITES = `SELECT domain FROM photo_copies
-  UNION SELECT domain FROM photo_copy_permissions CROSS JOIN home_source_searches USING (search)
-    WHERE :today BETWEEN starts_on AND ends_on`;
+  UNION SELECT hss.domain FROM photo_copy_permissions perm
+    CROSS JOIN home_source_searches hss ON hss.search = perm.search
+    WHERE :today BETWEEN perm.starts_on AND perm.ends_on`;
 
-const ACTIVE_PHOTOS = `SELECT domain, listing_id, photo_key, listing_photos.url, position
-  FROM listing_photos
-  JOIN home_sources USING (domain, listing_id)
-  JOIN homes USING (home_id)
-  WHERE domain IN (${SITES}) AND home_sources.active = 1 AND homes.active = 1`;
+const ACTIVE_PHOTOS = `SELECT p.domain, p.listing_id, s.home_id, p.photo_key, p.url, p.position, p.added_at, h.last_seen_at
+  FROM listing_photos p
+  CROSS JOIN home_sources s ON s.domain = p.domain AND s.listing_id = p.listing_id
+  CROSS JOIN homes h ON h.home_id = s.home_id
+  WHERE p.domain IN (${SITES}) AND s.active = 1 AND h.active = 1`;
 
 const SEARCHES = `SELECT domain, listing_id, search FROM home_source_searches WHERE domain IN (${SITES})`;
+
+const TAKEDOWNS = `SELECT domain, listing_id, photo_key FROM photo_takedowns WHERE domain IN (${SITES})`;
 
 const IS_WANTED = `SELECT 1 FROM listing_photos p
   JOIN home_sources s USING (domain, listing_id)
@@ -29,24 +32,26 @@ const IS_WANTED = `SELECT 1 FROM listing_photos p
       SELECT 1 FROM photo_copies k WHERE k.domain = p.domain AND k.photo_key = p.photo_key AND k.state = 'copied'
     )`;
 
+export type StartSiteResult = 'already-running' | 'resumed' | 'batch-reset' | 'missing';
+
 export class TursoCopyStore {
   constructor(private readonly client: Client) {}
 
   async snapshot(today: string): Promise<CopySnapshot> {
-    const [photos, searches, takedowns, copies, failures, paused, stored] = await this.client.batch(
+    const [photos, searches, takedowns, copies, failures, sites, stored] = await this.client.batch(
       [
         { sql: ACTIVE_PHOTOS, args: { today } },
         { sql: SEARCHES, args: { today } },
-        'SELECT domain, listing_id, photo_key FROM photo_takedowns',
+        { sql: TAKEDOWNS, args: { today } },
         "SELECT copy_id, domain, photo_key, state, bytes FROM photo_copies WHERE state IN ('copied', 'deleting')",
-        'SELECT domain, photo_key, next_try_at FROM photo_copy_failures',
-        "SELECT domain, retry_at FROM photo_copy_sites WHERE state = 'waiting'",
+        'SELECT domain, photo_key, tries, reason, next_try_at FROM photo_copy_failures',
+        'SELECT domain, day, downloads, state, retry_at, batch_done_at, batch_result FROM photo_copy_sites',
         'SELECT coalesce(sum(bytes), 0) AS bytes FROM photo_copies',
       ],
       'read',
     );
     return {
-      photos: photos.rows.map((row) => ({ ...readListedPhoto(row), url: String(row.url), position: Number(row.position) })),
+      photos: photos.rows.map(readPhotoToCopy),
       searches: searches.rows.map((row) => ({
         site: String(row.domain),
         listingId: String(row.listing_id),
@@ -54,8 +59,8 @@ export class TursoCopyStore {
       })),
       takenDown: takedowns.rows.map(readListedPhoto),
       copies: copies.rows.map(readStoredCopy),
-      failures: failures.rows.map((row) => ({ ...readPhotoId(row), nextTryAt: String(row.next_try_at) })),
-      pausedSites: paused.rows.map((row) => ({ site: String(row.domain), retryAt: String(row.retry_at) })),
+      failures: failures.rows.map(readFailure),
+      sites: sites.rows.map(readSite),
       storedBytes: Number(stored.rows[0].bytes),
     };
   }
@@ -125,6 +130,16 @@ export class TursoCopyStore {
     });
   }
 
+  async recordDownload(site: string, today: string): Promise<void> {
+    await this.client.execute({
+      sql: `INSERT INTO photo_copy_sites (domain, day, downloads, state) VALUES (?, ?, 1, 'running')
+        ON CONFLICT (domain) DO UPDATE SET
+          downloads = CASE WHEN day = excluded.day THEN downloads + 1 ELSE 1 END,
+          day = excluded.day`,
+      args: [site, today],
+    });
+  }
+
   async pauseSite(site: string, today: string, retryAt: Date): Promise<void> {
     await this.client.execute({
       sql: `INSERT INTO photo_copy_sites (domain, day, downloads, state, retry_at) VALUES (?, ?, 0, 'waiting', ?)
@@ -132,10 +147,88 @@ export class TursoCopyStore {
       args: [site, today, retryAt.toISOString()],
     });
   }
+
+  async stopSite(site: string, today: string): Promise<void> {
+    await this.client.execute({
+      sql: `INSERT INTO photo_copy_sites (domain, day, downloads, state, retry_at) VALUES (?, ?, 0, 'stopped', NULL)
+        ON CONFLICT (domain) DO UPDATE SET state = 'stopped', retry_at = NULL`,
+      args: [site, today],
+    });
+  }
+
+  async resumeSite(site: string): Promise<void> {
+    await this.client.execute({
+      sql: "UPDATE photo_copy_sites SET state = 'running', retry_at = NULL WHERE domain = ?",
+      args: [site],
+    });
+  }
+
+  async finishBatch(
+    site: string,
+    today: string,
+    result: 'passed' | 'failed',
+    now: Date,
+    pauseUntil?: Date,
+  ): Promise<void> {
+    const state = pauseUntil ? 'waiting' : 'running';
+    const retryAt = pauseUntil ? pauseUntil.toISOString() : null;
+    await this.client.execute({
+      sql: `INSERT INTO photo_copy_sites (domain, day, downloads, state, retry_at, batch_done_at, batch_result)
+        VALUES (?, ?, 0, ?, ?, ?, ?)
+        ON CONFLICT (domain) DO UPDATE SET
+          state = CASE WHEN ? THEN 'waiting' ELSE state END,
+          retry_at = CASE WHEN ? THEN excluded.retry_at ELSE retry_at END,
+          batch_done_at = excluded.batch_done_at,
+          batch_result = excluded.batch_result`,
+      args: [site, today, state, retryAt, now.toISOString(), result, pauseUntil ? 1 : 0, pauseUntil ? 1 : 0],
+    });
+  }
+
+  async forgetSite(site: string): Promise<void> {
+    await this.client.execute({
+      sql: 'DELETE FROM photo_copy_sites WHERE domain = ? AND NOT EXISTS (SELECT 1 FROM photo_copies WHERE domain = ?)',
+      args: [site, site],
+    });
+  }
+
+  async startSite(site: string, today: string): Promise<StartSiteResult> {
+    const { rows } = await this.client.execute({
+      sql: 'SELECT day, downloads, state, batch_result FROM photo_copy_sites WHERE domain = ?',
+      args: [site],
+    });
+    if (rows.length === 0) return 'missing';
+    const row = rows[0];
+    if (row.batch_result === 'passed') {
+      if (row.state === 'running') return 'already-running';
+      await this.resumeSite(site);
+      return 'resumed';
+    }
+    const keepToday = String(row.day) === today && Number(row.downloads) > 0;
+    await this.client.execute(
+      keepToday
+        ? {
+            sql: "UPDATE photo_copy_sites SET state = 'running', retry_at = NULL, batch_done_at = NULL, batch_result = NULL WHERE domain = ?",
+            args: [site],
+          }
+        : { sql: 'DELETE FROM photo_copy_sites WHERE domain = ?', args: [site] },
+    );
+    return 'batch-reset';
+  }
 }
 
 function readPhotoId(row: Row): PhotoId {
   return { site: String(row.domain), key: String(row.photo_key) };
+}
+
+function readPhotoToCopy(row: Row): PhotoToCopy {
+  return {
+    ...readListedPhoto(row),
+    homeId: String(row.home_id),
+    url: String(row.url),
+    position: Number(row.position),
+    addedAt: row.added_at === null ? null : String(row.added_at),
+    lastSeenAt: String(row.last_seen_at),
+  };
 }
 
 function readStoredCopy(row: Row): StoredCopy {
@@ -145,4 +238,27 @@ function readStoredCopy(row: Row): StoredCopy {
 
 function readListedPhoto(row: Row): PhotoId & { listingId: string } {
   return { ...readPhotoId(row), listingId: String(row.listing_id) };
+}
+
+function readFailure(row: Row): PhotoFailure {
+  return {
+    ...readPhotoId(row),
+    tries: Number(row.tries),
+    reason: String(row.reason),
+    nextTryAt: String(row.next_try_at),
+  };
+}
+
+function readSite(row: Row): CopySite {
+  const state = row.state === 'waiting' || row.state === 'stopped' ? row.state : 'running';
+  const batchResult = row.batch_result === 'passed' || row.batch_result === 'failed' ? row.batch_result : null;
+  return {
+    site: String(row.domain),
+    day: String(row.day),
+    downloads: Number(row.downloads),
+    state,
+    retryAt: row.retry_at === null ? null : String(row.retry_at),
+    batchDoneAt: row.batch_done_at === null ? null : String(row.batch_done_at),
+    batchResult,
+  };
 }

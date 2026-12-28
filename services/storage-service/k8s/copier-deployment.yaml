@@ -74,6 +74,8 @@ spec:
           value: "production"
         - name: PERMISSION_RECORDS_PATH
           value: "/etc/extracto/permissions.json"
+        - name: PHOTO_COPIES_CHECKED_UNTIL
+          value: ""
         volumeMounts:
         - name: permissions
           mountPath: /etc/extracto

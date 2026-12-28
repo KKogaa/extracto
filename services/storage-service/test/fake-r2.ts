@@ -35,13 +35,21 @@ export async function startFakeR2(t: TestContext) {
     const path = String(request.url);
     const { method } = request;
     const { authorization, 'content-type': type } = request.headers;
-    if (method === 'GET') lists.push({ path, authorization });
+    const isList = method === 'GET' && path.includes('?list-type=2');
+    if (isList) lists.push({ path, authorization });
     else requests.push({ method, path, authorization });
 
     const status = answers.statusOf(path, method);
     if (status === 200 && method === 'PUT') objects.set(path, { type, bytes: Buffer.concat(chunks) });
     if (status === 200 && method === 'DELETE') objects.delete(decodeURIComponent(path));
-    response.writeHead(status).end(status === 200 && method === 'GET' ? listFrom(path) : undefined);
+    if (method === 'GET' && !isList) {
+      if (status !== 200) return void response.writeHead(status).end();
+      const stored = objects.get(decodeURIComponent(path));
+      if (!stored) return void response.writeHead(404).end();
+      const headers = stored.type ? { 'content-type': stored.type } : undefined;
+      return void response.writeHead(200, headers).end(stored.bytes);
+    }
+    response.writeHead(status).end(status === 200 && isList ? listFrom(path) : undefined);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());

@@ -67,6 +67,14 @@ async function setUp(t: TestContext, databaseFile?: string) {
       photoDates(records, searches),
       photoCopyDates(records, searches),
     );
+    for (const name of sites) {
+      await client.execute({
+        sql: `INSERT INTO photo_copy_sites (domain, day, downloads, state, batch_done_at, batch_result)
+          VALUES (?, '2020-01-01', 0, 'running', '2020-01-01T00:00:00.000Z', 'passed')
+          ON CONFLICT (domain) DO NOTHING`,
+        args: [name],
+      });
+    }
   };
 
   const clock = { now: Date.now() };
@@ -91,7 +99,7 @@ async function setUp(t: TestContext, databaseFile?: string) {
         now: () => new Date(clock.now),
         wait: async (ms) => void (clock.now += ms),
       },
-      { ...CONFIG.photoCopies, ...settings },
+      { ...CONFIG.photoCopies, checkedUntil: '2021-01-01T00:00:00.000Z', ...settings },
     );
   };
 
@@ -774,4 +782,152 @@ test('a daily check that fails is done again at the next pass', async (t) => {
   await pass.run();
 
   assert.equal(r2.lists.length, 2);
+});
+
+test('a new site runs its batch, checks it in R2, notices the operator, and waits until released', async (t) => {
+  const { permit, collectPage, newProcess, client, downloads, notices, lines, clock, rows } = await setUp(t);
+  await permit(ONE);
+  await client.execute({ sql: 'DELETE FROM photo_copy_sites WHERE domain = ?', args: [ONE] });
+  await collectPage(ONE, ['front', 'kitchen']);
+
+  await newProcess({ checkedUntil: '' }).run();
+  const [[state, batchDoneAt, batchResult]] = await rows(
+    'SELECT state, batch_done_at, batch_result FROM photo_copy_sites',
+  );
+  assert.equal(state, 'running');
+  assert.ok(batchDoneAt);
+  assert.equal(batchResult, 'passed');
+  assert.equal(downloads.length, 2);
+  assert.ok(lines.some((line) => line.includes('"photo_copy_batch"') && line.includes('"passed"')));
+  assert.ok(notices.some((text) => text.includes(ONE) && text.includes('passed')));
+  assert.ok(notices.every((text) => !text.includes('https://') && !text.includes('front')));
+
+  await collectPage(ONE, ['front', 'kitchen', 'patio'], 1);
+  await newProcess({ checkedUntil: '' }).run();
+  assert.equal(downloads.length, 2);
+
+  const releasedAfter = new Date(Date.parse(String(batchDoneAt)) + 1_000).toISOString();
+  clock.now += 60_000;
+  await newProcess({ checkedUntil: releasedAfter }).run();
+  assert.deepEqual(downloads.map(({ url }) => url).slice(2), [urlOf(ONE, 'patio')]);
+});
+
+test('a batch that hits 403 is marked failed, stays held after a day, and runs again after start', async (t) => {
+  const { permit, collectPage, newProcess, client, site, downloads, clock, rows } = await setUp(t);
+  await permit(ONE);
+  await client.execute({ sql: 'DELETE FROM photo_copy_sites WHERE domain = ?', args: [ONE] });
+  await collectPage(ONE, ['front', 'kitchen']);
+  site.statusOf = () => 403;
+
+  await newProcess({ checkedUntil: '2099-01-01T00:00:00.000Z' }).run();
+  assert.deepEqual(await rows('SELECT state, batch_result FROM photo_copy_sites'), [['waiting', 'failed']]);
+
+  site.statusOf = () => 200;
+  clock.now += 2 * DAY_MS;
+  await newProcess({ checkedUntil: '2099-01-01T00:00:00.000Z' }).run();
+  assert.equal(downloads.length, 1);
+
+  const today = new Date(clock.now).toISOString().slice(0, 10);
+  assert.equal(await new TursoCopyStore(client).startSite(ONE, today), 'batch-reset');
+  await newProcess({ checkedUntil: '2099-01-01T00:00:00.000Z' }).run();
+  assert.deepEqual(await rows('SELECT state, batch_result FROM photo_copy_sites'), [['running', 'passed']]);
+});
+
+test('a released site refused again after its 24h wait is stopped with a warning until started', async (t) => {
+  const { permit, collectPage, newProcess, client, site, downloads, notices, clock, rows } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  site.statusOf = () => 403;
+
+  await newProcess().run();
+  assert.equal(downloads.length, 1);
+  assert.deepEqual(await rows('SELECT state FROM photo_copy_sites'), [['waiting']]);
+
+  clock.now += DAY_MS + 1_000;
+  await newProcess().run();
+  assert.equal(downloads.length, 2);
+  assert.deepEqual(await rows('SELECT state FROM photo_copy_sites'), [['stopped']]);
+  assert.ok(notices.some((text) => text.includes('stopped') && text.includes(ONE)));
+
+  site.statusOf = () => 200;
+  clock.now += 5 * DAY_MS;
+  await newProcess().run();
+  assert.equal(downloads.length, 2);
+
+  const today = new Date(clock.now).toISOString().slice(0, 10);
+  assert.equal(await new TursoCopyStore(client).startSite(ONE, today), 'resumed');
+  await newProcess().run();
+  assert.equal(downloads.length, 4);
+});
+
+test('the daily limit holds across a restart and resets on the next UTC day', async (t) => {
+  const { permit, collectPage, newProcess, downloads, clock } = await setUp(t, 'daily.db');
+  await permit(ONE);
+  await collectPage(ONE, ['a', 'b', 'c', 'd']);
+
+  await newProcess({ dailyLimit: 2 }).run();
+  assert.equal(downloads.length, 2);
+
+  await newProcess({ dailyLimit: 2 }).run();
+  assert.equal(downloads.length, 2);
+
+  clock.now += DAY_MS;
+  await newProcess({ dailyLimit: 2 }).run();
+  assert.equal(downloads.length, 4);
+});
+
+test('a photo is left out after three failures and does not hold up the rest', async (t) => {
+  const { permit, collectPage, newProcess, site, downloads, clock, rows } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  site.statusOf = (url) => (url.includes('front') ? 404 : 200);
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await newProcess().run();
+    clock.now += DAY_MS + HOUR_MS;
+  }
+  assert.deepEqual(await rows('SELECT photo_key, tries FROM photo_copy_failures'), [['front', 3]]);
+  const before = downloads.length;
+
+  site.statusOf = () => 200;
+  clock.now += 2 * DAY_MS;
+  await newProcess().run();
+  assert.equal(downloads.length, before);
+});
+
+test('a site without permission or copies left loses its photo_copy_sites row', async (t) => {
+  const { permit, collectPage, newProcess, recordsPath, rows } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  await newProcess().run();
+  assert.equal((await rows('SELECT domain FROM photo_copy_sites')).length, 1);
+
+  writeFileSync(recordsPath, '[]');
+  await newProcess().run();
+  assert.deepEqual(await rows('SELECT * FROM photo_copies'), []);
+  assert.deepEqual(await rows('SELECT * FROM photo_copy_sites'), []);
+});
+
+test('ACTIVE_PHOTOS starts from listing_photos by domain instead of scanning active listings', async (t) => {
+  const { client, clock } = await setUp(t);
+  const store = new TursoCopyStore(client);
+  const captured: { sql: string; args?: Record<string, unknown> }[] = [];
+  const originalBatch = client.batch.bind(client);
+  t.mock.method(client, 'batch', async (statements: Parameters<typeof client.batch>[0], mode?: Parameters<typeof client.batch>[1]) => {
+    for (const statement of statements) {
+      if (typeof statement === 'object' && statement.sql.includes('listing_photos')) {
+        captured.push({ sql: statement.sql, args: statement.args as Record<string, unknown> });
+      }
+    }
+    return originalBatch(statements, mode);
+  });
+
+  await store.snapshot(new Date(clock.now).toISOString().slice(0, 10));
+  assert.equal(captured.length, 1);
+  const { rows: plan } = await client.execute({
+    sql: `EXPLAIN QUERY PLAN ${captured[0].sql}`,
+    args: captured[0].args as never,
+  });
+  const firstStep = String(plan[0]?.detail ?? '');
+  assert.match(firstStep, /listing_photos.*domain=\?/);
 });
