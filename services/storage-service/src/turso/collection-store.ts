@@ -10,6 +10,7 @@ import { hasConfirmedNextLinks } from '../services/next-page';
 import type { PagePhotoCounts } from '../services/photo-counts';
 import type { CollectionPage } from '../types';
 import type { ListingKey } from '../types/real-estate.types';
+import { refreshEncajaCacheBySelectStatements, wrapEncajaCacheWrite } from './encaja-cache';
 import { LISTED_OFFERS, UNREAD_OFFERS } from './listed-offers';
 
 const COLLECTIONS_BEFORE_DELISTING = 3;
@@ -146,13 +147,26 @@ export class TursoCollectionStore {
       return;
     }
 
-    const [, links] = await this.client.batch(
-      [setState(collection, null, counts), ...delist(search, new Date().toISOString()), deletePages(collection)],
+    const delistedAt = new Date().toISOString();
+    const results = await this.client.batch(
+      [
+        setState(collection, null, counts),
+        ...wrapEncajaCacheWrite(
+          delist(search, delistedAt),
+          refreshEncajaCacheBySelectStatements(DELISTED_HOME_IDS, { search, delistedAt }),
+        ),
+        deletePages(collection),
+      ],
       'write',
     );
-    console.log(`${label} is complete: ${links.rowsAffected} listings marked inactive`);
+    console.log(`${label} is complete: ${results[2].rowsAffected} listings marked inactive`);
   }
 }
+
+const LISTED_HOME_IDS = `SELECT DISTINCT home_id FROM home_sources WHERE ${LISTED_OFFERS}`;
+const DELISTED_HOME_IDS = `SELECT DISTINCT s.home_id
+  FROM home_source_searches f JOIN home_sources s USING (domain, listing_id)
+  WHERE f.search = :search AND s.delisted_at = :delistedAt`;
 
 function pageWrites(
   { search, startedAt, page, pages }: CollectionPage,
@@ -172,16 +186,21 @@ function pageWrites(
         ON CONFLICT DO NOTHING`,
       args: [page, problem, listed, hasNextPage, search, startedAt],
     },
-    {
-      sql: `INSERT INTO home_source_searches (domain, listing_id, search)
-        SELECT domain, listing_id, ? FROM home_sources WHERE ${LISTED_OFFERS}
-        ON CONFLICT DO NOTHING`,
-      args: [search, listed],
-    },
-    {
-      sql: `UPDATE home_sources SET last_seen_at = ? WHERE last_seen_at < ? AND ${UNREAD_OFFERS}`,
-      args: [observedAt, observedAt, JSON.stringify(unread), search],
-    },
+    ...wrapEncajaCacheWrite(
+      [
+        {
+          sql: `INSERT INTO home_source_searches (domain, listing_id, search)
+            SELECT domain, listing_id, ? FROM home_sources WHERE ${LISTED_OFFERS}
+            ON CONFLICT DO NOTHING`,
+          args: [search, listed],
+        },
+        {
+          sql: `UPDATE home_sources SET last_seen_at = ? WHERE last_seen_at < ? AND ${UNREAD_OFFERS}`,
+          args: [observedAt, observedAt, JSON.stringify(unread), search],
+        },
+      ],
+      refreshEncajaCacheBySelectStatements(LISTED_HOME_IDS, [listed]),
+    ),
   ];
 }
 

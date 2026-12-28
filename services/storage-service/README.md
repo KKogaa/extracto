@@ -553,6 +553,8 @@ exactly one row, so collecting it again updates that row.
 | `home_prices` | price change of a home | amount, currency and dollar amount of the lead link |
 | `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
 | `photo_permissions` | search and dates its photos are permitted | first and last permitted day, UTC; kept from the same records |
+| `encaja_cache_state` | single row (`id = 1`) | whether `encaja_*_cache` must fall back to the live views (`dirty`) and whether storage-service is updating them (`writing`) |
+| `encaja_homes_cache`, `encaja_rooms_cache`, `encaja_sales_cache` | shown home, room or sale | precomputed columns of the three views plus `permitted_from`/`permitted_until`, refreshed inside the same write transactions by storage-service (migration `015-fast-home-views`) |
 | `schema_migrations` | migration | version, name, when it was applied |
 
 `listing_id` is the advert's id. If another offer of the advert already has that row, it is
@@ -705,6 +707,15 @@ starts with `phone`, `tel`, `cel` or `whatsapp`, or leads to WhatsApp, Telegram 
 ```sql
 SELECT count(*) FROM encaja_homes_v1;
 ```
+
+Since migration `015-fast-home-views`, `encaja_homes_v1`, `encaja_rooms_v1` and `encaja_sales_v1`
+read precomputed rows from `encaja_homes_cache`, `encaja_rooms_cache` and `encaja_sales_cache`
+with live checks for the age window (7 or 10 days) and `permitted_from`/`permitted_until`.
+storage-service updates those tables in the same write transactions as its home, collection and
+permission writes; any write outside it sets `encaja_cache_state.dirty = 1` via triggers so the
+views fall back to `encaja_homes_live`, `encaja_rooms_live` and `encaja_sales_live` with no lag
+until the next check rebuilds them. A migration that changes which homes a view shows must update
+the matching live view, cache table and `src/turso/encaja-cache.ts` (and `encaja_home_photos_v1`).
 
 ## The rooms view encaja reads
 

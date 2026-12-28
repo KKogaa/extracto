@@ -34,16 +34,25 @@ function setUp(t: TestContext) {
   const path = join(folder, 'permissions.json');
   const writeRecords = (...records: object[]) => writeFileSync(path, JSON.stringify(records));
 
-  const table = { searches: [SEARCH], dates: [] as PermittedDates[], photoDates: [] as PermittedDates[] };
+  const table = {
+    searches: [SEARCH],
+    dates: [] as PermittedDates[],
+    photoDates: [] as PermittedDates[],
+    cacheDirty: false,
+  };
   const read = t.mock.fn(async () => ({ ...table }));
   const replace = t.mock.fn(async (dates: PermittedDates[], photoDates: PermittedDates[]) => {
     table.dates = dates;
     table.photoDates = photoDates;
+    table.cacheDirty = false;
+  });
+  const rebuildCache = t.mock.fn(async () => {
+    table.cacheDirty = false;
   });
   const purge = t.mock.fn(async (_today: string) => 0);
   const clock = { today: '2026-06-10' };
   const now = () => new Date(`${clock.today}T12:00:00.000Z`);
-  const check = new PermissionCheck({ read, replace }, { purge }, path, now);
+  const check = new PermissionCheck({ read, replace, rebuildCache }, { purge }, path, now);
   const start = async () => {
     check.start();
     await settle();
@@ -52,7 +61,7 @@ function setUp(t: TestContext) {
     t.mock.timers.tick(MINUTE);
     await settle();
   };
-  return { lines, folder, path, writeRecords, table, read, replace, purge, clock, check, start, nextMinute };
+  return { lines, folder, path, writeRecords, table, read, replace, rebuildCache, purge, clock, check, start, nextMinute };
 }
 
 test('the dates are written at the start, and not again while nothing changes', async (t) => {
@@ -232,4 +241,26 @@ test('a missing file hides the photos but deletes none', async (t) => {
 
   assert.deepEqual(table.photoDates, []);
   assert.equal(purge.mock.callCount(), 0);
+});
+
+test('a dirty cache or a new UTC day rebuilds the cached home views even when dates match', async (t) => {
+  const { writeRecords, table, replace, rebuildCache, clock, start, nextMinute } = setUp(t);
+  writeRecords(RECORD);
+  table.dates = [range(SEARCH)];
+
+  await start();
+  assert.equal(replace.mock.callCount(), 0);
+  assert.equal(rebuildCache.mock.callCount(), 1);
+
+  await nextMinute();
+  assert.equal(rebuildCache.mock.callCount(), 1);
+
+  table.cacheDirty = true;
+  await nextMinute();
+  assert.equal(rebuildCache.mock.callCount(), 2);
+  assert.equal(table.cacheDirty, false);
+
+  clock.today = '2026-06-11';
+  await nextMinute();
+  assert.equal(rebuildCache.mock.callCount(), 3);
 });

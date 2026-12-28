@@ -27,7 +27,7 @@ async function setUp(t: TestContext) {
 test('an empty database has no searches and no dates', async (t) => {
   const { store } = await setUp(t);
 
-  assert.deepEqual(await store.read(), { searches: [], dates: [], photoDates: [] });
+  assert.deepEqual(await store.read(), { searches: [], dates: [], photoDates: [], cacheDirty: false });
 });
 
 test('each search with a collection is known once', async (t) => {
@@ -48,7 +48,7 @@ test('replacing the dates leaves only the new ones', async (t) => {
   assert.deepEqual((await store.read()).photoDates, [range('b')]);
 
   await store.replace([], []);
-  assert.deepEqual(await store.read(), { searches: [], dates: [], photoDates: [] });
+  assert.deepEqual(await store.read(), { searches: [], dates: [], photoDates: [], cacheDirty: false });
 });
 
 test('a replacement that fails keeps the dates there were', async (t) => {
@@ -58,5 +58,5 @@ test('a replacement that fails keeps the dates there were', async (t) => {
   await assert.rejects(store.replace([range('c', 'not a day')], []), /CHECK constraint failed/);
   await assert.rejects(store.replace([range('b')], [range('c', 'not a day')]), /CHECK constraint failed/);
 
-  assert.deepEqual(await store.read(), { searches: [], dates: [range('a')], photoDates: [range('a')] });
+  assert.deepEqual(await store.read(), { searches: [], dates: [range('a')], photoDates: [range('a')], cacheDirty: false });
 });

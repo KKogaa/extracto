@@ -1,5 +1,6 @@
 import type { Client, InStatement, Row } from '@libsql/client';
 import type { PermittedDates } from '../permissions/permitted-dates';
+import { rebuildEncajaCacheStatements, wrapEncajaCacheWrite } from './encaja-cache';
 
 const KNOWN_SEARCHES = `WITH RECURSIVE known (search) AS (
   SELECT MIN(search) FROM collections
@@ -10,12 +11,18 @@ const KNOWN_SEARCHES = `WITH RECURSIVE known (search) AS (
 export class TursoPermissionStore {
   constructor(private readonly client: Client) {}
 
-  async read(): Promise<{ searches: string[]; dates: PermittedDates[]; photoDates: PermittedDates[] }> {
-    const [searches, dates, photoDates] = await this.client.batch(
+  async read(): Promise<{
+    searches: string[];
+    dates: PermittedDates[];
+    photoDates: PermittedDates[];
+    cacheDirty: boolean;
+  }> {
+    const [searches, dates, photoDates, state] = await this.client.batch(
       [
         KNOWN_SEARCHES,
         'SELECT search, starts_on, ends_on FROM search_permissions',
         'SELECT search, starts_on, ends_on FROM photo_permissions',
+        'SELECT dirty FROM encaja_cache_state WHERE id = 1',
       ],
       'read',
     );
@@ -23,14 +30,22 @@ export class TursoPermissionStore {
       searches: searches.rows.map(({ search }) => String(search)),
       dates: dates.rows.map(readDates),
       photoDates: photoDates.rows.map(readDates),
+      cacheDirty: state.rows[0]?.dirty === 1,
     };
   }
 
   async replace(dates: PermittedDates[], photoDates: PermittedDates[]): Promise<void> {
     await this.client.batch(
-      [...refill('search_permissions', dates), ...refill('photo_permissions', photoDates)],
+      wrapEncajaCacheWrite(
+        [...refill('search_permissions', dates), ...refill('photo_permissions', photoDates)],
+        rebuildEncajaCacheStatements(),
+      ),
       'write',
     );
+  }
+
+  async rebuildCache(): Promise<void> {
+    await this.client.batch(wrapEncajaCacheWrite([], rebuildEncajaCacheStatements()), 'write');
   }
 }
 

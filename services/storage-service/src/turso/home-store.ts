@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import type { Client, InStatement, InValue, Row, Value } from '@libsql/client';
 import type { RealEstateListing } from '../types/real-estate.types';
+import { refreshEncajaCacheForHomesStatements, wrapEncajaCacheWrite } from './encaja-cache';
 import {
   planHomeCorrections,
   planHomeWrites,
@@ -57,8 +58,14 @@ export class TursoHomeStore {
     const homes = await this.readHomes(listings, true);
     const writes = planHomeWrites({ listings, homes, observedAt, newHomeId: this.newHomeId });
     const statements = toStatements(writes);
+    const touchedIds = touchedHomeIds(homes, writes);
 
-    if (statements.length > 0) await this.client.batch(statements, 'write');
+    if (statements.length > 0) {
+      await this.client.batch(
+        wrapEncajaCacheWrite(statements, refreshEncajaCacheForHomesStatements(touchedIds)),
+        'write',
+      );
+    }
     return writes.newLinks.length + writes.changedLinks.length;
   }
 
@@ -66,8 +73,14 @@ export class TursoHomeStore {
     const homes = await this.readHomes(listings, false);
     const writes = planHomeCorrections({ listings, homes, observedAt, newHomeId: this.newHomeId });
     const statements = toCorrectionStatements(writes);
+    const touchedIds = touchedHomeIds(homes, writes);
 
-    if (statements.length > 0) await this.client.batch(statements, 'write');
+    if (statements.length > 0) {
+      await this.client.batch(
+        wrapEncajaCacheWrite(statements, refreshEncajaCacheForHomesStatements(touchedIds)),
+        'write',
+      );
+    }
     const touched = new Set([
       ...writes.newHomes.map(({ homeId }) => homeId),
       ...writes.changedHomes.map(({ homeId }) => homeId),
@@ -107,6 +120,10 @@ export class TursoHomeStore {
       lastPrice: pricesByHome.get(row.home_id) ?? null,
     }));
   }
+}
+
+function touchedHomeIds(homes: Home[], writes: HomeWrites): string[] {
+  return [...homes.map(({ homeId }) => homeId), ...writes.newHomes.map(({ homeId }) => homeId)];
 }
 
 function randomHomeId(): string {
