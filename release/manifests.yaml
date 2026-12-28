@@ -119,6 +119,103 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
+    app: extracto-photo-copier
+  name: extracto-photo-copier
+  namespace: extracto
+spec:
+  minReadySeconds: 45
+  replicas: 1
+  selector:
+    matchLabels:
+      app: extracto-photo-copier
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: extracto-photo-copier
+    spec:
+      containers:
+      - command:
+        - node
+        - dist/photo-copier.js
+        env:
+        - name: TURSO_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              key: TURSO_DATABASE_URL
+              name: turso-secret
+        - name: TURSO_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: TURSO_AUTH_TOKEN
+              name: turso-secret
+        - name: PHOTO_COPIES_R2_ENDPOINT
+          valueFrom:
+            secretKeyRef:
+              key: PHOTO_COPIES_R2_ENDPOINT
+              name: photo-copies-secret
+              optional: true
+        - name: PHOTO_COPIES_R2_BUCKET
+          valueFrom:
+            secretKeyRef:
+              key: PHOTO_COPIES_R2_BUCKET
+              name: photo-copies-secret
+              optional: true
+        - name: PHOTO_COPIES_R2_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              key: PHOTO_COPIES_R2_ACCESS_KEY_ID
+              name: photo-copies-secret
+              optional: true
+        - name: PHOTO_COPIES_R2_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              key: PHOTO_COPIES_R2_SECRET_ACCESS_KEY
+              name: photo-copies-secret
+              optional: true
+        - name: RUN_ALERT_TELEGRAM_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: RUN_ALERT_TELEGRAM_BOT_TOKEN
+              name: telegram-alert-secret
+              optional: true
+        - name: RUN_ALERT_TELEGRAM_CHAT_ID
+          valueFrom:
+            secretKeyRef:
+              key: RUN_ALERT_TELEGRAM_CHAT_ID
+              name: telegram-alert-secret
+              optional: true
+        - name: NODE_ENV
+          value: production
+        - name: PERMISSION_RECORDS_PATH
+          value: /etc/extracto/permissions.json
+        image: ghcr.io/kkogaa/extracto/storage-service:6e32a10ef1f5
+        imagePullPolicy: IfNotPresent
+        name: copier
+        resources:
+          limits:
+            cpu: 1000m
+            memory: 1536Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        volumeMounts:
+        - mountPath: /etc/extracto
+          name: permissions
+          readOnly: true
+      nodeSelector:
+        kubernetes.io/hostname: raspberrypi
+      volumes:
+      - configMap:
+          name: extracto-permissions
+          optional: true
+        name: permissions
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
     app: extracto-scheduler
   name: extracto-scheduler
   namespace: extracto
@@ -280,7 +377,7 @@ spec:
               optional: true
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:e1e4ce70424b
+        image: ghcr.io/kkogaa/extracto/storage-service:6e32a10ef1f5
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
