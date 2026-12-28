@@ -13,9 +13,10 @@ import {
 export class PermissionCheck extends PassLoop {
   private lastProblem?: string;
   private purgedFor?: string;
+  private refreshedFor?: string;
 
   constructor(
-    private readonly store: Pick<TursoPermissionStore, 'read' | 'replace'>,
+    private readonly store: Pick<TursoPermissionStore, 'read' | 'replace' | 'rebuildCache'>,
     private readonly photoStore: Pick<TursoPhotoStore, 'purge'>,
     private readonly recordsPath: string,
     private readonly now: () => Date = () => new Date()
@@ -38,7 +39,13 @@ export class PermissionCheck extends PassLoop {
     const photos = photoDates(records, before.searches);
     const isSame = areSameDates(before.dates, dates);
     const isSameForPhotos = areSameDates(before.photoDates, photos);
-    if (!isSame || !isSameForPhotos) await this.store.replace(dates, photos);
+    if (!isSame || !isSameForPhotos) {
+      await this.store.replace(dates, photos);
+      this.refreshedFor = before.today;
+    } else if (before.cacheDirty || this.refreshedFor !== before.today) {
+      await this.store.rebuildCache();
+      this.refreshedFor = before.today;
+    }
     if (!isSame) console.log(`Permission dates in Turso replaced: ${before.dates.length} before, ${dates.length} now`);
     if (!isSameForPhotos) {
       console.log(`Photo dates in Turso replaced: ${before.photoDates.length} before, ${photos.length} now`);
