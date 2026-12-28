@@ -315,9 +315,10 @@ gh workflow run rollback.yml -R KKogaa/extracto -f release=COMMIT
 Without a record every request is refused, and that is how extracto ships. A human adds one only
 for a source that allows collection. The [fields](../README.md#permission-records) are in the
 README. Add `photos` only once the release with
-[#114](https://github.com/KKogaa/extracto/issues/114) runs on the Pi, and take it out before rolling
-back to an older one: those refuse the whole file. Keep the file, named `permissions.json`, out of
-the repo, then on the Pi:
+[#114](https://github.com/KKogaa/extracto/issues/114) runs on the Pi, and `photoCopies` only once
+the release with [#148](https://github.com/KKogaa/extracto/issues/148) runs on the Pi. Take out any
+field an older release doesn't know before rolling back to it: those refuse the whole file. Keep
+the file, named `permissions.json`, out of the repo, then on the Pi:
 
 ```bash
 sudo kubectl -n extracto create configmap extracto-permissions \

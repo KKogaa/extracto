@@ -7,11 +7,13 @@ interface PermissionRecord {
   endDate: string;
   withdrawnDate?: string;
   photos?: boolean;
+  photoCopies?: boolean;
 }
 
-const FIELDS = ['source', 'collect', 'startDate', 'endDate', 'withdrawnDate', 'photos'];
+const FIELDS = ['source', 'collect', 'startDate', 'endDate', 'withdrawnDate', 'photos', 'photoCopies'];
 const INVALID_RECORDS = 'the file is not a list of valid permission records';
 const INVALID_PHOTOS = 'the field "photos" of a permission record must be true or false';
+const INVALID_PHOTO_COPIES = 'the field "photoCopies" of a permission record must be true or false';
 
 function isDate(value: unknown): boolean {
   const time = typeof value === 'string' ? Date.parse(value) : NaN;
@@ -38,7 +40,8 @@ function isRecord(value: any): value is PermissionRecord {
     isDate(value.startDate) &&
     isDate(value.endDate) &&
     (value.withdrawnDate === undefined || isDate(value.withdrawnDate)) &&
-    isOptionalFlag(value.photos)
+    isOptionalFlag(value.photos) &&
+    isOptionalFlag(value.photoCopies)
   );
 }
 
@@ -48,8 +51,9 @@ function areRecords(value: unknown): value is PermissionRecord[] {
 
 export function recordsProblem(value: unknown): string | undefined {
   if (areRecords(value)) return undefined;
-  const hasInvalidPhotos = Array.isArray(value) && value.some((record) => !isOptionalFlag(record?.photos));
-  return hasInvalidPhotos ? INVALID_PHOTOS : INVALID_RECORDS;
+  if (Array.isArray(value) && value.some((record) => !isOptionalFlag(record?.photos))) return INVALID_PHOTOS;
+  if (Array.isArray(value) && value.some((record) => !isOptionalFlag(record?.photoCopies))) return INVALID_PHOTO_COPIES;
+  return INVALID_RECORDS;
 }
 
 function readRecords(path: string): PermissionRecord[] {

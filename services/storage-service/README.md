@@ -628,8 +628,11 @@ log.
 - A record covers a search by the same host and path rule that decides what may be collected. Its last
   day is `endDate`, or the day before `withdrawnDate` when that is earlier.
 - Each record that covers a search counts on its own: withdrawing one leaves the others.
-- A record's `photos` changes none of these dates. Photos of a search are allowed only on the days of a
-  record that covers it and has `"photos": true`; with a missing or invalid file they never are.
+- A record's `photos` or `photoCopies` changes none of these dates. Photos of a search are allowed
+  only on the days of a record that covers it and has `"photos": true`; stored copies are allowed
+  only on the days of a record that covers it and has both `"photos": true` and
+  `"photoCopies": true` (off by default). With a missing or invalid file neither is allowed. Nothing
+  stores copies yet.
 - When the searches that allow photos today change, and once at each start, the photo addresses that no
   search allows any more are deleted. A deletion that fails is tried again at the next check.
 - If the owner agreed to photos later than the record's `startDate`, add a second record with its own

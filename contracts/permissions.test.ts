@@ -32,7 +32,7 @@ test('the export applies the same permission check, without the job actions', ()
 });
 
 for (const [service, refusal] of Object.entries(REFUSALS)) {
-  test(`${service} accepts records with and without photos, and refuses the file when photos is not a flag`, (t) => {
+  test(`${service} accepts records with and without photos and photoCopies, and refuses non-flag values`, (t) => {
     const folder = mkdtempSync(join(tmpdir(), 'contract-permissions-'));
     t.after(() => rmSync(folder, { recursive: true }));
     const path = join(folder, 'permissions.json');
@@ -44,10 +44,17 @@ for (const [service, refusal] of Object.entries(REFUSALS)) {
     assert.equal(refusalOf(RECORD), undefined);
     assert.equal(refusalOf({ ...RECORD, photos: true }), undefined);
     assert.equal(refusalOf({ ...RECORD, photos: false }), undefined);
-    for (const photos of ['true', 1, null, []]) {
+    assert.equal(refusalOf({ ...RECORD, photoCopies: true }), undefined);
+    assert.equal(refusalOf({ ...RECORD, photoCopies: false }), undefined);
+    assert.equal(refusalOf({ ...RECORD, photos: true, photoCopies: true }), undefined);
+    for (const bad of ['true', 1, null, []]) {
       assert.equal(
-        refusalOf(RECORD, { ...RECORD, photos }),
+        refusalOf(RECORD, { ...RECORD, photos: bad }),
         'Permission records unavailable: the field "photos" of a permission record must be true or false',
+      );
+      assert.equal(
+        refusalOf(RECORD, { ...RECORD, photoCopies: bad }),
+        'Permission records unavailable: the field "photoCopies" of a permission record must be true or false',
       );
     }
   });

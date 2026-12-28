@@ -8,6 +8,7 @@ export interface PermissionRecord {
   endDate: string;
   withdrawnDate?: string;
   photos?: boolean;
+  photoCopies?: boolean;
 }
 
 export interface PermittedDates {
@@ -40,6 +41,13 @@ export function permittedDates(records: PermissionRecord[], searches: string[]):
 
 export function photoDates(records: PermissionRecord[], searches: string[]): PermittedDates[] {
   return permittedDates(records.filter((record) => record.photos === true), searches);
+}
+
+export function photoCopyDates(records: PermissionRecord[], searches: string[]): PermittedDates[] {
+  return permittedDates(
+    records.filter((record) => record.photos === true && record.photoCopies === true),
+    searches,
+  );
 }
 
 export function arePhotosAllowed(records: PermissionRecord[], search: string, day: string): boolean {

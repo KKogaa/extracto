@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, TestContext } from 'node:test';
 import { permissionRefusal } from '../src/permissions/permission-records';
-import { arePhotosAllowed, areSameDates, permittedDates, readPermissionRecords } from '../src/permissions/permitted-dates';
+import {
+  arePhotosAllowed,
+  areSameDates,
+  includesDay,
+  permittedDates,
+  photoCopyDates,
+  readPermissionRecords,
+} from '../src/permissions/permitted-dates';
 
 const SEARCH = 'https://one.example.test/rentals/lima';
 const record = (facts: object = {}) => ({
@@ -104,6 +111,7 @@ test('a file that can not be used gives no records and a reason without its path
   };
   const invalid = 'the file is not a list of valid permission records';
   const invalidPhotos = 'the field "photos" of a permission record must be true or false';
+  const invalidPhotoCopies = 'the field "photoCopies" of a permission record must be true or false';
 
   assert.equal(problemOf(''), 'the file is missing');
   assert.equal(problemOf(`${recordsFile(t, '[]')}.gone`), 'the file is missing');
@@ -113,6 +121,10 @@ test('a file that can not be used gives no records and a reason without its path
   assert.equal(problemOf(recordsFile(t, JSON.stringify([record(), record({ contact: 'invented' })]))), invalid);
   assert.equal(problemOf(recordsFile(t, JSON.stringify([record({ endDate: '2026-02-30' })]))), invalid);
   assert.equal(problemOf(recordsFile(t, JSON.stringify([record(), record({ photos: 'invented' })]))), invalidPhotos);
+  assert.equal(
+    problemOf(recordsFile(t, JSON.stringify([record(), record({ photoCopies: 'invented' })]))),
+    invalidPhotoCopies,
+  );
 });
 
 test('photos are allowed only by a record that says so and covers the search', () => {
@@ -162,6 +174,61 @@ test('photos do not change the permitted dates of a search', () => {
 
   assert.deepEqual(permittedDates([record({ photos: true })], [SEARCH]), dates);
   assert.deepEqual(permittedDates([record({ photos: false })], [SEARCH]), dates);
+  assert.deepEqual(permittedDates([record({ photos: true, photoCopies: true })], [SEARCH]), dates);
+});
+
+test('photo copies are off by default and require both photos and photoCopies on the same covering record', () => {
+  const allowed = (facts: object, search = SEARCH) =>
+    photoCopyDates([record(facts)], [search]).some((r) => includesDay(r, '2026-06-15'));
+
+  assert.equal(allowed({}), false);
+  assert.equal(allowed({ photos: true }), false);
+  assert.equal(allowed({ photos: true, photoCopies: false }), false);
+  assert.equal(allowed({ photoCopies: true }), false);
+  assert.equal(allowed({ photos: false, photoCopies: true }), false);
+  assert.equal(allowed({ photos: true, photoCopies: true }), true);
+  assert.equal(allowed({ photos: true, photoCopies: true }, 'https://one.example.test/sales'), false);
+  assert.equal(allowed({ photos: true, photoCopies: true }, 'https://two.example.test/rentals'), false);
+  assert.deepEqual(photoCopyDates([record({ photos: true }), record({ photoCopies: true })], [SEARCH]), []);
+});
+
+test('photo copies follow the record dates and ignore withdrawn, ended or future records', () => {
+  const allowedOn = (day: string, facts: object = {}) =>
+    photoCopyDates([record({ photos: true, photoCopies: true, ...facts })], [SEARCH]).some((r) => includesDay(r, day));
+
+  assert.equal(allowedOn('2025-12-31'), false);
+  assert.equal(allowedOn('2026-01-01'), true);
+  assert.equal(allowedOn('2026-12-31'), true);
+  assert.equal(allowedOn('2027-01-01'), false);
+  assert.equal(allowedOn('2026-06-14', { withdrawnDate: '2026-06-15' }), true);
+  assert.equal(allowedOn('2026-06-15', { withdrawnDate: '2026-06-15' }), false);
+
+  const inactive = [
+    record({ photos: true, photoCopies: true, withdrawnDate: '2026-03-01' }),
+    record({ photos: true, photoCopies: true, endDate: '2026-03-01' }),
+    record({ photos: true, photoCopies: true, startDate: '2026-09-01' }),
+  ];
+  assert.deepEqual(
+    photoCopyDates([record({ photos: true }), ...inactive], [SEARCH]).filter((r) => includesDay(r, '2026-06-15')),
+    [],
+  );
+  assert.equal(
+    photoCopyDates([...inactive, record({ photos: true, photoCopies: true })], [SEARCH]).some((r) =>
+      includesDay(r, '2026-06-15'),
+    ),
+    true,
+  );
+});
+
+test('photo copies are not allowed when the file is missing or invalid', (t) => {
+  const path = recordsFile(
+    t,
+    JSON.stringify([record({ photos: true, photoCopies: true }), record({ photoCopies: 'invented' })]),
+  );
+  const datesFrom = (file: string) => photoCopyDates(readPermissionRecords(file).records, [SEARCH]);
+
+  assert.deepEqual(datesFrom(path), []);
+  assert.deepEqual(datesFrom(`${path}.gone`), []);
 });
 
 test('dates are the same in any order, and not when one differs', () => {
