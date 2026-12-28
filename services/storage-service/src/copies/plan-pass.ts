@@ -31,11 +31,16 @@ const WHOLE_LISTING = '';
 export function planPass(snapshot: CopySnapshot, now: Date): CopyPlan {
   const moment = now.toISOString();
   const paused = new Set(snapshot.pausedSites.filter(({ retryAt }) => retryAt > moment).map(({ site }) => site));
-  const failed = new Set(snapshot.failures.filter(({ nextTryAt }) => nextTryAt > moment).map(idOf));
+  const failedBefore = new Set(snapshot.failures.map(idOf));
+  const notYetDue = new Set(snapshot.failures.filter(({ nextTryAt }) => nextTryAt > moment).map(idOf));
 
   const waiting = photosWithoutCopy(snapshot);
-  const due = waiting.filter((photo) => !paused.has(photo.site) && !failed.has(idOf(photo)));
-  const lanes = groupBy(due, ({ url }) => hostOf(url));
+  const due = waiting.filter((photo) => !paused.has(photo.site) && !notYetDue.has(idOf(photo)));
+  const failedLast = [
+    ...due.filter((photo) => !failedBefore.has(idOf(photo))),
+    ...due.filter((photo) => failedBefore.has(idOf(photo))),
+  ];
+  const lanes = groupBy(failedLast, ({ url }) => hostOf(url));
   const bySite = groupBy(waiting, ({ site }) => site);
   return {
     lanes: [...lanes].map(([host, photos]) => ({ host, photos })),

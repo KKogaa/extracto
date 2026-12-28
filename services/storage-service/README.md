@@ -936,7 +936,7 @@ What it never does:
 - It asks a site for a photo at most once every 5 seconds per image host, and works on one picture at a time.
 - It refuses a photo on a host outside `CONFIG.photos.hosts`, a redirect, a file that isn't JPEG, PNG, WebP or
   AVIF, one above 5 MB, one above 8,192 px on a side or 40 million pixels. Encaja keeps showing the site's
-  own address. A refused photo is tried again after 24 hours.
+  own address. A refused photo is tried again after 24 hours, after the photos that haven't been refused.
 - After a 403 or 429 it asks that site for nothing more for 24 hours, and does not try another way. After 5
   timeouts or server errors in a row it leaves the site until the next pass. The other sites go on.
 - Above 9 GB stored it stops, logs it and tells the operator on [Telegram](#a-bad-run), once a day.

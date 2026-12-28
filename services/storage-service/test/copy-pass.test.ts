@@ -265,8 +265,8 @@ test('without a permission for copies nothing is requested or stored, and the ph
   assert.deepEqual(Object.keys(await shown()), [urlOf(ONE, 'front')]);
 });
 
-test('a permission withdrawn during a round stops it before the next download', async (t) => {
-  const { permit, collectPage, newProcess, downloads, site, recordsPath, roundOf } = await setUp(t);
+test('a permission withdrawn during a download stores nothing and stops the next download', async (t) => {
+  const { permit, collectPage, newProcess, downloads, site, recordsPath, roundOf, states, r2 } = await setUp(t);
   await permit(ONE);
   await collectPage(ONE, ['front', 'kitchen']);
   site.statusOf = () => {
@@ -277,7 +277,9 @@ test('a permission withdrawn during a round stops it before the next download', 
   await newProcess().run();
 
   assert.equal(downloads.length, 1);
-  assert.equal(roundOf(ONE).copied, 1);
+  assert.equal(roundOf(ONE).copied, 0);
+  assert.deepEqual(await states(), []);
+  assert.equal(r2.objects.size, 0);
 });
 
 for (const status of [403, 429]) {
@@ -301,6 +303,22 @@ for (const status of [403, 429]) {
     assert.deepEqual(roundOf(ONE), { event: 'photo_copies', site: ONE, copied: 2, waiting: 0, refused: {} });
   });
 }
+
+test('one photo that always answers 403 does not keep the others of its site from being copied', async (t) => {
+  const { permit, collectPage, newProcess, site, clock, shown } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen', 'patio']);
+  site.statusOf = (url) => (url.includes('front') ? 403 : 200);
+
+  await newProcess().run();
+  clock.now += DAY_MS + HOUR_MS;
+  await newProcess().run();
+
+  const copies = await shown();
+  assert.equal(copies[urlOf(ONE, 'front')], null);
+  assert.ok(copies[urlOf(ONE, 'kitchen')]);
+  assert.ok(copies[urlOf(ONE, 'patio')]);
+});
 
 test('a refusing site is named with its reason at the end of the round', async (t) => {
   const { permit, collectPage, newProcess, site, roundOf } = await setUp(t);
@@ -332,6 +350,23 @@ test('an image host is asked at most once every five seconds, also in the next r
   const pauses = downloads.slice(1).map(({ at }, index) => at - downloads[index].at);
   assert.equal(downloads.length, 4);
   assert.deepEqual(pauses.filter((pause) => pause < 5_000), []);
+});
+
+test('a slow database never brings two requests to an image host closer than five seconds', async (t) => {
+  const { permit, collectPage, newProcess, downloads, clock } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  const delays = [4_500];
+  const isStillWanted = TursoCopyStore.prototype.isStillWanted;
+  t.mock.method(TursoCopyStore.prototype, 'isStillWanted', function (this: TursoCopyStore, ...query: Parameters<typeof isStillWanted>) {
+    clock.now += delays.shift() ?? 0;
+    return isStillWanted.apply(this, query);
+  });
+
+  await newProcess().run();
+
+  assert.equal(downloads.length, 2);
+  assert.ok(downloads[1].at - downloads[0].at >= 5_000);
 });
 
 test('a photo that fails is counted by its reason and tried again after a day', async (t) => {
@@ -366,6 +401,18 @@ test('five busy answers in a row end the turn of the site', async (t) => {
 
   assert.equal(downloads.length, 7);
   assert.deepEqual([roundOf(ONE).refused, roundOf(ONE).stopped], [{ busy: 6 }, 'busy']);
+});
+
+test('another refusal between busy answers starts their count again', async (t) => {
+  const { permit, collectPage, newProcess, downloads, site, roundOf } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['1', '2', '3', '4', '5', '6', '7', '8']);
+  site.statusOf = (url) => (url.endsWith('/4.jpg') ? 404 : 503);
+
+  await newProcess().run();
+
+  assert.equal(downloads.length, 8);
+  assert.equal(roundOf(ONE).refused.busy, 7);
 });
 
 test('an R2 failure ends the copying of the round, and the photos are tried again later', async (t) => {

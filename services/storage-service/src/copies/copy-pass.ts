@@ -94,19 +94,23 @@ export class CopyPass extends PassLoop {
   }
 
   private async copy(host: string, photo: PhotoToCopy, searches: string[], round: CopyRound): Promise<void> {
-    await this.takeTurn(host);
+    await this.waitForTurn(host);
     if (!this.canCopy(photo, round)) return;
-    if (!(await this.parts.store.isStillWanted(photo, this.stillPermitted(searches)))) {
-      return round.addUnwanted(photo.site);
-    }
+    if (!(await this.isStillWanted(photo, searches))) return round.addUnwanted(photo.site);
 
+    this.nextTurns.set(host, this.now().getTime() + this.settings.paceMs);
     const downloaded = await this.parts.download(photo.url, photo.site);
     if ('refused' in downloaded) return this.refuse(photo, downloaded.refused, round);
     this.busyInARow.delete(photo.site);
 
     const files = await this.oneAtATime(() => makeCopies(downloaded, this.settings.images));
     if ('refused' in files) return this.refuse(photo, files.refused, round);
+    if (!(await this.isStillWanted(photo, searches))) return round.addUnwanted(photo.site);
     await this.keep(photo, files, round);
+  }
+
+  private isStillWanted(photo: PhotoToCopy, searches: string[]): Promise<boolean> {
+    return this.parts.store.isStillWanted(photo, this.stillPermitted(searches));
   }
 
   private async keep(photo: PhotoToCopy, files: CopyFile[], round: CopyRound): Promise<void> {
@@ -126,23 +130,21 @@ export class CopyPass extends PassLoop {
     round.addRefused(photo.site, reason);
     if (SITE_REFUSALS.includes(reason)) {
       round.stopSite(photo.site, reason);
-      return store.pauseSite(photo.site, this.today(), nextTryAt);
+      await store.pauseSite(photo.site, this.today(), nextTryAt);
     }
-    if (reason === BUSY && this.countBusy(photo.site) >= this.settings.maxBusyInARow) round.stopSite(photo.site, reason);
+    if (this.countBusy(photo.site, reason) >= this.settings.maxBusyInARow) round.stopSite(photo.site, reason);
     await store.saveFailure(photo, reason, nextTryAt);
   }
 
-  private countBusy(site: string): number {
-    const count = (this.busyInARow.get(site) ?? 0) + 1;
+  private countBusy(site: string, reason: string): number {
+    const count = reason === BUSY ? (this.busyInARow.get(site) ?? 0) + 1 : 0;
     this.busyInARow.set(site, count);
     return count;
   }
 
-  private async takeTurn(host: string): Promise<void> {
+  private async waitForTurn(host: string): Promise<void> {
     const now = this.now().getTime();
-    const turn = Math.max(now, this.nextTurns.get(host) ?? now);
-    this.nextTurns.set(host, turn + this.settings.paceMs);
-    await this.wait(turn - now);
+    await this.wait(Math.max(0, (this.nextTurns.get(host) ?? now) - now));
   }
 
   private oneAtATime<Result>(work: () => Promise<Result>): Promise<Result> {

@@ -61,6 +61,15 @@ test('a photo that has a copy or was taken down does not wait', () => {
   );
 });
 
+test('a photo that failed before goes after the photos that have not been tried', () => {
+  const photos = [photo('one', 'a', 'failed', 1), photo('one', 'a', 'second', 2), photo('one', 'a', 'third', 3)];
+
+  assert.deepEqual(plan({ photos, failures: [{ site: 'one', key: 'failed', nextTryAt: BEFORE }] }), {
+    order: { 'photos.example.test': ['second', 'third', 'failed'] },
+    waiting: { one: 3 },
+  });
+});
+
 test('a photo that failed and a site that refused wait for their next try', () => {
   const photos = [photo('one', 'a', 'failed'), photo('one', 'a', 'due', 2), photo('two', 'b', 'refused'), photo('three', 'c', 'again')];
 
