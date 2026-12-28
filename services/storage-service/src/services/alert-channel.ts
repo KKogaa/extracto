@@ -23,8 +23,12 @@ export class TelegramAlertChannel implements AlertChannel {
     private readonly request: typeof fetch = fetch,
   ) {}
 
-  async send(alert: RunAlert): Promise<void> {
-    const response = await this.post(messageOf(alert));
+  send(alert: RunAlert): Promise<void> {
+    return this.sendText(messageOf(alert));
+  }
+
+  async sendText(text: string): Promise<void> {
+    const response = await this.post(text);
     if (!response.ok) throw sendError(`TelegramHttp${response.status}`);
   }
 
@@ -52,6 +56,21 @@ export function createAlertChannel(settings: TelegramSettings, request?: typeof 
     async send(alert) {
       await log.send(alert);
       await telegram.send(alert);
+    },
+  };
+}
+
+export interface OperatorNotice {
+  send(text: string): Promise<void>;
+}
+
+export function createOperatorNotice(settings: TelegramSettings, request?: typeof fetch): OperatorNotice {
+  const isSet = settings.botToken && settings.chatId;
+  const telegram = isSet ? new TelegramAlertChannel(settings, request) : undefined;
+  return {
+    async send(text) {
+      console.log(JSON.stringify({ event: 'operator_notice', text }));
+      await telegram?.sendText(text);
     },
   };
 }

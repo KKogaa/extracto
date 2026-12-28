@@ -57,6 +57,37 @@ export const CONFIG = {
       'roomver.com': ['www.roomver.com'],
     } as Record<string, string[]>,
   },
+  photoCopies: {
+    r2: {
+      endpoint: process.env.PHOTO_COPIES_R2_ENDPOINT || '',
+      bucket: process.env.PHOTO_COPIES_R2_BUCKET || '',
+      accessKeyId: process.env.PHOTO_COPIES_R2_ACCESS_KEY_ID || '',
+      secretAccessKey: process.env.PHOTO_COPIES_R2_SECRET_ACCESS_KEY || '',
+      timeoutMs: 30_000,
+    },
+    download: {
+      timeoutMs: 5_000,
+      maxBytes: 5_000_000,
+    },
+    images: {
+      maxSide: 8_192,
+      maxPixels: 40_000_000,
+      sizes: [
+        { width: 320, maxBytes: 60_000 },
+        { width: 640, maxBytes: 60_000 },
+        { width: 960, maxBytes: 150_000 },
+      ],
+      qualities: [70, 50, 30, 15],
+      fullQuality: 80,
+    },
+    passIntervalMs: 30 * 60 * 1000,
+    paceMs: 5_000,
+    retryAfterMs: 24 * 60 * 60 * 1000,
+    maxBusyInARow: 5,
+    maxStoredBytes: 9_000_000_000,
+    abandonedAfterMs: 60 * 60 * 1000,
+    shutdownWaitMs: 25_000,
+  },
   telegramAlert: {
     apiUrl: 'https://api.telegram.org',
     botToken: process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN || '',

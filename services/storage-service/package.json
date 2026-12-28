@@ -22,10 +22,12 @@
   "license": "MIT",
   "dependencies": {
     "@libsql/client": "0.18.0",
+    "aws4fetch": "1.0.20",
     "bullmq": "^5.28.2",
     "cheerio": "^1.1.2",
     "dotenv": "^16.4.7",
-    "mongodb": "^7.10.1"
+    "mongodb": "^7.10.1",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

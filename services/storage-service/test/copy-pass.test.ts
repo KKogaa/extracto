@@ -1,0 +1,429 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import sharp from 'sharp';
+import { CONFIG } from '../src/config';
+import { CopyPass, type CopyPassSettings } from '../src/copies/copy-pass';
+import { downloadPhoto } from '../src/copies/download-photo';
+import { R2Bucket } from '../src/copies/r2-bucket';
+import { photoCopyDates, photoDates, permittedDates } from '../src/permissions/permitted-dates';
+import { normalizeListings } from '../src/services/listing-normalizer';
+import { createTursoClient } from '../src/turso/client';
+import { TursoCollectionStore } from '../src/turso/collection-store';
+import { TursoCopyStore } from '../src/turso/copy-store';
+import { TursoHomeStore } from '../src/turso/home-store';
+import { migrate } from '../src/turso/migrate';
+import { MIGRATIONS } from '../src/turso/migrations';
+import { TursoPermissionStore } from '../src/turso/permission-store';
+import { TursoPhotoStore } from '../src/turso/photo-store';
+import type { ListingKey } from '../src/types/real-estate.types';
+import { startFakeR2 } from './fake-r2';
+
+const ONE = 'one.example.test';
+const TWO = 'two.example.test';
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const FILES = ['320.webp', '640.webp', '960.webp', 'full'];
+const HOSTS: Record<string, string[]> = { [ONE]: ['photos-one.example.test'], [TWO]: ['photos-two.example.test'] };
+
+const day = (offset: number) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
+const recordOf = (source: string) => ({
+  source,
+  collect: ['/rentals'],
+  startDate: day(-30),
+  endDate: day(30),
+  photos: true,
+  photoCopies: true,
+});
+const searchOf = (site: string) => `https://${site}/rentals`;
+const urlOf = (site: string, key: string) => `https://${HOSTS[site][0]}/${key}.jpg`;
+
+async function setUp(t: TestContext, databaseFile?: string) {
+  const lines: string[] = [];
+  const keep = (...parts: unknown[]) => void lines.push(parts.map(String).join(' '));
+  t.mock.method(console, 'log', keep);
+  t.mock.method(console, 'error', keep);
+
+  const folder = mkdtempSync(join(tmpdir(), 'copy-pass-'));
+  const recordsPath = join(folder, 'permissions.json');
+  const url = databaseFile ? `file:${join(folder, databaseFile)}` : ':memory:';
+  const connect = () => {
+    const connection = createTursoClient({ url, authToken: '' });
+    t.after(() => connection.close());
+    return connection;
+  };
+  const client = connect();
+  t.after(() => rmSync(folder, { recursive: true }));
+  await migrate(client, MIGRATIONS);
+
+  const permit = async (...sites: string[]) => {
+    const records = sites.map(recordOf);
+    const searches = [ONE, TWO].map(searchOf);
+    writeFileSync(recordsPath, JSON.stringify(records));
+    await new TursoPermissionStore(client).replace(
+      permittedDates(records, searches),
+      photoDates(records, searches),
+      photoCopyDates(records, searches),
+    );
+  };
+
+  const clock = { now: Date.now() };
+  const r2 = await startFakeR2(t);
+  const picture = await sharp({ create: { width: 50, height: 40, channels: 3, background: 'teal' } }).jpeg().toBuffer();
+  const site = { statusOf: (_url: string) => 200 };
+  const downloads: { url: string; at: number }[] = [];
+  const request: typeof fetch = async (address) => {
+    downloads.push({ url: String(address), at: clock.now });
+    return new Response(new Uint8Array(picture), { status: site.statusOf(String(address)) });
+  };
+  const notices: string[] = [];
+
+  const newProcess = (settings: Partial<CopyPassSettings> = {}) => {
+    return new CopyPass(
+      {
+        store: new TursoCopyStore(databaseFile ? connect() : client),
+        bucket: new R2Bucket(r2.settings),
+        download: (address, name) => downloadPhoto(address, HOSTS[name], CONFIG.photoCopies.download, request),
+        notice: { send: async (text) => void notices.push(text) },
+        recordsPath,
+        now: () => new Date(clock.now),
+        wait: async (ms) => void (clock.now += ms),
+      },
+      { ...CONFIG.photoCopies, ...settings },
+    );
+  };
+
+  const homes = new TursoHomeStore(client);
+  const collections = new TursoCollectionStore(client, CONFIG.collections);
+  const photos = new TursoPhotoStore(client);
+  const collectPage = async (name: string, keys: string[], minutesLater = 0, problem: string | null = null) => {
+    const observedAt = new Date(clock.now + minutesLater * 60_000);
+    const startedAt = observedAt.toISOString();
+    const listing: ListingKey = [name, 'home', 'rent'];
+    const price = { amount: 1500, currency: 'PEN' };
+    const advert = { listingId: 'home', operation: 'rent', domain: name, url: `https://${name}/home`, propertyType: 'apartment', rentalUnit: 'whole_home', price };
+    const listings = problem === null ? [listing] : [];
+    if (problem === null) await homes.saveListings(normalizeListings([advert]).listings, observedAt);
+    await collections.recordPage(
+      { search: searchOf(name), startedAt, page: 1, pages: 1 },
+      { problem, listings, unread: [], hasNextPage: false },
+      observedAt,
+      { hasNextPages: false, isRefused: false },
+    );
+    const found = keys.map((key) => ({ key, url: urlOf(name, key) }));
+    if (problem === null) await photos.save([{ listing, photos: found }], observedAt, () => true);
+  };
+
+  const rows = async (sql: string) => (await client.execute(sql)).rows.map((row) => Object.values({ ...row }));
+  const shown = async () => Object.fromEntries(await rows('SELECT url, copy_id FROM encaja_home_photos_v1 ORDER BY url'));
+  const states = async () => (await rows('SELECT state FROM photo_copies ORDER BY changed_at, state')).flat();
+  const roundOf = (name: string) =>
+    lines.filter((line) => line.includes('"photo_copies"') && line.includes(name)).map((line) => JSON.parse(line)).at(-1);
+  return { permit, clock, r2, site, downloads, notices, newProcess, collectPage, client, rows, shown, states, lines, roundOf, recordsPath };
+}
+
+test('each permitted photo is downloaded once, stored as four files, and shown to encaja by its copy', async (t) => {
+  const { permit, collectPage, newProcess, r2, downloads, shown, rows, roundOf } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  assert.deepEqual(await shown(), { [urlOf(ONE, 'front')]: null, [urlOf(ONE, 'kitchen')]: null });
+
+  await newProcess().run();
+
+  const ids = Object.values(await shown()).map(String);
+  assert.equal(new Set(ids).size, 2);
+  assert.deepEqual(ids.filter((id) => !/^[0-9a-f]{32}$/.test(id)), []);
+  assert.deepEqual(downloads.map(({ url }) => url), [urlOf(ONE, 'front'), urlOf(ONE, 'kitchen')]);
+  assert.deepEqual(
+    [...r2.objects.keys()].sort(),
+    ids.flatMap((id) => FILES.map((file) => `/invented-bucket/${id}/${file}`)).sort(),
+  );
+  const stored = [...r2.objects.values()].reduce((total, { bytes }) => total + bytes.length, 0);
+  assert.deepEqual(await rows('SELECT sum(bytes) FROM photo_copies'), [[stored]]);
+  assert.deepEqual(roundOf(ONE), { event: 'photo_copies', site: ONE, copied: 2, waiting: 0, refused: {} });
+});
+
+test('a later run, a restart or a new deploy never downloads or uploads a copied photo again', async (t) => {
+  const { permit, collectPage, newProcess, r2, downloads, shown, clock } = await setUp(t, 'turso.db');
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  const firstProcess = newProcess();
+  await firstProcess.run();
+  const copies = await shown();
+  const uploads = r2.requests.length;
+
+  await firstProcess.run();
+  await firstProcess.stop();
+  clock.now += 2 * DAY_MS;
+  await newProcess().run();
+
+  assert.equal(downloads.length, 2);
+  assert.equal(r2.requests.length, uploads);
+  assert.deepEqual(await shown(), copies);
+});
+
+test('a new collection that rewrites the photos of a listing keeps the same copy_id', async (t) => {
+  const { permit, collectPage, newProcess, downloads, shown } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  const before = await shown();
+
+  await collectPage(ONE, ['kitchen', 'patio', 'front'], 10);
+  await newProcess().run();
+
+  const { [urlOf(ONE, 'patio')]: added, ...kept } = await shown();
+  assert.deepEqual(kept, before);
+  assert.match(String(added), /^[0-9a-f]{32}$/);
+  assert.deepEqual(downloads.map(({ url }) => url).slice(2), [urlOf(ONE, 'patio')]);
+});
+
+test('a failed collection leaves every copy and reference as it was, and deletes nothing', async (t) => {
+  const { permit, collectPage, newProcess, r2, rows, shown } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  const everything = async () => ({
+    shown: await shown(),
+    copies: await rows('SELECT * FROM photo_copies ORDER BY copy_id'),
+    photos: await rows('SELECT * FROM listing_photos ORDER BY position'),
+    files: [...r2.objects.keys()],
+  });
+  const before = await everything();
+
+  for (const minutesLater of [10, 20, 30]) await collectPage(ONE, [], minutesLater, 'HTTP status 403');
+  await newProcess().run();
+
+  assert.deepEqual((await rows("SELECT count(*) FROM collections WHERE reason = 'page 1: HTTP status 403'")).flat(), [3]);
+  assert.deepEqual(await everything(), before);
+  assert.deepEqual([...new Set(r2.requests.map(({ method }) => method))], ['PUT']);
+});
+
+for (const file of FILES) {
+  test(`copy_id is shown only after all four files are stored: a failure on ${file} shows none`, async (t) => {
+    const { permit, collectPage, newProcess, r2, rows, shown, states } = await setUp(t);
+    await permit(ONE);
+    await collectPage(ONE, ['front']);
+    r2.answers.statusOf = (path) => (path.endsWith(`/${file}`) ? 500 : 200);
+
+    await assert.rejects(newProcess().run(), { name: 'R2Http500' });
+    assert.deepEqual(await shown(), { [urlOf(ONE, 'front')]: null });
+    assert.deepEqual(await states(), ['uploading']);
+    assert.deepEqual(await rows('SELECT * FROM photo_copy_failures'), []);
+
+    r2.answers.statusOf = () => 200;
+    await newProcess().run();
+    assert.match(String((await shown())[urlOf(ONE, 'front')]), /^[0-9a-f]{32}$/);
+  });
+}
+
+test('copy_id is not shown while the files are being stored', async (t) => {
+  const { permit, collectPage, newProcess, r2, shown } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  const during: Promise<unknown>[] = [];
+  r2.answers.statusOf = () => {
+    during.push(shown());
+    return 200;
+  };
+
+  await newProcess().run();
+
+  assert.deepEqual(await Promise.all(during.slice(0, 3)), Array(3).fill({ [urlOf(ONE, 'front')]: null }));
+});
+
+test('an upload abandoned for over an hour is left to be deleted, and the photo is copied anew', async (t) => {
+  const { permit, collectPage, newProcess, r2, clock, states } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  r2.answers.statusOf = () => 500;
+  await assert.rejects(newProcess().run());
+  r2.answers.statusOf = () => 200;
+
+  clock.now += HOUR_MS + 1;
+  await newProcess().run();
+
+  assert.deepEqual((await states()).sort(), ['copied', 'deleting']);
+});
+
+test('without a permission for copies nothing is requested or stored, and the photo is shown as before', async (t) => {
+  const { permit, collectPage, newProcess, downloads, r2, rows, shown, recordsPath } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  await collectPage(TWO, ['patio']);
+
+  writeFileSync(recordsPath, JSON.stringify([{ ...recordOf(ONE), photoCopies: false }]));
+  await newProcess().run();
+  assert.deepEqual([downloads, r2.requests], [[], []]);
+
+  await permit(ONE);
+  await newProcess().run();
+  assert.deepEqual(downloads.map(({ url }) => url), [urlOf(ONE, 'front')]);
+  assert.deepEqual(await rows('SELECT DISTINCT domain FROM photo_copies'), [[ONE]]);
+  assert.deepEqual(Object.keys(await shown()), [urlOf(ONE, 'front')]);
+});
+
+test('a permission withdrawn during a round stops it before the next download', async (t) => {
+  const { permit, collectPage, newProcess, downloads, site, recordsPath, roundOf } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  site.statusOf = () => {
+    writeFileSync(recordsPath, '[]');
+    return 200;
+  };
+
+  await newProcess().run();
+
+  assert.equal(downloads.length, 1);
+  assert.equal(roundOf(ONE).copied, 1);
+});
+
+for (const status of [403, 429]) {
+  test(`a ${status} stops that site for a day, says why, and the other site goes on`, async (t) => {
+    const { permit, collectPage, newProcess, downloads, site, clock, roundOf } = await setUp(t);
+    await permit(ONE, TWO);
+    await collectPage(ONE, ['front', 'kitchen']);
+    await collectPage(TWO, ['patio', 'garden']);
+    site.statusOf = (url) => (url.includes('photos-one') ? status : 200);
+
+    await newProcess().run();
+    clock.now += HOUR_MS;
+    await newProcess().run();
+
+    assert.deepEqual(downloads.filter(({ url }) => url.includes('photos-one')).map(({ url }) => url), [urlOf(ONE, 'front')]);
+    assert.equal(downloads.length, 3);
+    site.statusOf = () => 200;
+    clock.now += DAY_MS;
+    await newProcess().run();
+    assert.equal(downloads.length, 5);
+    assert.deepEqual(roundOf(ONE), { event: 'photo_copies', site: ONE, copied: 2, waiting: 0, refused: {} });
+  });
+}
+
+test('a refusing site is named with its reason at the end of the round', async (t) => {
+  const { permit, collectPage, newProcess, site, roundOf } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  site.statusOf = () => 403;
+
+  await newProcess().run();
+
+  assert.deepEqual(roundOf(ONE), {
+    event: 'photo_copies',
+    site: ONE,
+    copied: 0,
+    waiting: 2,
+    refused: { 'status 403': 1 },
+    stopped: 'status 403',
+  });
+});
+
+test('an image host is asked at most once every five seconds, also in the next round', async (t) => {
+  const { permit, collectPage, newProcess, downloads } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen', 'patio']);
+  const pass = newProcess();
+  await pass.run();
+  await collectPage(ONE, ['garden'], 1);
+  await pass.run();
+
+  const pauses = downloads.slice(1).map(({ at }, index) => at - downloads[index].at);
+  assert.equal(downloads.length, 4);
+  assert.deepEqual(pauses.filter((pause) => pause < 5_000), []);
+});
+
+test('a photo that fails is counted by its reason and tried again after a day', async (t) => {
+  const { permit, collectPage, newProcess, downloads, site, clock, rows, roundOf } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  site.statusOf = (url) => (url.includes('front') ? 404 : 200);
+
+  await newProcess().run();
+  assert.deepEqual(roundOf(ONE), { event: 'photo_copies', site: ONE, copied: 1, waiting: 1, refused: { 'status 404': 1 } });
+  clock.now += 23 * HOUR_MS;
+  await newProcess().run();
+  assert.equal(downloads.length, 2);
+
+  clock.now += 2 * HOUR_MS;
+  await newProcess().run();
+  assert.deepEqual(await rows('SELECT photo_key, tries, reason FROM photo_copy_failures'), [['front', 2, 'status 404']]);
+
+  site.statusOf = () => 200;
+  clock.now += DAY_MS;
+  await newProcess().run();
+  assert.deepEqual(await rows('SELECT * FROM photo_copy_failures'), []);
+});
+
+test('five busy answers in a row end the turn of the site', async (t) => {
+  const { permit, collectPage, newProcess, downloads, site, roundOf } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['1', '2', '3', '4', '5', '6', '7', '8']);
+  site.statusOf = (url) => (url.endsWith('/2.jpg') ? 200 : 503);
+
+  await newProcess().run();
+
+  assert.equal(downloads.length, 7);
+  assert.deepEqual([roundOf(ONE).refused, roundOf(ONE).stopped], [{ busy: 6 }, 'busy']);
+});
+
+test('an R2 failure ends the copying of the round, and the photos are tried again later', async (t) => {
+  const { permit, collectPage, newProcess, downloads, r2, roundOf } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  r2.answers.statusOf = () => 503;
+
+  await assert.rejects(newProcess().run(), { name: 'R2Http503' });
+  assert.equal(downloads.length, 1);
+  assert.deepEqual(roundOf(ONE), { event: 'photo_copies', site: ONE, copied: 0, waiting: 2, refused: {} });
+
+  r2.answers.statusOf = () => 200;
+  await newProcess().run();
+  assert.equal(roundOf(ONE).copied, 2);
+});
+
+test('at the storage limit the copying stops and the operator is told once a day', async (t) => {
+  const { permit, collectPage, newProcess, downloads, notices, clock } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  const pass = newProcess({ maxStoredBytes: 1 });
+
+  await pass.run();
+  await pass.run();
+  assert.equal(downloads.length, 1);
+  assert.equal(notices.length, 1);
+
+  clock.now += DAY_MS;
+  await pass.run();
+  assert.equal(notices.length, 2);
+});
+
+test('a round ends when the next one is due', async (t) => {
+  const { permit, collectPage, newProcess, downloads } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen', 'patio', 'garden']);
+
+  await newProcess({ passIntervalMs: 10_000 }).run();
+
+  assert.equal(downloads.length, 2);
+});
+
+test('the log never has an address, a photo or a file name', async (t) => {
+  const { permit, collectPage, newProcess, site, r2, shown, lines } = await setUp(t);
+  await permit(ONE, TWO);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await collectPage(TWO, ['patio']);
+  site.statusOf = (url) => (url.includes('kitchen') ? 404 : 200);
+  await newProcess().run();
+  await collectPage(ONE, ['front', 'garden'], 1);
+  r2.answers.statusOf = () => 500;
+  const pass = newProcess();
+  pass.request();
+  await pass.run().catch(() => undefined);
+
+  const ids = Object.values(await shown()).filter((id) => id !== null);
+  const secrets = ['front', 'kitchen', 'patio', 'garden', 'https://photos', '127.0.0.1', 'invented', ...ids.map(String)];
+  assert.ok(lines.some((line) => line.includes('R2Http500')));
+  assert.deepEqual(lines.filter((line) => secrets.some((secret) => line.includes(secret))), []);
+});

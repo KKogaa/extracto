@@ -30,7 +30,7 @@ export abstract class PassLoop {
 
   protected abstract pass(): Promise<void>;
 
-  protected repeat(): void {
-    this.timer = setInterval(() => this.request(), CONFIG.passes.intervalMs);
+  protected repeat(intervalMs: number = CONFIG.passes.intervalMs): void {
+    this.timer = setInterval(() => this.request(), intervalMs);
   }
 }
