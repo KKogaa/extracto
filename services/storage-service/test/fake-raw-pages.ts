@@ -156,6 +156,8 @@ function matchesReprocess(record: RawPageRecord, filter: ReprocessFilter): boole
   if (!new RegExp(filter.url.$regex, filter.url.$options).test(record.url)) return false;
   if (!filter.state.$in.some((state) => state === record.state)) return false;
   if (record.compressedSize > filter.compressedSize.$lte) return false;
+  if (filter.advert === null && record.advert != null) return false;
+  if (filter.advert !== null && record.advert == null) return false;
   if (filter.parserVersion) {
     return typeof record.parserVersion === 'number' && record.parserVersion < filter.parserVersion.$lt;
   }

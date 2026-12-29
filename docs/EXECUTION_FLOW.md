@@ -50,6 +50,20 @@ end, and otherwise posts the next page to Fetch API. Links are delisted only by
 [complete collections](../services/storage-service/README.md#when-a-link-is-delisted).
 Runs still `open` after 24 hours are closed as `incomplete` by an hourly sweep.
 
+## Advert pages
+
+For sites with a plan in `services/storage-service/src/advert-pages/plans/`, `advert-page-loop.ts`
+checks every minute whether the site is `proving` or `running`, the raw store has room, and a
+permission record has `"photos": true` covering the site's advert path. When no advert request is
+unanswered and the site is within its pace and daily limit, it records the request in Turso and
+posts one job tagged with `advert: { id, requestedAt }` to Fetch API.
+
+Completed advert jobs are saved to MongoDB and routed by `page-processor.ts` to
+`advert-page.service.ts` (never `job-outcome.service.ts`). Status 401/403/429, a login redirect, a
+challenge/password/captcha mark on an unrecognised page, or three unrecognised pages in a row stop
+the site in Turso until `advert-pages-cli.js start <domain>` is run. Each page logs one
+`advert_page` JSON line with a fixed outcome word and no URL, page text, or raw error message.
+
 ## Log output
 
 ```

@@ -27,6 +27,7 @@ export interface ReprocessFilter {
   url: { $regex: string; $options: 'i' };
   state: { $in: readonly ProcessedState[] };
   compressedSize: { $lte: number };
+  advert: null | { $exists: true; $ne: null };
   parserVersion?: { $lt: number };
 }
 
@@ -57,7 +58,7 @@ export interface RawPageRecord {
   statusCode: number | null;
   collection: CollectionPage | null;
   nextPages?: PageRequest[];
-  advert?: AdvertPage;
+  advert?: AdvertPage | null;
   fetchedAt: Date;
   storedAt: Date;
   compressedSize: number;
@@ -123,7 +124,7 @@ export interface RawPageDatabase {
   }): Promise<unknown>;
 }
 
-export type WaitingPage = { job: StoredJob } & (
+export type WaitingPage = { job: StoredJob; compressedSize?: number } & (
   | { kind: 'readable'; result: FetchResult }
   | { kind: 'unreadable'; reason: string; statusCode?: number }
 );
@@ -258,7 +259,10 @@ export class RawPageStore {
     );
     for (const { _id } of ids) {
       const record = await this.withinDeadline('read', () => this.pages.findOne({ _id }));
-      if (record) yield await toWaitingPage(record);
+      if (record) {
+        const page = await toWaitingPage(record);
+        yield { ...page, compressedSize: record.compressedSize };
+      }
     }
   }
 
@@ -273,12 +277,22 @@ export class RawPageStore {
     await this.withinDeadline('outcome', () => this.pages.updateOne({ _id: jobId }, { $set: outcome }));
   }
 
-  async previewReprocess(site: string, currentVersion: number, all: boolean): Promise<ReprocessCount[]> {
-    return this.countForReprocess(this.reprocessFilter(site, currentVersion, all));
+  async previewReprocess(
+    site: string,
+    currentVersion: number,
+    all: boolean,
+    options: { advert?: boolean } = {}
+  ): Promise<ReprocessCount[]> {
+    return this.countForReprocess(this.reprocessFilter(site, currentVersion, all, options.advert));
   }
 
-  async markForReprocess(site: string, currentVersion: number, all: boolean): Promise<ReprocessResult> {
-    const filter = this.reprocessFilter(site, currentVersion, all);
+  async markForReprocess(
+    site: string,
+    currentVersion: number,
+    all: boolean,
+    options: { advert?: boolean } = {}
+  ): Promise<ReprocessResult> {
+    const filter = this.reprocessFilter(site, currentVersion, all, options.advert);
     const counts = await this.countForReprocess(filter);
     if (counts.length === 0) return { counts, marked: 0 };
 
@@ -305,11 +319,12 @@ export class RawPageStore {
     return rows.map(readCountRow).sort(byStateAndVersion);
   }
 
-  private reprocessFilter(site: string, currentVersion: number, all: boolean): ReprocessFilter {
+  private reprocessFilter(site: string, currentVersion: number, all: boolean, advert = false): ReprocessFilter {
     return {
       url: { $regex: siteUrlPattern(site), $options: 'i' },
       state: { $in: PROCESSED_STATES },
       compressedSize: { $lte: this.limits.maxContentBytes },
+      advert: advert ? { $exists: true, $ne: null } : null,
       ...(all ? {} : { parserVersion: { $lt: currentVersion } }),
     };
   }

@@ -1,3 +1,4 @@
+import { ADVERT_PLANS } from './advert-pages/plans';
 import { createRawPageStore, type MongoConfig } from './raw-pages/client';
 import type { RawPageStore, ReprocessCount } from './raw-pages/raw-page-store';
 import { ProductExtractorService } from './services/product-extractor.service';
@@ -9,6 +10,7 @@ interface ReprocessArgs {
   site: string;
   all: boolean;
   dryRun: boolean;
+  advert: boolean;
 }
 
 export function knownSiteVersions(): ReadonlyMap<string, number> {
@@ -18,28 +20,39 @@ export function knownSiteVersions(): ReadonlyMap<string, number> {
   ]);
 }
 
+export function knownAdvertVersions(): ReadonlyMap<string, number> {
+  return new Map(ADVERT_PLANS.map((plan) => [plan.domain, plan.reader.version]));
+}
+
 export async function runReprocessCli(
   args: string[],
   mongodb: MongoConfig,
   openStore: (config: MongoConfig) => ReprocessStore = createRawPageStore,
   log: (line: string) => void = console.log,
   sites: ReadonlyMap<string, number> = knownSiteVersions(),
+  advertSites: ReadonlyMap<string, number> = knownAdvertVersions(),
 ): Promise<void> {
-  const { site, all, dryRun } = parseArgs(args);
-  const currentVersion = sites.get(site);
+  const { site, all, dryRun, advert } = parseArgs(args);
+  const versions = advert ? advertSites : sites;
+  const currentVersion = versions.get(site);
   if (currentVersion === undefined) {
-    throw new Error(`Unknown site: ${site}. Known sites: ${[...sites.keys()].sort().join(', ')}`);
+    throw new Error(`Unknown site: ${site}. Known sites: ${[...versions.keys()].sort().join(', ')}`);
   }
 
   const store = openStore(mongodb);
   try {
     if (dryRun) {
-      const counts = await store.previewReprocess(site, currentVersion, all);
+      const counts = await store.previewReprocess(site, currentVersion, all, advert ? { advert: true } : undefined);
       logSummary(site, currentVersion, counts, true, 0, log);
       return;
     }
 
-    const { counts, marked } = await store.markForReprocess(site, currentVersion, all);
+    const { counts, marked } = await store.markForReprocess(
+      site,
+      currentVersion,
+      all,
+      advert ? { advert: true } : undefined,
+    );
     logSummary(site, currentVersion, counts, false, marked, log);
   } finally {
     await store.close();
@@ -50,18 +63,20 @@ function parseArgs(args: string[]): ReprocessArgs {
   let site: string | undefined;
   let all = false;
   let dryRun = false;
+  let advert = false;
 
   for (const arg of args) {
     if (arg === '--all') all = true;
     else if (arg === '--dry-run') dryRun = true;
+    else if (arg === '--advert') advert = true;
     else if (arg.startsWith('--')) throw new Error(`Unknown option: ${arg}`);
     else if (site !== undefined) {
-      throw new Error('Pass one site at a time: npm run reprocess -- <site> [--all] [--dry-run]');
+      throw new Error('Pass one site at a time: npm run reprocess -- <site> [--all] [--dry-run] [--advert]');
     } else site = arg.toLowerCase();
   }
 
-  if (!site) throw new Error('Usage: npm run reprocess -- <site> [--all] [--dry-run]');
-  return { site, all, dryRun };
+  if (!site) throw new Error('Usage: npm run reprocess -- <site> [--all] [--dry-run] [--advert]');
+  return { site, all, dryRun, advert };
 }
 
 function logSummary(

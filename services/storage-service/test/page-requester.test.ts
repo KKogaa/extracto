@@ -88,3 +88,17 @@ test('throws on a 5xx answer or timeout', async (t) => {
   });
   await assert.rejects(timeout.requester.request([page(2)]), /timed out/);
 });
+
+test('requestAdvert posts url, actions, and advert without collection', async (t) => {
+  const { requester, calls } = setUp(t);
+  const advert = { id: '42', requestedAt: STARTED_AT };
+  const actions = [{ type: 'navigate', url: '{{url}}' }];
+
+  assert.equal(await requester.requestAdvert('https://www.roomver.com/aquilerhabitaciones/42', actions, advert), null);
+  assert.deepEqual(calls, [
+    {
+      url: 'http://fetch-api.test:3000/fetch',
+      body: { url: 'https://www.roomver.com/aquilerhabitaciones/42', actions, advert },
+    },
+  ]);
+});

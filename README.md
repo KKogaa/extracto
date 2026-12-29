@@ -46,6 +46,9 @@ monorepo under `services/`.
    returns HTML + extracted data.
 4. **Storage Service** saves each finished job's raw page in MongoDB, then picks product or
    property extraction from the URL's domain, cleans the records and stores only those in Turso.
+   For sites with an advert plan whose record allows photos on their advert path (starting with
+   `roomver.com` under `/aquilerhabitaciones`), it also requests each new or changed advert page
+   once at a configured pace and daily limit.
 
 ### Job outcomes
 

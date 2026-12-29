@@ -573,6 +573,36 @@ done
 It reads the 20 newest pages of the site; `--pages N` changes that. It prints counts and the names of
 tags, classes, attributes and JSON-LD keys, never an address or page text.
 
+## Advert pages
+
+For sites that have an advert plan (currently `roomver.com`), `storage-service` opens each new or
+changed advert page once, slowly and only when a permission record has `"photos": true` and covers
+its advert path (for Roomver, `/aquilerhabitaciones`). A new site starts in `proving`, opens at most
+`firstBatch` (5) pages, and writes no photos until a human runs `start`.
+
+```bash
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/advert-pages-cli.js survey roomver.com
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/advert-pages-cli.js status roomver.com
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/advert-pages-cli.js start roomver.com
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/advert-pages-cli.js stop roomver.com
+```
+
+- `survey`: prints only safe tag/class names, image hosts, size forms, compressed page sizes, and
+  login/captcha/challenge marks — never text, links, or tokens.
+- `status`: prints site state/reason, opened today, read/waiting/failed counts, and photos per
+  advert. While `proving`, it runs the current reader on the stored pages.
+- `start`: sets the site to `running` and marks its stored advert pages for reprocessing so the
+  first batch is not opened again.
+- `stop`: pauses advert requests for the site until `start` is run. Run `stop` before rolling back
+  past this release.
+
+To reprocess stored advert pages separately from search pages:
+
+```bash
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/reprocess-cli.js roomver.com --advert --dry-run
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/reprocess-cli.js roomver.com --advert
+```
+
 - `Cards with street-like text`: cards with `Av.`, `Calle`, `Jr.`, `Mz` or similar.
 - `Card places`: where in the card that text is. An element of its own (for example a location line)
   can be read by the parser. A title, a description or an `@alt` or `@title` attribute is not taken as
