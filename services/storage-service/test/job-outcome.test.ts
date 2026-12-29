@@ -638,3 +638,28 @@ test('a page without structured projects ends as needs_review and as a failed pa
     [['no projects in the structured data of the page', []]],
   );
 });
+
+test('notes advert card hashes after recordFetched and never on recordReprocessed', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const recorded: { site: string; count: number; parserVersion: number }[] = [];
+  const outcomes = new JobOutcomeService(
+    { saveProducts: async () => 0, correctProducts: async () => 0 },
+    { saveListings: async (rows) => rows.length, correctListings: async (rows) => rows.length },
+    { recordPage: async () => false, closeUnaccepted: async () => {} },
+    { request: async () => null },
+    { saveFetched: async () => {}, saveReprocessed: async () => {} },
+    { saveProjects: async () => 0 },
+    async (site, listings, _galleries, parserVersion) => {
+      recorded.push({ site, count: listings.length, parserVersion });
+    },
+  );
+  const result = { jobId: 'job', url: SEARCH, html: CARDS, fetchedAt: new Date(FETCHED_AT) };
+
+  await outcomes.recordFetched(result, COLLECTION);
+  await outcomes.recordReprocessed(result, COLLECTION);
+
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0].site, 'urbania.pe');
+  assert.ok(recorded[0].count > 0);
+  assert.ok(recorded[0].parserVersion > 0);
+});

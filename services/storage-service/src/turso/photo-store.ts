@@ -21,6 +21,7 @@ interface StoredOffer {
   domain: string;
   storedId: string;
   photos: DatedPhoto[];
+  fromAdvert: boolean;
 }
 
 const WHOLE_LISTING = '';
@@ -69,9 +70,34 @@ export class TursoPhotoStore {
     });
   }
 
+  saveAdvert(
+    domain: string,
+    advertId: string,
+    photos: Photo[],
+    readAt: Date,
+    isAllowed: () => boolean
+  ): Promise<boolean> {
+    return this.inOrder(async () => {
+      if (!isAllowed()) return false;
+      if (photos.length === 0) return true;
+      await this.writeAdvert(domain, advertId, photos, readAt.toISOString());
+      return true;
+    });
+  }
+
   purge(today: string): Promise<number> {
     return this.inOrder(async () => {
       const { rowsAffected } = await this.client.execute({ sql: PHOTOS_WITHOUT_PERMISSION, args: [today] });
+      return rowsAffected;
+    });
+  }
+
+  purgeAdvert(domain: string): Promise<number> {
+    return this.inOrder(async () => {
+      const { rowsAffected } = await this.client.execute({
+        sql: 'DELETE FROM listing_photos WHERE domain = ? AND from_advert = 1',
+        args: [domain],
+      });
       return rowsAffected;
     });
   }
@@ -137,7 +163,7 @@ export class TursoPhotoStore {
     const [stored, takedowns] = await this.client.batch(
       [
         {
-          sql: `SELECT domain, listing_id, advert_id, operation, photo_key, listing_photos.url, added_at
+          sql: `SELECT domain, listing_id, advert_id, operation, photo_key, listing_photos.url, added_at, from_advert
             FROM home_sources JOIN homes USING (home_id) LEFT JOIN listing_photos USING (domain, listing_id)
             WHERE home_sources.last_seen_at = ? AND ${LISTED_OFFERS} ORDER BY position`,
           args: [observedAt, listed],
@@ -151,17 +177,52 @@ export class TursoPhotoStore {
 
     const changed = photosOfPage.flatMap(({ listing, photos }) => {
       const offer = offers.get(keyOf(...listing));
-      if (!offer) return [];
+      if (!offer || offer.fromAdvert) return [];
       const kept = withoutTakenDown(offer, photos, takenDown);
       return areSamePhotos(offer.photos, kept) ? [] : [{ ...offer, photos: withDates(kept, offer, observedAt) }];
     });
-    if (changed.length > 0) await this.client.batch(replacePhotos(changed), 'write');
+    if (changed.length > 0) await this.client.batch(replacePhotos(changed, 0), 'write');
+  }
+
+  private async writeAdvert(domain: string, advertId: string, photos: Photo[], readAt: string): Promise<void> {
+    const [lastRead, stored, takedowns] = await this.client.batch(
+      [
+        {
+          sql: 'SELECT read_at FROM advert_pages WHERE domain = ? AND advert_id = ?',
+          args: [domain, advertId],
+        },
+        {
+          sql: `SELECT domain, listing_id, advert_id, operation, photo_key, listing_photos.url, added_at, from_advert
+            FROM home_sources JOIN homes USING (home_id) LEFT JOIN listing_photos USING (domain, listing_id)
+            WHERE domain = ? AND advert_id = ? ORDER BY position`,
+          args: [domain, advertId],
+        },
+        {
+          sql: `SELECT domain, listing_id, photo_key FROM photo_takedowns
+            WHERE (domain, listing_id) IN (SELECT domain, listing_id FROM home_sources WHERE domain = ? AND advert_id = ?)`,
+          args: [domain, advertId],
+        },
+      ],
+      'read',
+    );
+    const previousReadAt = lastRead.rows[0]?.read_at;
+    if (previousReadAt != null && readAt < String(previousReadAt)) return;
+
+    const offers = groupPhotos(stored.rows);
+    const takenDown = new Set(takedowns.rows.map((row) => keyOf(row.domain, row.listing_id, row.photo_key)));
+    const changed = [...offers.values()].flatMap((offer) => {
+      const kept = withoutTakenDown(offer, photos, takenDown);
+      return offer.fromAdvert && areSamePhotos(offer.photos, kept)
+        ? []
+        : [{ ...offer, photos: withDates(kept, offer, readAt) }];
+    });
+    if (changed.length > 0) await this.client.batch(replacePhotos(changed, 1), 'write');
   }
 }
 
-function replacePhotos(changed: StoredOffer[]): InStatement[] {
+function replacePhotos(changed: StoredOffer[], fromAdvert: 0 | 1): InStatement[] {
   const rows = changed.flatMap(({ domain, storedId, photos }) =>
-    photos.map(({ key, url, addedAt }, index) => [domain, storedId, index + 1, key, url, addedAt]),
+    photos.map(({ key, url, addedAt }, index) => [domain, storedId, index + 1, key, url, addedAt, fromAdvert]),
   );
   return [
     {
@@ -170,8 +231,8 @@ function replacePhotos(changed: StoredOffer[]): InStatement[] {
       args: [JSON.stringify(changed.map(({ domain, storedId }) => [domain, storedId]))],
     },
     {
-      sql: `INSERT INTO listing_photos (domain, listing_id, position, photo_key, url, added_at)
-        SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5 FROM json_each(?)
+      sql: `INSERT INTO listing_photos (domain, listing_id, position, photo_key, url, added_at, from_advert)
+        SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6 FROM json_each(?)
         WHERE (value ->> 0, value ->> 1, value ->> 3) NOT IN (${TAKEN_DOWN})
           AND (value ->> 0, value ->> 1, ?) NOT IN (${TAKEN_DOWN})`,
       args: [JSON.stringify(rows), WHOLE_LISTING],
@@ -195,8 +256,10 @@ function groupPhotos(rows: Row[]): Map<string, StoredOffer> {
     const key = keyOf(row.domain, row.advert_id, row.operation);
     const addedAt = row.added_at === null ? null : String(row.added_at);
     const photo = row.photo_key === null ? [] : [{ key: String(row.photo_key), url: String(row.url), addedAt }];
-    const photos = [...(offers.get(key)?.photos ?? []), ...photo];
-    offers.set(key, { domain: String(row.domain), storedId: String(row.listing_id), photos });
+    const current = offers.get(key);
+    const photos = [...(current?.photos ?? []), ...photo];
+    const fromAdvert = Boolean(current?.fromAdvert) || Number(row.from_advert) === 1;
+    offers.set(key, { domain: String(row.domain), storedId: String(row.listing_id), photos, fromAdvert });
   }
   return offers;
 }
