@@ -435,3 +435,43 @@ test('a saved failed job stays waiting when requesting its next page fails, then
   assert.equal(raw.records()[0].state, 'failed');
   assert.deepEqual(received, [nextPages, nextPages]);
 });
+
+test('advert pages route fetched, reprocessed, and failed jobs to advertOutcomes and never call JobOutcomeService', async (t) => {
+  const { outcomes } = silence(t);
+  const raw = fakeCollection();
+  const store = new RawPageStore(raw.pages, raw.database, LIMITS);
+  const advert = { id: 'adv-1', requestedAt: day(1).toISOString() };
+  const secret = 'invented-secret-phone-5550199';
+  const url = `https://roomver.com/aquilerhabitaciones/adv-1?token=${secret}`;
+  let searchCalls = 0;
+
+  const processor = new PageProcessor(
+    store,
+    {
+      recordFetched: async () => { searchCalls++; return COMPLETED; },
+      recordReprocessed: async () => { searchCalls++; return COMPLETED; },
+      recordFailure: async () => { searchCalls++; },
+    },
+    tursoAnswers,
+  );
+  t.after(() => processor.stop());
+
+  await store.save(page('adv-fetched', { url, html: `<p>${secret}</p>` }), undefined, undefined, advert);
+  await store.save(page('adv-repro', { url, html: `<p>${secret}</p>` }), undefined, undefined, advert);
+  await store.recordOutcome('adv-repro', { state: 'completed', reason: null, parserVersion: null });
+  await store.markForReprocess('roomver.com', 1, true);
+  await store.saveFailure({ jobId: 'adv-fail', url, advert }, `boom ${secret}`, 500);
+
+  await processor.run();
+
+  assert.equal(searchCalls, 0);
+  const logged = outcomes();
+  assert.equal(logged.length, 3);
+  for (const entry of logged) {
+    assert.equal(entry.event, 'advert_page');
+    assert.equal(entry.site, 'roomver.com');
+    assert.equal(entry.advertId, 'adv-1');
+    assert.equal(JSON.stringify(entry).includes(secret), false);
+    assert.equal('url' in entry, false);
+  }
+});

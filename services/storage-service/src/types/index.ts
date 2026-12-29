@@ -10,6 +10,11 @@ export interface FetchResult {
   extractedData?: Record<string, any>;
 }
 
+export interface AdvertPage {
+  id: string;
+  requestedAt: string;
+}
+
 export interface CollectionPage {
   search: string;
   startedAt: string;
@@ -27,6 +32,7 @@ export interface PageRequest {
 export interface StoredJob extends Pick<FetchResult, 'jobId' | 'url'> {
   collection?: CollectionPage;
   nextPages?: PageRequest[];
+  advert?: AdvertPage;
 }
 
 export interface ActionResult {

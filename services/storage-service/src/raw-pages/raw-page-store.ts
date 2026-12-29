@@ -1,7 +1,7 @@
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { Binary } from 'mongodb';
-import type { CollectionPage, FetchResult, PageRequest, StoredJob } from '../types';
+import type { AdvertPage, CollectionPage, FetchResult, PageRequest, StoredJob } from '../types';
 
 const PROCESSED_STATES = ['completed', 'needs_review', 'failed'] as const;
 const PENDING_STATES = ['waiting', 'reprocess'] as const;
@@ -57,6 +57,7 @@ export interface RawPageRecord {
   statusCode: number | null;
   collection: CollectionPage | null;
   nextPages?: PageRequest[];
+  advert?: AdvertPage;
   fetchedAt: Date;
   storedAt: Date;
   compressedSize: number;
@@ -86,6 +87,7 @@ export interface NewestFilter {
   url: { $regex: string; $options: 'i' };
   state: { $in: readonly RawPageRecord['state'][] };
   compressedSize: { $lte: number };
+  advert: null | { $exists: true; $ne: null };
 }
 
 export interface RawPageCollection {
@@ -171,7 +173,12 @@ export class RawPageStore {
     return next;
   }
 
-  async save(result: FetchResult, collection?: CollectionPage, nextPages?: PageRequest[]): Promise<void> {
+  async save(
+    result: FetchResult,
+    collection?: CollectionPage,
+    nextPages?: PageRequest[],
+    advert?: AdvertPage
+  ): Promise<void> {
     const { jobId, url, statusCode, fetchedAt, html, extractedData } = result;
     const content = await compress(JSON.stringify({ html, extractedData }));
     const record: RawPageRecord = {
@@ -180,6 +187,7 @@ export class RawPageStore {
       statusCode: statusCode ?? null,
       collection: collection ?? null,
       ...(nextPages && nextPages.length > 0 ? { nextPages } : {}),
+      ...(advert ? { advert } : {}),
       fetchedAt: new Date(fetchedAt),
       storedAt: new Date(),
       compressedSize: content.length,
@@ -202,6 +210,7 @@ export class RawPageStore {
       statusCode: statusCode ?? null,
       collection: job.collection ?? null,
       ...(job.nextPages && job.nextPages.length > 0 ? { nextPages: job.nextPages } : {}),
+      ...(job.advert ? { advert: job.advert } : {}),
       fetchedAt: now,
       storedAt: now,
       compressedSize: this.limits.maxContentBytes + 1,
@@ -236,12 +245,13 @@ export class RawPageStore {
     return record && toWaitingPage(record);
   }
 
-  async *newest(domain: string, limit: number): AsyncGenerator<WaitingPage> {
+  async *newest(domain: string, limit: number, options: { advert?: boolean } = {}): AsyncGenerator<WaitingPage> {
     if (!Number.isInteger(limit) || limit <= 0) return;
     const filter: NewestFilter = {
       url: { $regex: siteUrlPattern(domain), $options: 'i' },
       state: { $in: STATES },
       compressedSize: { $lte: this.limits.maxContentBytes },
+      advert: options.advert ? { $exists: true, $ne: null } : null,
     };
     const ids = await this.withinDeadline('list newest', () =>
       this.pages.find(filter, { sort: { fetchedAt: -1, _id: -1 }, projection: { _id: 1 }, limit }).toArray()
@@ -384,6 +394,7 @@ async function toWaitingPage(record: RawPageRecord): Promise<WaitingPage> {
     url,
     collection: record.collection ?? undefined,
     ...(record.nextPages && record.nextPages.length > 0 ? { nextPages: record.nextPages } : {}),
+    ...(record.advert ? { advert: record.advert } : {}),
   };
   if (!content) {
     return { kind: 'unreadable', job, statusCode, reason: record.reason ?? 'The stored page holds no content' };

@@ -40,3 +40,21 @@ test('a page of no run is a new job every time', () => {
   assert.notEqual(first.jobId, second.jobId);
   assert.equal(first.options.jobId, undefined);
 });
+
+test('an advert page has a stable hashed id and runs once without retries', () => {
+  const url = 'https://listings.test/advert/42';
+  const advert = { id: '42', requestedAt: '2026-01-02T03:04:05.000Z' };
+  const first = fetchJobIdentity(undefined, advert, url);
+  const second = fetchJobIdentity(undefined, { ...advert }, url);
+
+  assert.match(first.jobId, /^advert-[0-9a-f]{64}$/);
+  assert.equal(first.jobId, second.jobId);
+  assert.equal(first.options.jobId, first.jobId);
+  assert.equal(first.options.attempts, 1);
+  assert.equal(first.options.backoff, undefined);
+
+  const otherUrl = fetchJobIdentity(undefined, advert, 'https://listings.test/advert/43');
+  const otherTime = fetchJobIdentity(undefined, { ...advert, requestedAt: '2026-01-02T03:05:05.000Z' }, url);
+  assert.notEqual(otherUrl.jobId, first.jobId);
+  assert.notEqual(otherTime.jobId, first.jobId);
+});

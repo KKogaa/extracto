@@ -1,6 +1,7 @@
 import { Queue, QueueEvents } from 'bullmq';
 import { CONFIG } from '../config';
 import type { RawPageStore } from '../raw-pages/raw-page-store';
+import { logOnlyAdvertOutcomes, type AdvertOutcomes } from './advert-outcomes';
 import type { JobOutcomeService } from './job-outcome.service';
 import { QueueDrainer } from './queue-drainer';
 
@@ -14,7 +15,8 @@ export class QueueListenerService {
   constructor(
     private readonly outcomes: JobOutcomeService,
     private readonly pages: Pick<RawPageStore, 'save' | 'saveFailure' | 'isFull'>,
-    private readonly onPageSaved: () => void
+    private readonly onPageSaved: () => void,
+    private readonly advertOutcomes: Pick<AdvertOutcomes, 'recordFailure'> = logOnlyAdvertOutcomes
   ) {
     this.queue = new Queue(CONFIG.queue.name, {
       connection: {
@@ -23,7 +25,7 @@ export class QueueListenerService {
       },
       streams: { events: { maxLen: MAX_QUEUE_EVENTS } },
     });
-    this.drainer = new QueueDrainer(this.queue, pages, outcomes, onPageSaved);
+    this.drainer = new QueueDrainer(this.queue, pages, outcomes, onPageSaved, advertOutcomes);
 
     this.queueEvents = new QueueEvents(CONFIG.queue.name, {
       connection: {
@@ -45,13 +47,21 @@ export class QueueListenerService {
           console.error(`Failed job ${jobId} is no longer in the queue, its outcome is unknown`);
           return;
         }
-        const progress = job.progress as { statusCode?: number };
+        const progress = job.progress as { statusCode?: number } | undefined;
+        if (job.data.advert) {
+          await this.advertOutcomes.recordFailure(
+            { ...job.data, advert: job.data.advert },
+            failedReason,
+            progress?.statusCode
+          );
+          return;
+        }
         if (job.data.collection && job.data.nextPages && job.data.nextPages.length > 0) {
-          await this.pages.saveFailure(job.data, failedReason, progress.statusCode);
+          await this.pages.saveFailure(job.data, failedReason, progress?.statusCode);
           this.onPageSaved();
           return;
         }
-        await this.outcomes.recordFailure(job.data, failedReason, progress.statusCode);
+        await this.outcomes.recordFailure(job.data, failedReason, progress?.statusCode);
       } catch (error) {
         console.error(`Failed to record failed job ${jobId}:`, error);
       }

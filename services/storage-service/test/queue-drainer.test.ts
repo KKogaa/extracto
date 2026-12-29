@@ -239,3 +239,39 @@ test('a queue that cannot be read fails the start, and a later pass still runs',
 
   assert.deepEqual(saved, ['a']);
 });
+
+test('passes advert metadata when saving and routes result-less advert jobs to advertOutcomes', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const advert = { id: 'adv-7', requestedAt: '2026-01-01T00:00:00.000Z' };
+  const savedAdverts: unknown[] = [];
+  const searchFailures: string[] = [];
+  const advertFailures: string[] = [];
+  const queue = {
+    getRanges: async () => ['with-html', 'no-result'],
+    getJob: async (id: string) => ({
+      data: { jobId: id, url: 'https://homes.invalid/advert/7', advert },
+      returnvalue: id === 'with-html' ? completed(id, 1).returnvalue : undefined,
+      remove: async () => {},
+    }),
+  };
+  const drainer = new QueueDrainer(
+    queue as unknown as DrainerParts[0],
+    {
+      isFull: false,
+      save: async (_result, _collection, _nextPages, savedAdvert) => {
+        savedAdverts.push(savedAdvert);
+      },
+    },
+    { recordFailure: async ({ jobId }) => { searchFailures.push(jobId); } },
+    () => {},
+    { recordFailure: async ({ jobId }) => { advertFailures.push(jobId); } },
+  );
+  t.after(() => drainer.stop());
+
+  await drainer.run();
+
+  assert.deepEqual(savedAdverts, [advert]);
+  assert.deepEqual(searchFailures, []);
+  assert.deepEqual(advertFailures, ['no-result']);
+});

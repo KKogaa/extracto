@@ -2,6 +2,7 @@ import type { Queue } from 'bullmq';
 import { CONFIG } from '../config';
 import type { RawPageStore } from '../raw-pages/raw-page-store';
 import type { FetchResult, StoredJob } from '../types';
+import { logOnlyAdvertOutcomes, type AdvertOutcomes } from './advert-outcomes';
 import type { JobOutcomeService } from './job-outcome.service';
 import { PassLoop } from './pass-loop';
 
@@ -10,7 +11,8 @@ export class QueueDrainer extends PassLoop {
     private readonly queue: Pick<Queue<StoredJob, FetchResult>, 'getRanges' | 'getJob'>,
     private readonly pages: Pick<RawPageStore, 'save' | 'isFull'>,
     private readonly outcomes: Pick<JobOutcomeService, 'recordFailure'>,
-    private readonly onPageSaved: () => void
+    private readonly onPageSaved: () => void,
+    private readonly advertOutcomes: Pick<AdvertOutcomes, 'recordFailure'> = logOnlyAdvertOutcomes
   ) {
     super('Failed to list the completed jobs');
   }
@@ -35,7 +37,12 @@ export class QueueDrainer extends PassLoop {
       if (!job) return true;
 
       if (job.returnvalue) {
-        await this.pages.save(job.returnvalue, job.data.collection, job.data.nextPages);
+        await this.pages.save(job.returnvalue, job.data.collection, job.data.nextPages, job.data.advert);
+      } else if (job.data.advert) {
+        await this.advertOutcomes.recordFailure(
+          { ...job.data, advert: job.data.advert },
+          'The completed job holds no result'
+        );
       } else {
         await this.outcomes.recordFailure(job.data, 'The completed job holds no result');
       }

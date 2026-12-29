@@ -23,7 +23,7 @@ function isOnHostOf(search: unknown, jobUrl: string): boolean {
   return typeof search === 'string' && URL.canParse(search) && new URL(search).hostname === new URL(jobUrl).hostname;
 }
 
-function isPastIsoTime(value: unknown): boolean {
+export function isPastIsoTime(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const time = new Date(value);
   return !Number.isNaN(time.getTime()) && time.toISOString() === value && time.getTime() <= Date.now();

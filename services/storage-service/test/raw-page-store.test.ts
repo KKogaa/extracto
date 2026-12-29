@@ -540,3 +540,31 @@ test('newest yields readable pages newest first for one domain, skipping oversiz
   assert.equal(topTwo[1].kind, 'readable');
   assert.deepEqual(events, ['find:2', 'findOne:new', 'yielded:new', 'findOne:mid', 'yielded:mid']);
 });
+
+test('stores and restores advert metadata, and newest skips advert pages unless asked for them', async () => {
+  const { pages, database } = fakeCollection();
+  const store = new RawPageStore(pages, database, LIMITS);
+  const advert = { id: 'adv-9', requestedAt: day(2).toISOString() };
+
+  await store.save(page('search', { url: 'https://pages.invalid/search', fetchedAt: day(1) }));
+  await store.save(page('adv', { url: 'https://pages.invalid/advert/9', fetchedAt: day(3) }), undefined, undefined, advert);
+  await store.saveFailure(
+    { jobId: 'adv-fail', url: 'https://pages.invalid/advert/10', advert: { id: 'adv-10', requestedAt: day(3).toISOString() } },
+    'timeout',
+    504,
+  );
+
+  const restored = await store.waitingPage('adv');
+  assert.deepEqual(restored?.job.advert, advert);
+
+  const restoredFail = await store.waitingPage('adv-fail');
+  assert.deepEqual(restoredFail?.job.advert, { id: 'adv-10', requestedAt: day(3).toISOString() });
+
+  const searchOnly: string[] = [];
+  for await (const item of store.newest('pages.invalid', 10)) searchOnly.push(item.job.jobId);
+  assert.deepEqual(searchOnly, ['search']);
+
+  const advertsOnly: string[] = [];
+  for await (const item of store.newest('pages.invalid', 10, { advert: true })) advertsOnly.push(item.job.jobId);
+  assert.deepEqual(advertsOnly, ['adv']);
+});

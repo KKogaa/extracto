@@ -1,5 +1,10 @@
 import { Action, ActionResult } from './actions';
 
+export interface AdvertPage {
+  id: string;
+  requestedAt: string;
+}
+
 export interface CollectionPage {
   search: string;
   startedAt: string;
@@ -27,6 +32,7 @@ export interface FetchJobData {
   };
   collection?: CollectionPage;
   nextPages?: PageRequest[];
+  advert?: AdvertPage;
 }
 
 export interface FetchResult {
@@ -47,6 +53,7 @@ export interface JobRequest {
   options?: FetchJobData['options'];
   collection?: CollectionPage;
   nextPages?: PageRequest[];
+  advert?: AdvertPage;
 }
 
 export * from './actions';

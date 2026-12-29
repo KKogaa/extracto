@@ -3,6 +3,7 @@ import { Queue } from 'bullmq';
 import { CONFIG } from './config';
 import type { JobRequest, FetchJobData } from './types';
 import { ActionValidator } from './services/action-validator.service';
+import { advertErrors } from './services/advert-validator';
 import { collectionErrors, nextPagesErrors } from './services/collection-validator';
 import { submitPage } from './services/page-submission';
 import { permissionRefusal, requestedUrls } from './permissions/permission-records';
@@ -28,7 +29,7 @@ fastify.get('/health', async () => {
 });
 
 fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
-  const { url, actions, options, collection, nextPages } = request.body;
+  const { url, actions, options, collection, nextPages, advert } = request.body;
 
   if (!url) {
     return reply.code(400).send({ error: 'URL is required' });
@@ -60,6 +61,11 @@ fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
     return reply.code(400).send({ error: 'Invalid nextPages', details: invalidNextPages });
   }
 
+  const invalidAdvert = advertErrors(advert, collection, nextPages);
+  if (invalidAdvert.length > 0) {
+    return reply.code(400).send({ error: 'Invalid advert', details: invalidAdvert });
+  }
+
   const refusal = permissionRefusal(CONFIG.permissionRecordsPath, requestedUrls(url, actions));
   if (refusal) {
     return reply.code(403).send({ error: refusal });
@@ -72,6 +78,7 @@ fastify.post<{ Body: JobRequest }>('/fetch', async (request, reply) => {
     options,
     collection,
     ...(queuedNextPages ? { nextPages: queuedNextPages } : {}),
+    ...(advert ? { advert } : {}),
   });
 
   return {
