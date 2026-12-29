@@ -17,7 +17,8 @@ export function fetchJobIdentity(
   advert?: AdvertPage,
   url?: string
 ): { jobId: string; options: JobsOptions } {
-  if (advert && url !== undefined) {
+  if (advert) {
+    if (url === undefined) throw new Error('Advert job requires url');
     const jobId = advertId(url, advert);
     return {
       jobId,

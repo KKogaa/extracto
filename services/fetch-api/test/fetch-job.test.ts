@@ -57,4 +57,5 @@ test('an advert page has a stable hashed id and runs once without retries', () =
   const otherTime = fetchJobIdentity(undefined, { ...advert, requestedAt: '2026-01-02T03:05:05.000Z' }, url);
   assert.notEqual(otherUrl.jobId, first.jobId);
   assert.notEqual(otherTime.jobId, first.jobId);
+  assert.throws(() => fetchJobIdentity(undefined, advert), /Advert job requires url/);
 });

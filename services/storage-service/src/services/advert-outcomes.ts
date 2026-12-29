@@ -28,11 +28,8 @@ export function logAdvertOutcome(
 }
 
 function siteOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '').toLowerCase();
-  } catch {
-    return 'unknown';
-  }
+  if (!URL.canParse(url)) return 'unknown';
+  return new URL(url).hostname.replace(/^www\./, '').toLowerCase();
 }
 
 export const logOnlyAdvertOutcomes: AdvertOutcomes = {

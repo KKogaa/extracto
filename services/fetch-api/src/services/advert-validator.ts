@@ -1,6 +1,5 @@
+import { CONFIG } from '../config';
 import { isPastIsoTime } from './collection-validator';
-
-const MAX_ADVERT_ID_LENGTH = 200;
 
 export function advertErrors(advert: unknown, collection: unknown, nextPages: unknown): string[] {
   if (advert === undefined) return [];
@@ -8,11 +7,12 @@ export function advertErrors(advert: unknown, collection: unknown, nextPages: un
     return ['advert must be an object'];
   }
 
+  const maxLength = CONFIG.queue.advertMaxIdLength;
   const { id, requestedAt } = advert as Record<string, unknown>;
   const checks: [passes: boolean, error: string][] = [
     [
-      typeof id === 'string' && id.trim().length >= 1 && id.length <= MAX_ADVERT_ID_LENGTH,
-      'id must be a string of 1 to 200 characters',
+      typeof id === 'string' && id.trim().length >= 1 && id.length <= maxLength,
+      `id must be a string of 1 to ${maxLength} characters`,
     ],
     [
       isPastIsoTime(requestedAt),
