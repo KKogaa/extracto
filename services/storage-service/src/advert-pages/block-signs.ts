@@ -3,8 +3,8 @@ import type { CheerioAPI } from 'cheerio';
 const STOP_STATUSES = new Set([401, 403, 429]);
 const GONE_STATUSES = new Set([404, 410]);
 
-const BLOCK_SELECTORS = [
-  'input[type="password"]',
+const PASSWORD_SELECTOR = 'input[type="password"]';
+const CAPTCHA_SELECTORS = [
   '[class*="captcha" i]',
   '[id*="captcha" i]',
   '[src*="captcha" i]',
@@ -15,6 +15,7 @@ const BLOCK_SELECTORS = [
   '#challenge-form',
   '#cf-challenge-running',
 ].join(', ');
+const CHALLENGE_TEXT_SLICE = 2_000;
 
 const CHALLENGE_TEXT =
   /\b(?:just a moment|checking your browser|attention required|verify you are human|access denied|robot check)\b/i;
@@ -33,18 +34,15 @@ export function isLoginPath(url: string, loginPaths: RegExp): boolean {
 }
 
 export function hasBlockSign($: CheerioAPI): boolean {
-  if ($(BLOCK_SELECTORS).length > 0) return true;
-  const title = $('title').text();
-  if (CHALLENGE_TEXT.test(title)) return true;
-  const body = $('body').text().slice(0, 2_000);
-  return CHALLENGE_TEXT.test(body);
+  const marks = hasLoginOrCaptchaMark($);
+  return marks.passwordField || marks.captchaMark || marks.challengeText;
 }
 
 export function hasLoginOrCaptchaMark($: CheerioAPI): { passwordField: boolean; captchaMark: boolean; challengeText: boolean } {
   return {
-    passwordField: $('input[type="password"]').length > 0,
-    captchaMark:
-      $('[class*="captcha" i], [id*="captcha" i], [src*="captcha" i], iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="challenges.cloudflare" i], .cf-turnstile, #challenge-form, #cf-challenge-running').length > 0,
-    challengeText: CHALLENGE_TEXT.test($('title').text()) || CHALLENGE_TEXT.test($('body').text().slice(0, 2_000)),
+    passwordField: $(PASSWORD_SELECTOR).length > 0,
+    captchaMark: $(CAPTCHA_SELECTORS).length > 0,
+    challengeText:
+      CHALLENGE_TEXT.test($('title').text()) || CHALLENGE_TEXT.test($('body').text().slice(0, CHALLENGE_TEXT_SLICE)),
   };
 }

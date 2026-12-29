@@ -82,31 +82,26 @@ export class AdvertPageLoop extends PassLoop {
 
     await this.advertPages.recordRequest(plan.domain, due.advertId, nowIso, today);
 
+    let problemOutcome: 'refused' | 'request_failed' | null = null;
     try {
       const refusal = await this.pageRequester.requestAdvert(requestUrl, plan.actions, {
         id: due.advertId,
         requestedAt: nowIso,
       });
-      if (refusal !== null) {
-        await this.advertPages.recordAnswer(plan.domain, due.advertId, {
-          answeredAt: nowIso,
-          problem: 'failed',
-          photos: null,
-          retryAt: new Date(current.getTime() + this.settings.retryAfterMs).toISOString(),
-          maxTries: this.settings.maxTries,
-        });
-        logAdvertOutcome('none', requestUrl, due.advertId, 'refused', null, null);
-      }
+      if (refusal !== null) problemOutcome = 'refused';
     } catch {
-      await this.advertPages.recordAnswer(plan.domain, due.advertId, {
-        answeredAt: nowIso,
-        problem: 'failed',
-        photos: null,
-        retryAt: new Date(current.getTime() + this.settings.retryAfterMs).toISOString(),
-        maxTries: this.settings.maxTries,
-      });
-      logAdvertOutcome('none', requestUrl, due.advertId, 'request_failed', null, null);
+      problemOutcome = 'request_failed';
     }
+    if (problemOutcome === null) return;
+
+    await this.advertPages.recordAnswer(plan.domain, due.advertId, {
+      answeredAt: nowIso,
+      problem: 'failed',
+      photos: null,
+      retryAt: new Date(current.getTime() + this.settings.retryAfterMs).toISOString(),
+      maxTries: this.settings.maxTries,
+    });
+    logAdvertOutcome('none', requestUrl, due.advertId, problemOutcome, null, null);
   }
 }
 

@@ -252,3 +252,33 @@ test('404, 410, and redirects off the advert path record gone with no retry', as
   assert.equal(row.problem, 'gone');
   assert.equal(row.due_at, null);
 });
+
+test('refused login redirect stops the site, and stopped or disallowed responses clear hasUnanswered', async (t) => {
+  const refused = await setUp(t, { state: 'running' });
+  await refused.service.recordFailure(
+    { jobId: 'j1', url: ADVERT_URL, advert: { id: '42', requestedAt: DAY1.toISOString() } },
+    'Collection stopped: Permission for www.roomver.com does not cover /login'
+  );
+  assert.equal((await refused.advertStore.site(DOMAIN))?.state, 'stopped');
+  assert.equal((await refused.advertStore.site(DOMAIN))?.reason, 'login_redirect');
+
+  const stopped = await setUp(t, { state: 'running' });
+  await stopped.advertStore.recordRequest(DOMAIN, '42', DAY1.toISOString(), '2026-06-01');
+  await stopped.advertStore.stopSite(DOMAIN, 'stopped_by_cli', '2026-06-01');
+  await stopped.service.recordFetched(fetchResult('<div class="is-advert"></div>'), {
+    id: '42',
+    requestedAt: DAY1.toISOString(),
+  });
+  assert.equal(await stopped.advertStore.hasUnanswered(DOMAIN), false);
+
+  const disallowed = await setUp(t, {
+    state: 'running',
+    photos: ['https://www.roomver.com/uploads/1.jpg'],
+  });
+  await disallowed.advertStore.recordRequest(DOMAIN, '42', DAY1.toISOString(), '2026-06-01');
+  await disallowed.service.recordFetched(
+    fetchResult('<div class="is-advert"></div>', { fetchedAt: new Date('2025-01-01T00:00:00.000Z') }),
+    { id: '42', requestedAt: DAY1.toISOString() }
+  );
+  assert.equal(await disallowed.advertStore.hasUnanswered(DOMAIN), false);
+});

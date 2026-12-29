@@ -573,6 +573,15 @@ done
 It reads the 20 newest pages of the site; `--pages N` changes that. It prints counts and the names of
 tags, classes, attributes and JSON-LD keys, never an address or page text.
 
+- `Cards with street-like text`: cards with `Av.`, `Calle`, `Jr.`, `Mz` or similar.
+- `Card places`: where in the card that text is. An element of its own (for example a location line)
+  can be read by the parser. A title, a description or an `@alt` or `@title` attribute is not taken as
+  an address.
+- `JSON-LD keys`: the same for the page's structured data. The last line counts every filled
+  `streetAddress`, also one without those words, which may be only a district.
+- `Unreadable JSON-LD blocks` above 0 means some structured data wasn't read.
+- `0 search pages` or `0 cards` means the survey saw nothing, not that there is no address.
+
 ## Advert pages
 
 For sites that have an advert plan (currently `roomver.com`), `storage-service` opens each new or
@@ -602,15 +611,6 @@ To reprocess stored advert pages separately from search pages:
 sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/reprocess-cli.js roomver.com --advert --dry-run
 sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/reprocess-cli.js roomver.com --advert
 ```
-
-- `Cards with street-like text`: cards with `Av.`, `Calle`, `Jr.`, `Mz` or similar.
-- `Card places`: where in the card that text is. An element of its own (for example a location line)
-  can be read by the parser. A title, a description or an `@alt` or `@title` attribute is not taken as
-  an address.
-- `JSON-LD keys`: the same for the page's structured data. The last line counts every filled
-  `streetAddress`, also one without those words, which may be only a district.
-- `Unreadable JSON-LD blocks` above 0 means some structured data wasn't read.
-- `0 search pages` or `0 cards` means the survey saw nothing, not that there is no address.
 
 ## Taking photos down
 

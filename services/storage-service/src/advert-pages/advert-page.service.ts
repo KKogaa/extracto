@@ -148,6 +148,15 @@ export class AdvertPageService implements AdvertOutcomes {
     }
 
     if (site.state !== 'running') {
+      if (!isReprocess) {
+        await this.advertPages.recordAnswer(plan.domain, advert.id, {
+          answeredAt,
+          problem: 'failed',
+          photos: null,
+          retryAt: null,
+          maxTries: this.rules.maxTries,
+        });
+      }
       logAdvertOutcome(result.jobId, result.url, advert.id, 'stopped', null, statusCode);
       return { state: 'completed', reason: 'site_stopped', parserVersion: plan.reader.version };
     }
@@ -173,6 +182,15 @@ export class AdvertPageService implements AdvertOutcomes {
       this.isAllowed(plan, readAtDate)
     );
     if (!saved) {
+      if (!isReprocess) {
+        await this.advertPages.recordAnswer(plan.domain, advert.id, {
+          answeredAt,
+          problem: 'failed',
+          photos: null,
+          retryAt: null,
+          maxTries: this.rules.maxTries,
+        });
+      }
       logAdvertOutcome(result.jobId, result.url, advert.id, 'not_allowed', null, statusCode);
       return { state: 'completed', reason: 'not_allowed', parserVersion: plan.reader.version };
     }
@@ -275,6 +293,8 @@ function redirectedOffAdvertPath(url: string, plan: AdvertPlan): boolean {
 }
 
 function reasonMentionsLogin(reason: string, loginPaths: RegExp): boolean {
+  const refusedPath = reason.match(/does not cover (\S+)/)?.[1];
+  if (refusedPath && loginPaths.test(refusedPath)) return true;
   return /redirect/i.test(reason) && loginPaths.test(reason);
 }
 

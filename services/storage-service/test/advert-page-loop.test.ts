@@ -201,3 +201,49 @@ test('G6: an unanswered page after 1 hour makes the site wait until the next UTC
   await loop.run();
   assert.equal(posted.length, 2);
 });
+
+test('a Turso error when recording a refusal is not swallowed or retried as request_failed', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'advert-loop-err-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const recordsPath = join(folder, 'permissions.json');
+  writeFileSync(
+    recordsPath,
+    JSON.stringify([
+      { source: 'www.roomver.com', collect: ['/aquilerhabitaciones'], startDate: '2026-01-01', endDate: '2026-12-31', photos: true },
+    ])
+  );
+  let answerCalls = 0;
+  const logs: string[] = [];
+  t.mock.method(console, 'log', (line: unknown) => { logs.push(String(line)); });
+  t.mock.method(console, 'error', () => {});
+
+  const loop = new AdvertPageLoop(
+    [PLAN],
+    {
+      ensureSite: async () => ({
+        domain: DOMAIN, state: 'running', reason: null, day: '2026-06-01',
+        opened: 0, openedInBatch: 0, lastRequestedAt: null, waitUntil: null,
+      }),
+      site: async () => null,
+      hasUnanswered: async () => false,
+      markUnanswered: async () => 0,
+      nextDue: async () => ({ advertId: '1', url: 'https://www.roomver.com/aquilerhabitaciones/1' }),
+      recordRequest: async () => {},
+      recordAnswer: async () => {
+        answerCalls++;
+        throw new Error('turso unavailable');
+      },
+    },
+    { isFull: false },
+    { requestAdvert: async () => 'forbidden' },
+    recordsPath,
+    SETTINGS,
+    () => DAY1
+  );
+  t.after(() => loop.stop());
+
+  await assert.rejects(loop.run(), /turso unavailable/);
+
+  assert.equal(answerCalls, 1);
+  assert.equal(logs.some((line) => line.includes('request_failed')), false);
+});

@@ -26,7 +26,8 @@ export class PageRequester {
   }
 
   async requestAdvert(url: string, actions: AdvertAction[], advert: AdvertPage): Promise<string | null> {
-    return this.post({ url, actions, advert });
+    const resolved = actions.map((action) => (action.url === '{{url}}' ? { ...action, url } : action));
+    return this.post({ url, actions: resolved, advert });
   }
 
   private async post(body: unknown): Promise<string | null> {
