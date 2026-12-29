@@ -162,25 +162,37 @@ export class TursoAdvertPageStore {
     retryAt: string,
     maxTries: number
   ): Promise<number> {
-    const { rowsAffected } = await this.client.execute({
-      sql: `UPDATE advert_pages
-        SET answered_at = ?,
-            problem = 'no_answer',
-            tries = tries + 1,
-            due_at = CASE WHEN tries + 1 < ? THEN ? ELSE NULL END
-        WHERE domain = ?
-          AND requested_at IS NOT NULL
-          AND (answered_at IS NULL OR answered_at < requested_at)
-          AND requested_at <= ?`,
-      args: [answeredAt, maxTries, retryAt, domain, before],
-    });
-    if (rowsAffected > 0) {
-      await this.client.execute({
-        sql: 'UPDATE advert_sites SET wait_until = ? WHERE domain = ?',
-        args: [nextDayStart, domain],
-      });
-    }
-    return rowsAffected;
+    const [, updated] = await this.client.batch(
+      [
+        {
+          sql: `UPDATE advert_sites
+            SET wait_until = ?
+            WHERE domain = ?
+              AND EXISTS (
+                SELECT 1 FROM advert_pages
+                WHERE domain = ?
+                  AND requested_at IS NOT NULL
+                  AND (answered_at IS NULL OR answered_at < requested_at)
+                  AND requested_at <= ?
+              )`,
+          args: [nextDayStart, domain, domain, before],
+        },
+        {
+          sql: `UPDATE advert_pages
+            SET answered_at = ?,
+                problem = 'no_answer',
+                tries = tries + 1,
+                due_at = CASE WHEN tries + 1 < ? THEN ? ELSE NULL END
+            WHERE domain = ?
+              AND requested_at IS NOT NULL
+              AND (answered_at IS NULL OR answered_at < requested_at)
+              AND requested_at <= ?`,
+          args: [answeredAt, maxTries, retryAt, domain, before],
+        },
+      ],
+      'write'
+    );
+    return updated.rowsAffected;
   }
 
   async nextDue(domain: string, nowIso: string): Promise<DueAdvert | null> {

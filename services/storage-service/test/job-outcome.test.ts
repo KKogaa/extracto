@@ -656,6 +656,8 @@ test('notes advert card hashes after recordFetched and never on recordReprocesse
   const result = { jobId: 'job', url: SEARCH, html: CARDS, fetchedAt: new Date(FETCHED_AT) };
 
   await outcomes.recordFetched(result, COLLECTION);
+  await outcomes.recordFetched(result);
+  await outcomes.recordFetched({ ...result, url: 'https://urbania.pe/inmueble/inventado-1' }, COLLECTION);
   await outcomes.recordReprocessed(result, COLLECTION);
 
   assert.equal(recorded.length, 1);

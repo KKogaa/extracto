@@ -1,4 +1,4 @@
-import type { AdvertPlan } from '../advert-pages/plan';
+import { advertPrefixUrl, type AdvertPlan } from '../advert-pages/plan';
 import { PassLoop } from '../services/pass-loop';
 import type { TursoAdvertPageStore } from '../turso/advert-page-store';
 import type { TursoPermissionStore } from '../turso/permission-store';
@@ -90,7 +90,7 @@ export class PermissionCheck extends PassLoop {
     if (!this.advertCleanup || this.advertCleanup.plans.length === 0) return;
     const today = this.now().toISOString().slice(0, 10);
     const disallowed = this.advertCleanup.plans.filter(
-      (plan) => !arePhotosAllowed(records, `https://${plan.host}${plan.pathPrefix}`, today)
+      (plan) => !arePhotosAllowed(records, advertPrefixUrl(plan), today)
     );
     const key = JSON.stringify(disallowed.map((plan) => plan.domain).sort());
     if (key === this.clearedAdvertsFor) return;

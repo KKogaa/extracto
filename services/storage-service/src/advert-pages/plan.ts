@@ -28,3 +28,7 @@ export interface AdvertPlan {
   actions: AdvertAction[];
   reader: AdvertReader;
 }
+
+export function advertPrefixUrl(plan: Pick<AdvertPlan, 'host' | 'pathPrefix'>): string {
+  return `https://${plan.host}${plan.pathPrefix.replace(/\/?$/, '/')}`;
+}

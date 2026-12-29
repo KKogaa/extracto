@@ -93,7 +93,7 @@ export class JobOutcomeService {
     }
     const galleryPage = this.galleryPageOf(result, reading, collection);
     if (galleryPage) await this.listingPhotos.saveFetched(galleryPage);
-    await this.noteAdvertCards(result, reading);
+    await this.noteAdvertCards(result, reading, collection);
     return outcome;
   }
 
@@ -176,8 +176,15 @@ export class JobOutcomeService {
     return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pages > 1 ? pageParam : undefined) };
   }
 
-  private async noteAdvertCards(result: FetchResult, reading: Reading): Promise<void> {
-    if (!this.recordAdvertCards || reading.kind !== 'records' || !reading.listings || reading.parserVersion === null) {
+  private async noteAdvertCards(result: FetchResult, reading: Reading, collection?: CollectionPage): Promise<void> {
+    if (
+      !this.recordAdvertCards ||
+      reading.kind !== 'records' ||
+      !reading.listings ||
+      reading.parserVersion === null ||
+      !collection ||
+      !this.isInSearch(result.url, collection)
+    ) {
       return;
     }
     const site = this.realEstateExtractor.realEstateSiteOf(result.url);

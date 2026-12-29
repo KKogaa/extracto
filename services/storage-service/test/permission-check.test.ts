@@ -345,6 +345,18 @@ test('clears advert photos and pages when advert path is not permitted, and skip
 
   writeFileSync(path, JSON.stringify([{
     source: 'www.roomver.com',
+    collect: ['/aquilerhabitaciones/'],
+    startDate: '2026-01-01',
+    endDate: '2026-12-31',
+    photos: true,
+  }]));
+  t.mock.timers.tick(MINUTE);
+  await settle();
+  assert.deepEqual(purgedPhotos, []);
+  assert.deepEqual(purgedPages, []);
+
+  writeFileSync(path, JSON.stringify([{
+    source: 'www.roomver.com',
     collect: ['/distrito'],
     startDate: '2026-01-01',
     endDate: '2026-12-31',

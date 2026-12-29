@@ -1,8 +1,10 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@libsql/client';
+import { advertPrefixUrl } from './advert-pages/plan';
 import { ADVERT_PLANS, advertPlanOf } from './advert-pages/plans';
 import { CONFIG } from './config';
 import { PermissionCheck } from './permissions/permission-check';
+import { arePhotosAllowed, readPermissionRecords } from './permissions/permitted-dates';
 import { createRawPageStore } from './raw-pages/client';
 import type { RawPageStore } from './raw-pages/raw-page-store';
 import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
@@ -94,7 +96,14 @@ async function main() {
       listingPhotos,
       new TursoProjectStore(client),
       async (site, listings, galleries, parserVersion, observedAt) => {
-        if (!advertPlanOf(site)) return;
+        const plan = advertPlanOf(site);
+        if (!plan) return;
+        const { records, problem } = readPermissionRecords(CONFIG.permissionRecordsPath);
+        const advertUrl = advertPrefixUrl(plan);
+        const allowed = [observedAt, new Date()].every((moment) =>
+          arePhotosAllowed(records, advertUrl, moment.toISOString().slice(0, 10))
+        );
+        if (problem !== undefined || !allowed) return;
         const normalized = normalizePhotos(galleries, {
           ...CONFIG.photos,
           hosts: CONFIG.photos.hosts[site] ?? [],
