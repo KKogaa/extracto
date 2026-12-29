@@ -1,7 +1,10 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@libsql/client';
+import { advertPrefixUrl } from './advert-pages/plan';
+import { ADVERT_PLANS, advertPlanOf } from './advert-pages/plans';
 import { CONFIG } from './config';
 import { PermissionCheck } from './permissions/permission-check';
+import { arePhotosAllowed, readPermissionRecords } from './permissions/permitted-dates';
 import { createRawPageStore } from './raw-pages/client';
 import type { RawPageStore } from './raw-pages/raw-page-store';
 import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
@@ -10,10 +13,12 @@ import { JobOutcomeService } from './services/job-outcome.service';
 import { ListingPhotosService } from './services/listing-photos.service';
 import { PageProcessor } from './services/page-processor';
 import { PageRequester } from './services/page-requester';
+import { normalizePhotos } from './services/photo-normalizer';
 import { QueueListenerService } from './services/queue-listener.service';
 import { RealEstateExtractorService } from './services/real-estate-extractor.service';
 import { RunCheck } from './services/run-check';
 import { startLoops } from './start-loops';
+import { cardHashesOf, TursoAdvertPageStore } from './turso/advert-page-store';
 import { createTursoClient } from './turso/client';
 import { TursoCollectionStore } from './turso/collection-store';
 import { TursoHomeStore } from './turso/home-store';
@@ -59,10 +64,17 @@ async function main() {
     running.rawPages = rawPages;
     await assertMigrated(client, MIGRATIONS);
     const photoStore = new TursoPhotoStore(client);
+    const advertPageStore = new TursoAdvertPageStore(client);
     running.permissionCheck = new PermissionCheck(
       new TursoPermissionStore(client),
       photoStore,
       CONFIG.permissionRecordsPath,
+      undefined,
+      {
+        plans: ADVERT_PLANS,
+        advertPages: advertPageStore,
+        purgeAdvert: (domain) => photoStore.purgeAdvert(domain),
+      },
     );
     running.permissionCheck.start();
 
@@ -83,6 +95,21 @@ async function main() {
       pageRequester,
       listingPhotos,
       new TursoProjectStore(client),
+      async (site, listings, galleries, parserVersion, observedAt) => {
+        const plan = advertPlanOf(site);
+        if (!plan) return;
+        const { records, problem } = readPermissionRecords(CONFIG.permissionRecordsPath);
+        const advertUrl = advertPrefixUrl(plan);
+        const allowed = [observedAt, new Date()].every((moment) =>
+          arePhotosAllowed(records, advertUrl, moment.toISOString().slice(0, 10))
+        );
+        if (problem !== undefined || !allowed) return;
+        const normalized = normalizePhotos(galleries, {
+          ...CONFIG.photos,
+          hosts: CONFIG.photos.hosts[site] ?? [],
+        });
+        await advertPageStore.recordCards(cardHashesOf(listings, normalized.listings, parserVersion), observedAt);
+      },
     );
     const processor = new PageProcessor(rawPages, outcomes, () => client.execute('SELECT 1'));
     const queueListener = new QueueListenerService(outcomes, rawPages, () => processor.request());

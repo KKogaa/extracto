@@ -290,3 +290,60 @@ test('an offer without the photo taken down from its advert is protected too', a
   const { rows } = await client.execute('SELECT listing_id, photo_key FROM photo_takedowns ORDER BY 1');
   assert.deepEqual(rows.map((row) => [row.listing_id, row.photo_key]), [['a', 'one'], ['sale:a', 'one']]);
 });
+
+test('saveAdvert keeps page order on every offer, protects against card overwrite, respects takedowns, and purgeAdvert removes only advert rows', async (t) => {
+  const { client, store, insert, addLink, rows } = await setUp(t);
+  await addLink('sale-a', 'sale:a', 'sale');
+  await store.save([photosOf('a', 'card-1'), photosOf('b', 'card-keep')], SEEN, allowed);
+
+  const photo = (name: string) => ({ key: name, url: urlOf(name) });
+  const advertPhotos = [photo('adv-1'), photo('adv-2'), photo('adv-3')];
+  const day2 = new Date(SEEN.getTime() + DAY_MS);
+  const day3 = new Date(SEEN.getTime() + 2 * DAY_MS);
+  const day4 = new Date(SEEN.getTime() + 3 * DAY_MS);
+
+  assert.equal(await store.saveAdvert(SITE, 'a', [], day2, allowed), true);
+  assert.deepEqual(await rows(), ['a1 card-1', 'b1 card-keep']);
+
+  assert.equal(await store.saveAdvert(SITE, 'a', advertPhotos, day2, () => false), false);
+  assert.deepEqual(await rows(), ['a1 card-1', 'b1 card-keep']);
+
+  assert.equal(await store.saveAdvert(SITE, 'a', advertPhotos, day2, allowed), true);
+  assert.deepEqual(await rows(), [
+    'a1 adv-1',
+    'a2 adv-2',
+    'a3 adv-3',
+    'b1 card-keep',
+    'sale:a1 adv-1',
+    'sale:a2 adv-2',
+    'sale:a3 adv-3',
+  ]);
+
+  await store.save([photosOf('a', 'card-only')], SEEN, allowed);
+  assert.equal((await rows()).filter((entry) => entry.startsWith('a')).length, 3);
+
+  await insert('advert_pages', {
+    domain: SITE,
+    advert_id: 'a',
+    card_hash: 'h',
+    card_version: 1,
+    read_at: day4.toISOString(),
+  });
+  await store.saveAdvert(SITE, 'a', [photo('stale-1')], day3, allowed);
+  assert.equal((await rows()).filter((entry) => entry.startsWith('a')).length, 3);
+
+  await store.takeDownPhoto('a', urlOf('adv-2'), day4);
+  await store.saveAdvert(SITE, 'a', advertPhotos, day4, allowed);
+  assert.deepEqual(
+    (await rows()).filter((entry) => entry.startsWith('a')),
+    ['a1 adv-1', 'a3 adv-3'],
+  );
+
+  const addedBefore = await client.execute("SELECT added_at FROM listing_photos WHERE listing_id = 'a' AND photo_key = 'adv-1'");
+  await store.saveAdvert(SITE, 'a', [photo('adv-1'), photo('adv-4')], new Date(day4.getTime() + DAY_MS), allowed);
+  const addedAfter = await client.execute("SELECT added_at FROM listing_photos WHERE listing_id = 'a' AND photo_key = 'adv-1'");
+  assert.equal(addedAfter.rows[0].added_at, addedBefore.rows[0].added_at);
+
+  assert.equal(await store.purgeAdvert(SITE), 4);
+  assert.deepEqual(await rows(), ['b1 card-keep']);
+});

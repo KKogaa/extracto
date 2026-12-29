@@ -5,7 +5,7 @@ import type { TursoProductStore } from '../turso/product-store';
 import type { TursoProjectStore } from '../turso/project-store';
 import type { CollectionPage, FetchResult, PageRequest, StoredJob } from '../types';
 import type { ListingGallery } from '../types/listing-photos.types';
-import type { ListingKey } from '../types/real-estate.types';
+import type { ListingKey, RealEstateListing } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import { firstPageAgain } from './collection-completeness';
 import { keyOfListing, type RejectionReason } from './listing-normalizer';
@@ -36,6 +36,7 @@ interface CleanRecords {
   save: (observedAt: Date) => Promise<number>;
   page?: PageListings;
   galleries?: ListingGallery[];
+  listings?: RealEstateListing[];
 }
 
 interface NoRecords extends Pick<JobOutcome, 'state' | 'reason' | 'rejections'> {
@@ -49,6 +50,14 @@ type Reading = CleanRecords | NoRecords;
 
 type WriteMode = 'save' | 'correct';
 
+export type AdvertCardRecorder = (
+  site: string,
+  listings: RealEstateListing[],
+  galleries: ListingGallery[],
+  parserVersion: number,
+  observedAt: Date
+) => Promise<void>;
+
 export class JobOutcomeService {
   private productExtractor = new ProductExtractorService();
   private realEstateExtractor = new RealEstateExtractorService();
@@ -59,7 +68,8 @@ export class JobOutcomeService {
     private readonly collectionStore: Pick<TursoCollectionStore, 'recordPage' | 'closeUnaccepted'>,
     private readonly pageRequester: Pick<PageRequester, 'request'>,
     private readonly listingPhotos: Pick<ListingPhotosService, 'saveFetched' | 'saveReprocessed'>,
-    private readonly projectStore: Pick<TursoProjectStore, 'saveProjects'>
+    private readonly projectStore: Pick<TursoProjectStore, 'saveProjects'>,
+    private readonly recordAdvertCards?: AdvertCardRecorder
   ) {}
 
   async recordFetched(
@@ -83,6 +93,7 @@ export class JobOutcomeService {
     }
     const galleryPage = this.galleryPageOf(result, reading, collection);
     if (galleryPage) await this.listingPhotos.saveFetched(galleryPage);
+    await this.noteAdvertCards(result, reading, collection);
     return outcome;
   }
 
@@ -163,6 +174,22 @@ export class JobOutcomeService {
 
     const isUsable = reading.page.problem === null;
     return { ...reading.page, hasNextPage: isUsable && hasNextPage(html, url, page, pages > 1 ? pageParam : undefined) };
+  }
+
+  private async noteAdvertCards(result: FetchResult, reading: Reading, collection?: CollectionPage): Promise<void> {
+    if (
+      !this.recordAdvertCards ||
+      reading.kind !== 'records' ||
+      !reading.listings ||
+      reading.parserVersion === null ||
+      !collection ||
+      !this.isInSearch(result.url, collection)
+    ) {
+      return;
+    }
+    const site = this.realEstateExtractor.realEstateSiteOf(result.url);
+    if (!site) return;
+    await this.recordAdvertCards(site, reading.listings, reading.galleries ?? [], reading.parserVersion, new Date(result.fetchedAt));
   }
 
   private galleryPageOf(
@@ -257,6 +284,7 @@ export class JobOutcomeService {
           rejections,
           page,
           galleries,
+          listings,
           save: (observedAt) =>
             mode === 'correct'
               ? this.homeStore.correctListings(listings, observedAt)

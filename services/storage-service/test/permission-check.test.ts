@@ -305,3 +305,66 @@ test('a dirty cache or a new database UTC day rebuilds the cached home views eve
   assert.equal(rebuildCache.mock.callCount(), 4);
   await skewed.stop();
 });
+
+test('clears advert photos and pages when advert path is not permitted, and skips when records file is unreadable', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'permission-check-advert-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const path = join(folder, 'permissions.json');
+  const purgedPhotos: string[] = [];
+  const purgedPages: string[] = [];
+  const plan = {
+    domain: 'roomver.com',
+    host: 'www.roomver.com',
+    pathPrefix: '/aquilerhabitaciones',
+    loginPaths: /\/login/,
+    paceMs: 60_000,
+    dailyLimit: 300,
+    firstBatch: 5,
+    actions: [],
+    reader: { version: 1, read: () => null },
+  };
+  const check = new PermissionCheck(
+    { read: async () => ({ searches: [], dates: [], photoDates: [], copyDates: [], today: '2026-06-10', cacheDirty: false }), replace: async () => {}, rebuildCache: async () => {} },
+    { purge: async () => 0 },
+    path,
+    () => new Date('2026-06-10T12:00:00.000Z'),
+    {
+      plans: [plan],
+      advertPages: { purgeSite: async (domain) => { purgedPages.push(domain); return 1; } },
+      purgeAdvert: async (domain) => { purgedPhotos.push(domain); return 2; },
+    },
+  );
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+
+  check.start();
+  await settle();
+  assert.deepEqual(purgedPhotos, []);
+  assert.deepEqual(purgedPages, []);
+
+  writeFileSync(path, JSON.stringify([{
+    source: 'www.roomver.com',
+    collect: ['/aquilerhabitaciones/'],
+    startDate: '2026-01-01',
+    endDate: '2026-12-31',
+    photos: true,
+  }]));
+  t.mock.timers.tick(MINUTE);
+  await settle();
+  assert.deepEqual(purgedPhotos, []);
+  assert.deepEqual(purgedPages, []);
+
+  writeFileSync(path, JSON.stringify([{
+    source: 'www.roomver.com',
+    collect: ['/distrito'],
+    startDate: '2026-01-01',
+    endDate: '2026-12-31',
+    photos: true,
+  }]));
+  t.mock.timers.tick(MINUTE);
+  await settle();
+  assert.deepEqual(purgedPhotos, ['roomver.com']);
+  assert.deepEqual(purgedPages, ['roomver.com']);
+  await check.stop();
+});
