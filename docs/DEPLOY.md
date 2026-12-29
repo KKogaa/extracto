@@ -558,6 +558,29 @@ Pass `--pages N` to change the default limit of 20 newest pages per site. The ou
 counts, sanitized class/attribute names, image host names and abstract size patterns — never paths,
 full addresses, alt text, listing ids or page text.
 
+## Surveying addresses on stored pages
+
+Says whether the Properati and RoommatesPeru search pages already stored in MongoDB hold a street
+address. It reads the database only and sends no request to any site. Run it once the release with it
+is on the Pi:
+
+```bash
+for site in properati.com.pe roommatesperu.com; do
+  sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/address-survey-cli.js $site
+done
+```
+
+It reads the 20 newest pages of the site; `--pages N` changes that. It prints counts and the names of
+tags, classes, attributes and JSON-LD keys, never an address or page text.
+
+- `Cards with street-like text`: cards with `Av.`, `Calle`, `Jr.`, `Mz` or similar.
+- `Card places`: where in the card that text is. An element of its own (for example a location line)
+  can be read by the parser. A title, a description or an `@alt` or `@title` attribute is not taken as
+  an address.
+- `JSON-LD keys`: the same for the page's structured data. The last line counts every filled
+  `streetAddress`, also one without those words, which may be only a district.
+- `0 search pages` or `0 cards` means the survey saw nothing, not that there is no address.
+
 ## Taking photos down
 
 By home code, for example when an owner asks. Do the dry run first: it prints the photos on your terminal
