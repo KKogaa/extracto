@@ -579,6 +579,7 @@ tags, classes, attributes and JSON-LD keys, never an address or page text.
   an address.
 - `JSON-LD keys`: the same for the page's structured data. The last line counts every filled
   `streetAddress`, also one without those words, which may be only a district.
+- `Unreadable JSON-LD blocks` above 0 means some structured data wasn't read.
 - `0 search pages` or `0 cards` means the survey saw nothing, not that there is no address.
 
 ## Taking photos down

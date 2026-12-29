@@ -36,6 +36,12 @@ test('counts each card once per place, for text split by inline elements and for
   ]);
 });
 
+test('a line break separates the words around it', () => {
+  const report = surveyOf('<article><p>Miraflores<br>Av. Inventada 1</p></article>');
+
+  assert.equal(report.cardsWithStreet, 1);
+});
+
 test('counts street-like JSON-LD values per key and every filled streetAddress', () => {
   const block = JSON.stringify({
     about: [
@@ -52,6 +58,7 @@ test('counts street-like JSON-LD values per key and every filled streetAddress',
     { key: 'about.name', values: 1, pages: 1 },
   ]);
   assert.equal(report.streetAddressesFilled, 2);
+  assert.equal(report.unreadableJsonLd, 1);
 });
 
 test('the printed report holds no page text, not even through class, attribute or key names', () => {

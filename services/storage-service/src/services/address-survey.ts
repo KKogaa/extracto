@@ -8,6 +8,7 @@ export interface AddressSurveyReport {
   cardPlaces: PlaceCount[];
   jsonLdKeys: KeyCount[];
   streetAddressesFilled: number;
+  unreadableJsonLd: number;
 }
 
 export interface PlaceCount {
@@ -34,6 +35,7 @@ interface SurveyCounts {
   jsonLdValues: Map<string, number>;
   jsonLdPages: Map<string, number>;
   streetAddressesFilled: number;
+  unreadableJsonLd: number;
 }
 
 interface JsonLdText {
@@ -66,6 +68,7 @@ export function createAddressSurvey(cardSelector: string): AddressSurvey {
     jsonLdValues: new Map(),
     jsonLdPages: new Map(),
     streetAddressesFilled: 0,
+    unreadableJsonLd: 0,
   };
 
   return {
@@ -74,10 +77,11 @@ export function createAddressSurvey(cardSelector: string): AddressSurvey {
       counts.pages++;
       surveyJsonLd($, counts);
       $(UNREAD_ELEMENTS).remove();
+      $('br').replaceWith(' ');
       for (const card of $<Element, string>(cardSelector).toArray()) surveyCard($, card, counts);
     },
     report(): AddressSurveyReport {
-      const { pages, cards, cardsWithStreet, streetAddressesFilled } = counts;
+      const { pages, cards, cardsWithStreet, streetAddressesFilled, unreadableJsonLd } = counts;
       return {
         pages,
         cards,
@@ -89,13 +93,14 @@ export function createAddressSurvey(cardSelector: string): AddressSurvey {
           pages: counts.jsonLdPages.get(key) ?? 0,
         })),
         streetAddressesFilled,
+        unreadableJsonLd,
       };
     },
   };
 }
 
 export function formatAddressSurvey(site: string, report: AddressSurveyReport): string[] {
-  const { pages, cards, cardsWithStreet, cardPlaces, jsonLdKeys, streetAddressesFilled } = report;
+  const { pages, cards, cardsWithStreet, cardPlaces, jsonLdKeys, streetAddressesFilled, unreadableJsonLd } = report;
   return [
     `${site}: ${pages} search pages, ${cards} cards`,
     `Cards with street-like text: ${cardsWithStreet}/${cards}`,
@@ -107,20 +112,23 @@ export function formatAddressSurvey(site: string, report: AddressSurveyReport): 
     ...orNone(jsonLdKeys.map(({ key, values, pages: found }) => `- ${key} | values: ${values} | pages: ${found}/${pages}`)),
     '',
     `JSON-LD streetAddress values filled, street-like or not: ${streetAddressesFilled}`,
+    `Unreadable JSON-LD blocks: ${unreadableJsonLd}`,
   ];
 }
 
 function surveyCard($: CheerioAPI, card: Element, counts: SurveyCounts): void {
-  const places = new Set<string>();
-  for (const element of [card, ...$(card).find('*').toArray()]) {
-    const place = formatPlace($, element, card);
-    for (const name of streetAttributes(element)) places.add(`${place} @${safeName(name)}`);
-    if (holdsStreetText($, element)) places.add(place);
-  }
+  const elements = [card, ...$(card).find('*').toArray()];
+  const places = new Set(elements.flatMap((element) => streetPlaces($, element, card)));
 
   counts.cards++;
   if (places.size > 0) counts.cardsWithStreet++;
-  for (const place of places) increment(counts.cardPlaces, place, 1);
+  countEach(counts.cardPlaces, places);
+}
+
+function streetPlaces($: CheerioAPI, element: Element, card: Element): string[] {
+  const place = formatPlace($, element, card);
+  const inAttributes = streetAttributes(element).map((name) => `${place} @${safeName(name)}`);
+  return holdsStreetText($, element) ? [...inAttributes, place] : inAttributes;
 }
 
 function streetAttributes(element: Element): string[] {
@@ -135,13 +143,15 @@ function holdsStreetText($: CheerioAPI, element: Element): boolean {
 }
 
 function surveyJsonLd($: CheerioAPI, counts: SurveyCounts): void {
-  const texts = $('script[type="application/ld+json"]')
+  const blocks = $('script[type="application/ld+json"]')
     .toArray()
-    .flatMap((script) => collectTexts(parseJsonBlock($(script).text()), [], ''));
+    .map((script) => parseJsonBlock($(script).text()));
+  const texts = blocks.flatMap((block) => collectTexts(block, [], ''));
+  const keys = texts.filter(({ text }) => isStreetLike(text)).map(({ key }) => key);
 
-  const found = texts.filter(({ text }) => isStreetLike(text));
-  for (const { key } of found) increment(counts.jsonLdValues, key, 1);
-  for (const key of new Set(found.map((entry) => entry.key))) increment(counts.jsonLdPages, key, 1);
+  countEach(counts.jsonLdValues, keys);
+  countEach(counts.jsonLdPages, new Set(keys));
+  counts.unreadableJsonLd += blocks.filter((block) => block === undefined).length;
   counts.streetAddressesFilled += texts.filter(
     ({ name, text }) => name === STREET_ADDRESS_KEY && text.trim() !== '',
   ).length;
@@ -179,8 +189,8 @@ function parseJsonBlock(text: string): unknown {
   }
 }
 
-function increment(map: Map<string, number>, key: string, by: number): void {
-  map.set(key, (map.get(key) ?? 0) + by);
+function countEach(map: Map<string, number>, keys: Iterable<string>): void {
+  for (const key of keys) map.set(key, (map.get(key) ?? 0) + 1);
 }
 
 function sortByCount(map: Map<string, number>): [string, number][] {
