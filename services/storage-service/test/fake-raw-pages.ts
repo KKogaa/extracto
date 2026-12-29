@@ -147,7 +147,9 @@ export function fakeCollection() {
 function matchesNewest(record: RawPageRecord, filter: NewestFilter): boolean {
   if (!new RegExp(filter.url.$regex, filter.url.$options).test(record.url)) return false;
   if (!filter.state.$in.some((state) => state === record.state)) return false;
-  return record.compressedSize <= filter.compressedSize.$lte;
+  if (record.compressedSize > filter.compressedSize.$lte) return false;
+  if (filter.advert === null) return record.advert == null;
+  return record.advert != null;
 }
 
 function matchesReprocess(record: RawPageRecord, filter: ReprocessFilter): boolean {

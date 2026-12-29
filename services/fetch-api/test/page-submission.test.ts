@@ -81,3 +81,20 @@ test('a page of no run is always queued', async () => {
   assert.equal(added.length, 2);
   assert.equal(markers.size, 0);
 });
+
+test('an advert page is queued under its advert id and not queued twice for the same request time', async () => {
+  const { added, jobs, markers, submit } = fakeRedis();
+  const advertPage = {
+    url: 'https://listings.test/advert/7',
+    advert: { id: '7', requestedAt: '2026-01-02T05:00:00.000Z' },
+  };
+
+  const first = await submit(advertPage);
+  assert.equal(first.status, 'queued');
+  assert.match(String(first.jobId), /^advert-[0-9a-f]{64}$/);
+  assert.equal(markers.size, 1);
+
+  jobs.clear();
+  assert.deepEqual(await submit(advertPage), { jobId: first.jobId, status: 'already_submitted' });
+  assert.equal(added.length, 1);
+});

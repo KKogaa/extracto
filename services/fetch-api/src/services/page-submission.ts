@@ -18,14 +18,15 @@ export async function submitPage(
   submittedPages: SubmittedPages,
   page: Omit<FetchJobData, 'jobId'>
 ): Promise<PageSubmission> {
-  const { jobId, options } = fetchJobIdentity(page.collection);
+  const { jobId, options } = fetchJobIdentity(page.collection, page.advert, page.url);
+  const remember = Boolean(page.collection || page.advert);
   const marker = `${CONFIG.queue.submittedPagePrefix}${jobId}`;
-  if (page.collection && (await submittedPages.exists(marker))) {
+  if (remember && (await submittedPages.exists(marker))) {
     return { jobId, status: 'already_submitted' };
   }
 
   const job = await queue.add('fetch-page', { ...page, jobId }, options);
-  if (page.collection) {
+  if (remember) {
     await submittedPages.set(marker, 1, 'EX', CONFIG.queue.submittedPageTtlSeconds);
   }
   return { jobId: job.id, status: 'queued' };
