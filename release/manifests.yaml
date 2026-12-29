@@ -78,7 +78,7 @@ spec:
           value: production
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/fetch-api:d38403afd531
+        image: ghcr.io/kkogaa/extracto/fetch-api:bcf407487734
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
@@ -192,7 +192,7 @@ spec:
           value: /etc/extracto/permissions.json
         - name: PHOTO_COPIES_CHECKED_UNTIL
           value: ""
-        image: ghcr.io/kkogaa/extracto/storage-service:6787aad3975a
+        image: ghcr.io/kkogaa/extracto/storage-service:bcf407487734
         imagePullPolicy: IfNotPresent
         name: copier
         resources:
@@ -284,7 +284,7 @@ spec:
           value: /etc/extracto/permissions.json
         - name: QUEUE_CONCURRENCY
           value: "1"
-        image: ghcr.io/kkogaa/extracto/spider-worker:d38403afd531
+        image: ghcr.io/kkogaa/extracto/spider-worker:bcf407487734
         imagePullPolicy: IfNotPresent
         name: worker
         resources:
@@ -379,7 +379,7 @@ spec:
               optional: true
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:6787aad3975a
+        image: ghcr.io/kkogaa/extracto/storage-service:bcf407487734
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
