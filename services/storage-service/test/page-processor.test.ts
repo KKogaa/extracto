@@ -459,7 +459,7 @@ test('advert pages route fetched, reprocessed, and failed jobs to advertOutcomes
   await store.save(page('adv-fetched', { url, html: `<p>${secret}</p>` }), undefined, undefined, advert);
   await store.save(page('adv-repro', { url, html: `<p>${secret}</p>` }), undefined, undefined, advert);
   await store.recordOutcome('adv-repro', { state: 'completed', reason: null, parserVersion: null });
-  await store.markForReprocess('roomver.com', 1, true);
+  await store.markForReprocess('roomver.com', 1, true, { advert: true });
   await store.saveFailure({ jobId: 'adv-fail', url, advert }, `boom ${secret}`, 500);
 
   await processor.run();

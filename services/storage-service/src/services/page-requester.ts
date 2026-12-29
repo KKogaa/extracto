@@ -1,5 +1,6 @@
+import type { AdvertAction } from '../advert-pages/plan';
 import type { RawPageStore } from '../raw-pages/raw-page-store';
-import type { PageRequest } from '../types';
+import type { AdvertPage, PageRequest } from '../types';
 
 const CLIENT_ERROR_START = 400;
 const CLIENT_ERROR_END = 499;
@@ -20,9 +21,18 @@ export class PageRequester {
     if (!first) return null;
     if (await this.rawPages.hasPageOf(first.collection)) return null;
 
-    const url = `${this.api.baseUrl.replace(/\/$/, '')}/fetch`;
     const body = rest.length > 0 ? { ...first, nextPages: rest } : first;
-    const response = await fetch(url, {
+    return this.post(body);
+  }
+
+  async requestAdvert(url: string, actions: AdvertAction[], advert: AdvertPage): Promise<string | null> {
+    const resolved = actions.map((action) => (action.url === '{{url}}' ? { ...action, url } : action));
+    return this.post({ url, actions: resolved, advert });
+  }
+
+  private async post(body: unknown): Promise<string | null> {
+    const endpoint = `${this.api.baseUrl.replace(/\/$/, '')}/fetch`;
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),

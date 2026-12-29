@@ -88,3 +88,28 @@ test('throws on a 5xx answer or timeout', async (t) => {
   });
   await assert.rejects(timeout.requester.request([page(2)]), /timed out/);
 });
+
+test('requestAdvert posts url, actions with {{url}} replaced, and advert without collection', async (t) => {
+  const { requester, calls } = setUp(t);
+  const url = 'https://www.roomver.com/aquilerhabitaciones/42';
+  const advert = { id: '42', requestedAt: STARTED_AT };
+  const actions = [
+    { type: 'navigate', url: '{{url}}', waitUntil: 'domcontentloaded', timeout: 30_000 },
+    { type: 'waitForTimeout', timeout: 3_000 },
+  ];
+
+  assert.equal(await requester.requestAdvert(url, actions, advert), null);
+  assert.deepEqual(calls, [
+    {
+      url: 'http://fetch-api.test:3000/fetch',
+      body: {
+        url,
+        actions: [
+          { type: 'navigate', url, waitUntil: 'domcontentloaded', timeout: 30_000 },
+          { type: 'waitForTimeout', timeout: 3_000 },
+        ],
+        advert,
+      },
+    },
+  ]);
+});

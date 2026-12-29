@@ -568,3 +568,24 @@ test('stores and restores advert metadata, and newest skips advert pages unless 
   for await (const item of store.newest('pages.invalid', 10, { advert: true })) advertsOnly.push(item.job.jobId);
   assert.deepEqual(advertsOnly, ['adv']);
 });
+
+test('markForReprocess separates search pages and advert pages by version', async () => {
+  const { pages, database } = fakeCollection();
+  const store = new RawPageStore(pages, database, LIMITS);
+  const advert = { id: 'adv-1', requestedAt: day(1).toISOString() };
+
+  await store.save(page('search', { url: 'https://roomver.com/distrito/miraflores/', fetchedAt: day(1) }));
+  await store.recordOutcome('search', { state: 'completed', reason: null, parserVersion: 3 });
+
+  await store.save(page('adv', { url: 'https://roomver.com/aquilerhabitaciones/1', fetchedAt: day(1) }), undefined, undefined, advert);
+  await store.recordOutcome('adv', { state: 'completed', reason: null, parserVersion: 1 });
+
+  const searchMark = await store.markForReprocess('roomver.com', 4, false);
+  assert.equal(searchMark.marked, 1);
+  assert.equal(await store.waitingPage('search', 'reprocess') !== null, true);
+  assert.equal(await store.waitingPage('adv', 'reprocess'), null);
+
+  const advertMark = await store.markForReprocess('roomver.com', 2, false, { advert: true });
+  assert.equal(advertMark.marked, 1);
+  assert.equal(await store.waitingPage('adv', 'reprocess') !== null, true);
+});

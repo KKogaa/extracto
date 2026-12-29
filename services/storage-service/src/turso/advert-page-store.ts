@@ -29,6 +29,12 @@ export interface DueAdvert {
   url: string;
 }
 
+export interface AdvertSiteStats {
+  read: number;
+  waiting: number;
+  failed: number;
+  photoCounts: number[];
+}
 export interface AdvertAnswer {
   answeredAt: string;
   readAt?: string | null;
@@ -281,6 +287,34 @@ export class TursoAdvertPageStore {
       args: [domain],
     });
     return rowsAffected;
+  }
+
+  async stats(domain: string): Promise<AdvertSiteStats> {
+    const [counts, photoRows] = await this.client.batch(
+      [
+        {
+          sql: `SELECT
+              SUM(CASE WHEN read_at IS NOT NULL THEN 1 ELSE 0 END) AS read_count,
+              SUM(CASE WHEN due_at IS NOT NULL THEN 1 ELSE 0 END) AS waiting_count,
+              SUM(CASE WHEN problem IS NOT NULL THEN 1 ELSE 0 END) AS failed_count
+            FROM advert_pages
+            WHERE domain = ?`,
+          args: [domain],
+        },
+        {
+          sql: 'SELECT photos FROM advert_pages WHERE domain = ? AND photos IS NOT NULL ORDER BY photos',
+          args: [domain],
+        },
+      ],
+      'read'
+    );
+    const row = counts.rows[0];
+    return {
+      read: Number(row?.read_count ?? 0),
+      waiting: Number(row?.waiting_count ?? 0),
+      failed: Number(row?.failed_count ?? 0),
+      photoCounts: photoRows.rows.map((entry) => Number(entry.photos)),
+    };
   }
 }
 

@@ -1,5 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@libsql/client';
+import { AdvertPageLoop } from './advert-pages/advert-page-loop';
+import { AdvertPageService } from './advert-pages/advert-page.service';
 import { advertPrefixUrl } from './advert-pages/plan';
 import { ADVERT_PLANS, advertPlanOf } from './advert-pages/plans';
 import { CONFIG } from './config';
@@ -38,6 +40,7 @@ interface Running {
   rawPages?: RawPageStore;
   processor?: PageProcessor;
   queueListener?: QueueListenerService;
+  advertPageLoop?: AdvertPageLoop;
   runCheck?: RunCheck;
 }
 
@@ -111,12 +114,40 @@ async function main() {
         await advertPageStore.recordCards(cardHashesOf(listings, normalized.listings, parserVersion), observedAt);
       },
     );
-    const processor = new PageProcessor(rawPages, outcomes, () => client.execute('SELECT 1'));
-    const queueListener = new QueueListenerService(outcomes, rawPages, () => processor.request());
+    const advertOutcomes = new AdvertPageService(
+      ADVERT_PLANS,
+      advertPageStore,
+      photoStore,
+      CONFIG.photos,
+      CONFIG.permissionRecordsPath,
+      CONFIG.advertPages,
+    );
+    const processor = new PageProcessor(
+      rawPages,
+      outcomes,
+      () => client.execute('SELECT 1'),
+      advertOutcomes,
+    );
+    const queueListener = new QueueListenerService(
+      outcomes,
+      rawPages,
+      () => processor.request(),
+      advertOutcomes,
+    );
     running.processor = processor;
     running.queueListener = queueListener;
     await startLoops(rawPages, CONFIG.mongodb.sizeCheckIntervalMs, processor, queueListener);
     if (stopping) return;
+
+    running.advertPageLoop = new AdvertPageLoop(
+      ADVERT_PLANS,
+      advertPageStore,
+      rawPages,
+      pageRequester,
+      CONFIG.permissionRecordsPath,
+      CONFIG.advertPages,
+    );
+    running.advertPageLoop.start();
 
     setInterval(async () => {
       try {
@@ -177,8 +208,21 @@ async function cleanup(client: Client, running: Running): Promise<void> {
   }
 }
 
-async function stop({ permissionCheck, rawPages, processor, queueListener, runCheck }: Running): Promise<void> {
-  await Promise.all([queueListener?.close(), processor?.stop(), permissionCheck?.stop(), runCheck?.stop()]);
+async function stop({
+  permissionCheck,
+  rawPages,
+  processor,
+  queueListener,
+  advertPageLoop,
+  runCheck,
+}: Running): Promise<void> {
+  await Promise.all([
+    queueListener?.close(),
+    processor?.stop(),
+    advertPageLoop?.stop(),
+    permissionCheck?.stop(),
+    runCheck?.stop(),
+  ]);
   await rawPages?.close();
 }
 

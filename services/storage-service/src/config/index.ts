@@ -98,6 +98,13 @@ export const CONFIG = {
     batchRatioTolerance: 0.01,
     checkedUntil: parseCheckedUntil(process.env.PHOTO_COPIES_CHECKED_UNTIL),
   },
+  advertPages: {
+    unansweredAfterMs: 60 * 60 * 1000,
+    retryAfterMs: 24 * 60 * 60 * 1000,
+    maxTries: 3,
+    maxNotAdvertStreak: 3,
+    surveyLimit: 20,
+  },
   telegramAlert: {
     apiUrl: 'https://api.telegram.org',
     botToken: process.env.RUN_ALERT_TELEGRAM_BOT_TOKEN || '',

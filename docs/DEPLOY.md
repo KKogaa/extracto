@@ -582,6 +582,36 @@ tags, classes, attributes and JSON-LD keys, never an address or page text.
 - `Unreadable JSON-LD blocks` above 0 means some structured data wasn't read.
 - `0 search pages` or `0 cards` means the survey saw nothing, not that there is no address.
 
+## Advert pages
+
+For sites that have an advert plan (currently `roomver.com`), `storage-service` opens each new or
+changed advert page once, slowly and only when a permission record has `"photos": true` and covers
+its advert path (for Roomver, `/aquilerhabitaciones`). A new site starts in `proving`, opens at most
+`firstBatch` (5) pages, and writes no photos until a human runs `start`.
+
+```bash
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/advert-pages-cli.js survey roomver.com
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/advert-pages-cli.js status roomver.com
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/advert-pages-cli.js start roomver.com
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/advert-pages-cli.js stop roomver.com
+```
+
+- `survey`: prints only safe tag/class names, image hosts, size forms, compressed page sizes, and
+  login/captcha/challenge marks — never text, links, or tokens.
+- `status`: prints site state/reason, opened today, read/waiting/failed counts, and photos per
+  advert. While `proving`, it runs the current reader on the stored pages.
+- `start`: sets the site to `running` and marks its stored advert pages for reprocessing so the
+  first batch is not opened again.
+- `stop`: pauses advert requests for the site until `start` is run. Run `stop` before rolling back
+  past this release.
+
+To reprocess stored advert pages separately from search pages:
+
+```bash
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/reprocess-cli.js roomver.com --advert --dry-run
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/reprocess-cli.js roomver.com --advert
+```
+
 ## Taking photos down
 
 By home code, for example when an owner asks. Do the dry run first: it prints the photos on your terminal
