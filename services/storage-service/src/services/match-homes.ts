@@ -18,6 +18,7 @@ export interface MatchHome extends Pick<RealEstateListing, MatchFact> {
 
 export interface PictureUse {
   homeId: string;
+  offer: MatchOffer;
   site: string;
   host: string;
   key: string;
@@ -74,7 +75,8 @@ interface SharedPair extends Pair {
 
 interface PictureHomes {
   offer: MatchOffer;
-  homesBySite: Map<string, Set<MatchHome>>;
+  usersBySite: Map<string, Set<string>>;
+  compared: Set<MatchHome>;
 }
 
 type HomesById = ReadonlyMap<string, MatchHome>;
@@ -92,13 +94,14 @@ export function planMatches(
   const homesById: HomesById = new Map(homes.map((home) => [home.homeId, home]));
   const files = homesOfPictures(pictures, homesById, FILE_ON_HOST);
   const sameFile = pairsSharing(files);
-  const sameName = pairsSharing(homesOfPictures(pictures, homesById, FILE_NAME));
+  const sameName = withoutRepeats([...pairsSharing(homesOfPictures(pictures, homesById, FILE_NAME)), ...sameFile]);
 
   const apart = new Set(keptApart.map(pairKey));
-  const possible = rules.includes('same-file')
-    ? sameFile.filter((pair) => !apart.has(pairKey(pair)) && isSameHome(pair))
+  const partners = rules.includes('same-file')
+    ? sameFile.filter((pair) => !apart.has(pairKey(pair)) && contradictions(...pair.homes).length === 0)
     : [];
-  const onlyPartners = withOnePartner(possible);
+  const possible = partners.filter(haveEqualFacts);
+  const onlyPartners = withOnePartner(partners).filter(haveEqualFacts);
 
   const groups = new HomeGroups(homes, apart);
   const stored = joins.filter(({ homeA, homeB }) => homesById.has(homeA) && homesById.has(homeB));
@@ -187,11 +190,11 @@ function homesOfPictures(
 ): PictureHomes[] {
   const found = new Map<string, PictureHomes>();
   for (const use of pictures) {
+    const id = `${use.offer} ${identityOf(use)}`;
+    const picture = found.get(id) ?? { offer: use.offer, usersBySite: new Map(), compared: new Set() };
+    picture.usersBySite.set(use.site, (picture.usersBySite.get(use.site) ?? new Set()).add(use.homeId));
     const home = homesById.get(use.homeId);
-    if (!home) continue;
-    const id = `${home.operation} ${identityOf(use)}`;
-    const picture = found.get(id) ?? { offer: home.operation, homesBySite: new Map<string, Set<MatchHome>>() };
-    picture.homesBySite.set(use.site, (picture.homesBySite.get(use.site) ?? new Set()).add(home));
+    if (home) picture.compared.add(home);
     found.set(id, picture);
   }
   return [...found.values()];
@@ -207,8 +210,12 @@ function pairsSharing(pictures: PictureHomes[]): SharedPair[] {
   return [...pairs.values()];
 }
 
-function pairsOfPicture({ homesBySite }: PictureHomes): [MatchHome, MatchHome][] {
-  const homes = [...new Set([...homesBySite.values()].flatMap((ofSite) => [...ofSite]))];
+function withoutRepeats(pairs: SharedPair[]): SharedPair[] {
+  return [...new Map(pairs.map((pair) => [pairKey(pair), pair])).values()];
+}
+
+function pairsOfPicture({ compared }: PictureHomes): [MatchHome, MatchHome][] {
+  const homes = [...compared];
   return homes.flatMap((a, index) =>
     homes
       .slice(index + 1)
@@ -217,8 +224,8 @@ function pairsOfPicture({ homesBySite }: PictureHomes): [MatchHome, MatchHome][]
   );
 }
 
-function isUsable({ homesBySite }: PictureHomes): boolean {
-  return [...homesBySite.values()].every((homes) => homes.size === 1);
+function isUsable({ usersBySite }: PictureHomes): boolean {
+  return [...usersBySite.values()].every((users) => users.size === 1);
 }
 
 function withOnePartner(pairs: SharedPair[]): SharedPair[] {
@@ -228,10 +235,6 @@ function withOnePartner(pairs: SharedPair[]): SharedPair[] {
 
 function partnerPlaces({ homes: [a, b] }: SharedPair): string[] {
   return [...sitesOf(b).map((site) => `${a.homeId} ${site}`), ...sitesOf(a).map((site) => `${b.homeId} ${site}`)];
-}
-
-function isSameHome(pair: SharedPair): boolean {
-  return haveEqualFacts(pair) && contradictions(...pair.homes).length === 0;
 }
 
 function haveEqualFacts({ homes: [a, b] }: SharedPair): boolean {

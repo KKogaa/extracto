@@ -43,9 +43,21 @@ test('reads the pictures used by two or more active homes, with their host', asy
   const { pictures } = await new TursoMatchStore(client).read();
 
   assert.deepEqual(pictures, [
-    { homeId: 'a', site: 'one.example.test', host: 'photos.example.com', key: 'shared' },
-    { homeId: 'b', site: 'two.example.test', host: 'other.example.com', key: 'shared' },
+    { homeId: 'a', offer: 'rent', site: 'one.example.test', host: 'photos.example.com', key: 'shared' },
+    { homeId: 'b', offer: 'rent', site: 'two.example.test', host: 'other.example.com', key: 'shared' },
   ]);
+});
+
+test('reads the pictures of rooms and unclear homes, but not the homes', async (t) => {
+  const client = await emptyDatabase(t);
+  await addAdvert(client, 'one.example.test', 'a', {}, ['facade']);
+  await addAdvert(client, 'one.example.test', 'room', { rental_unit: 'private_room', bedrooms: null }, ['facade']);
+  await addAdvert(client, 'one.example.test', 'unclear', { rental_unit: 'unknown' }, ['facade']);
+
+  const { homes, pictures } = await new TursoMatchStore(client).read();
+
+  assert.deepEqual(homes.map(({ homeId }) => homeId), ['a']);
+  assert.deepEqual(pictures.map(({ homeId }) => homeId).sort(), ['a', 'room', 'unclear']);
 });
 
 test('reads every home when there are more than one read holds', async (t) => {

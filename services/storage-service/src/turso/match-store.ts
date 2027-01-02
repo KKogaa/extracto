@@ -10,18 +10,18 @@ export interface StoredMatches {
 const HOMES_PER_READ = 500;
 
 const HOME_IDS = `SELECT home_id FROM homes
-  WHERE active = 1 AND rental_unit = 'whole_home' AND operation IN (SELECT value FROM json_each(?))`;
+  WHERE active = 1 AND operation IN (SELECT value FROM json_each(?))`;
 
 const FACTS = `SELECT home_id, operation, property_type, price_amount, price_currency, area_m2, bedrooms, bathrooms,
     district, address_key, balcony, parking, first_seen_at
-  FROM homes WHERE home_id IN (SELECT value FROM json_each(?))`;
+  FROM homes WHERE home_id IN (SELECT value FROM json_each(?)) AND rental_unit = 'whole_home'`;
 
 const ADVERTS = `SELECT home_id, domain, url FROM home_sources
   WHERE home_id IN (SELECT value FROM json_each(?)) AND +active = 1 ORDER BY first_seen_at, domain`;
 
-const PICTURES = `SELECT s.home_id, s.domain, p.photo_key,
+const PICTURES = `SELECT s.home_id, h.operation, s.domain, p.photo_key,
     substr(p.url, 9, instr(substr(p.url, 9) || '/', '/') - 1) AS host
-  FROM home_sources s JOIN listing_photos p USING (domain, listing_id)
+  FROM homes h JOIN home_sources s USING (home_id) JOIN listing_photos p USING (domain, listing_id)
   WHERE s.home_id IN (SELECT value FROM json_each(?)) AND +s.active = 1`;
 
 export class TursoMatchStore {
@@ -91,6 +91,12 @@ function readHome(row: Row): MatchHome {
   };
 }
 
-function readPictureUse({ home_id, domain, host, photo_key }: Row): PictureUse {
-  return { homeId: String(home_id), site: String(domain), host: String(host), key: String(photo_key) };
+function readPictureUse(row: Row): PictureUse {
+  return {
+    homeId: String(row.home_id),
+    offer: String(row.operation) as MatchOffer,
+    site: String(row.domain),
+    host: String(row.host),
+    key: String(row.photo_key),
+  };
 }

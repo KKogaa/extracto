@@ -31,8 +31,8 @@ const home = (homeId: string, site: string, changes: Partial<MatchHome> = {}): M
   ...changes,
 });
 
-const uses = ({ homeId, adverts }: MatchHome, ...keys: string[]): PictureUse[] =>
-  adverts.flatMap(({ site }) => keys.map((key) => ({ homeId, site, host: HOST, key })));
+const uses = ({ homeId, operation, adverts }: MatchHome, ...keys: string[]): PictureUse[] =>
+  adverts.flatMap(({ site }) => keys.map((key) => ({ homeId, offer: operation, site, host: HOST, key })));
 
 const join = (homeA: string, homeB: string, pictures = 1): Join => ({ homeA, homeB, rule: 'same-file', pictures });
 
@@ -97,6 +97,22 @@ test('a picture on two homes of one site proves nothing', () => {
   assert.deepEqual(plan([a, neighbour, b], own).join, [join('a', 'b')]);
 });
 
+test('a picture that a room of the site also uses proves nothing', () => {
+  const [a, room, b] = [home('a', ONE), home('room', ONE), home('b', TWO)];
+  const { join: joins, report } = plan([a, b], [a, room, b].flatMap((each) => uses(each, 'facade')));
+
+  assert.deepEqual(joins, []);
+  assert.equal(report.rent.picturesSharedInOneSite, 1);
+});
+
+test('a name that one host shares still counts for the pair on the other host', () => {
+  const [a, neighbour, b] = [home('a', ONE), home('n', ONE), home('b', TWO)];
+  const elsewhere = uses(neighbour, 'p1').map((use) => ({ ...use, host: 'other.example.com' }));
+  const { sameName, sameFile } = plan([a, neighbour, b], [...uses(a, 'p1'), ...elsewhere, ...uses(b, 'p1')]).report.rent;
+
+  assert.deepEqual([sameName.pairs, sameFile.pairs], [1, 1]);
+});
+
 test('the rent and the sale of one advert do not spoil its pictures, and never join', () => {
   const offers = [ONE, TWO].flatMap((site) => [
     home(`rent-${site}`, site),
@@ -123,6 +139,29 @@ test('a home with two possible partners on one site joins neither', () => {
 
   assert.deepEqual(joins, []);
   assert.equal(report.rent.severalPartners, 2);
+});
+
+const SECOND_PARTNERS: Partial<MatchHome>[] = [
+  { areaM2: null },
+  { price: null },
+  { price: { amount: 2600, currency: 'PEN' } },
+];
+
+for (const changes of SECOND_PARTNERS) {
+  test(`a second partner with ${JSON.stringify(changes)} also stops the join`, () => {
+    const [a, b1, b2] = [home('a', ONE), home('b1', TWO), home('b2', TWO, changes)];
+    const { join: joins, report } = plan([a, b1, b2], [...uses(a, 'p1', 'p2'), ...uses(b1, 'p1'), ...uses(b2, 'p2')]);
+
+    assert.deepEqual(joins, []);
+    assert.equal(report.rent.severalPartners, 1);
+  });
+}
+
+test('a home of the site that contradicts is not a second partner', () => {
+  const [a, b1, b2] = [home('a', ONE), home('b1', TWO), home('b2', TWO, { bedrooms: 3 })];
+  const pictures = [...uses(a, 'p1', 'p2'), ...uses(b1, 'p1'), ...uses(b2, 'p2')];
+
+  assert.deepEqual(plan([a, b1, b2], pictures).join, [join('a', 'b1')]);
 });
 
 const CONTRADICTIONS: [keyof MatchHome, Partial<MatchHome>][] = [

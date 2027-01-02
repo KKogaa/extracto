@@ -120,14 +120,16 @@ sudo kubectl -n extracto exec deployment/extracto-storage-service -- \
 Locally, `npm run build` first and then `node dist/match-homes-cli.js report`; it reads the database of
 `TURSO_DATABASE_URL`.
 
-Both read every active whole home for rent or for sale, also those encaja doesn't show. Rooms are never
-compared. The rule `same-file` joins two homes of different sites when all of this holds:
+Both compare every active whole home for rent or for sale, also those encaja doesn't show. Rooms and homes
+whose kind is unclear are never compared; only their photos count, as used by another home. The rule `same-file` joins two homes of different sites when all of this holds:
 
 - They share a photo with the same file name on the same photo host. A photo that two homes of one site
   use, such as the front of a building, proves nothing.
 - District, bedrooms, area, rent or price, and currency are stated by both and equal.
 - Property type, bathrooms, parking, balcony and address fingerprint don't differ when both state them.
-- Neither home has a second possible partner on the same site, and every home of the group agrees.
+- Neither home has a second possible partner on the other's site: another home there that shares a photo and
+  contradicts nothing, even if its area or price differs or is missing.
+- Every home of the group agrees.
 
 `report` prints counts and site names, for rent and for sale, never a link, a code or an address:
 
