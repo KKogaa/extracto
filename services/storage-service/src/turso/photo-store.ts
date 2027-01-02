@@ -31,7 +31,9 @@ export const WHOLE_LISTING = '';
 
 const LINKS_OF_HOME = `(domain, listing_id) IN (
   SELECT offer.domain, offer.listing_id FROM home_sources link JOIN home_sources offer USING (domain, advert_id)
-  WHERE link.home_id = :code)`;
+  WHERE link.home_id IN (
+    SELECT member.home_id FROM homes given JOIN homes member ON member.code = given.code WHERE given.home_id = :code
+  ))`;
 
 const TAKEN_DOWN = 'SELECT domain, listing_id, photo_key FROM photo_takedowns';
 
@@ -114,7 +116,11 @@ export class TursoPhotoStore {
             ORDER BY domain, listing_id, position`,
           args: { code },
         },
-        { sql: 'SELECT position, source, url FROM encaja_home_photos_v1 WHERE code = ? ORDER BY position', args: [code] },
+        {
+          sql: `SELECT position, source, url FROM encaja_home_photos_v1
+            WHERE code = (SELECT code FROM homes WHERE home_id = ?) ORDER BY position`,
+          args: [code],
+        },
       ],
       'read',
     );

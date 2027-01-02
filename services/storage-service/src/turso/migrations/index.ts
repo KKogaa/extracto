@@ -16,6 +16,7 @@ import { fastHomeViews } from './015-fast-home-views';
 import { photoCopies } from './016-photo-copies';
 import { advertPages } from './017-advert-pages';
 import { projectPhotos } from './018-project-photos';
+import { homeGroups } from './019-home-groups';
 
 export interface Migration {
   version: number;
@@ -42,4 +43,5 @@ export const MIGRATIONS: Migration[] = [
   photoCopies,
   advertPages,
   projectPhotos,
+  homeGroups,
 ];
