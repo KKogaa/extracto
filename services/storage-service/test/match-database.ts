@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import type { Client, InValue } from '@libsql/client';
+import type { PictureLook } from '../src/copies/picture-hash';
 import { createTursoClient } from '../src/turso/client';
+import { TursoCopyStore } from '../src/turso/copy-store';
 import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
 
@@ -57,6 +60,12 @@ export async function addAdvert(
       }),
     ),
   );
+}
+
+export async function addCopy(client: Client, site: string, key: string, look?: PictureLook): Promise<void> {
+  const copyId = createHash('md5').update(`${site} ${key}`).digest('hex');
+  await insert(client, 'photo_copies', { copy_id: copyId, domain: site, photo_key: key, state: 'copied', bytes: 9, changed_at: SEEN });
+  if (look) await new TursoCopyStore(client).saveLooks([{ copyId, look }]);
 }
 
 function insert(client: Client, table: string, row: Record<string, InValue>) {

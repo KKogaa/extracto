@@ -64,7 +64,7 @@ test('status prints per-site counts and space without any address, key or copy_i
   );
   const store = new TursoCopyStore(client);
   await store.startCopy('abcdef0123456789abcdef0123456789', { site: ONE, key: 'secret-key-copied' }, 2500, NOW);
-  await store.finishCopy('abcdef0123456789abcdef0123456789', { site: ONE, key: 'secret-key-copied' }, NOW);
+  await store.finishCopy('abcdef0123456789abcdef0123456789', { site: ONE, key: 'secret-key-copied' }, 'plain', NOW);
   await store.finishBatch(ONE, TODAY, 'passed', new Date('2026-06-09T12:00:00.000Z'));
   await client.execute({
     sql: "INSERT INTO photo_copy_failures (domain, photo_key, tries, reason, next_try_at) VALUES (?, ?, 3, 'status 404', ?)",

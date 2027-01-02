@@ -3,7 +3,7 @@ import { test, TestContext } from 'node:test';
 import type { Client } from '@libsql/client';
 import { runMatchHomesCli } from '../src/match-homes-cli';
 import { TursoMatchStore } from '../src/turso/match-store';
-import { addAdvert, emptyDatabase } from './match-database';
+import { addAdvert, addCopy, emptyDatabase } from './match-database';
 
 const TURSO = { url: ':memory:', authToken: '' };
 const ONE = 'one.example.test';
@@ -91,6 +91,54 @@ test('sample takes at most the asked number, from both offers by default', async
   assert.equal(lines[3], '1 of 2 pairs. Nothing was changed.');
 });
 
+async function setUpLooks(t: TestContext) {
+  const given = await setUp(t);
+  const { client } = given;
+  for (const [site, homeId, host] of [[ONE, 'look-a', 'photos.example.com'], [TWO, 'look-b', 'other.example.com']]) {
+    const keys = ['x', 'y'].map((name) => `${homeId}-${name}`);
+    await addAdvert(client, site, homeId, { area_m2: 71 }, keys, host);
+    await addCopy(client, site, keys[0], { phash: '0f'.repeat(8), dhash: '0f'.repeat(8) });
+    await addCopy(client, site, keys[1], { phash: 'f0f0f0f000000000', dhash: 'f0f0f0f000000000' });
+  }
+  await addCopy(client, ONE, 'k1');
+  return given;
+}
+
+test('report counts what the rules by look would join, and sample shows those pairs', async (t) => {
+  const { client, lines, cli } = await setUpLooks(t);
+  const before = await contents(client);
+
+  await cli('report');
+
+  const byLook = lines.slice(lines.indexOf('Homes for rent, by look:'));
+  assert.deepEqual(byLook.slice(0, 11), [
+    'Homes for rent, by look:',
+    '- pictures used in several districts, so they prove nothing: 0',
+    '- homes with equal facts on another site, and how many have at least 1, 2 and 3 hashed pictures on both sides:',
+    `  - ${ONE} on ${TWO}: 3 (1, 1, 0)`,
+    `  - ${TWO} on ${ONE}: 3 (1, 1, 0)`,
+    'Rule same-picture, on top of same-file:',
+    '- pairs with enough pictures in common: 2',
+    '- contradict each other: 0 of 2 (0.0%)',
+    '- pairs left out, a home has several possible partners: 0',
+    '- pairs left out, another home of the group does not agree: 0',
+    '- pairs it would join: 1',
+  ]);
+  assert.ok(lines.includes('- stored copies still without a hash: 1'));
+  assert.ok(lines.some((line) => line.startsWith('- at most 12: known ')));
+  assert.doesNotMatch(lines.join('\n'), /secret|look-|https?:|Inventad|photos\.example|k\d/);
+
+  lines.length = 0;
+  await cli('sample', '--rule', 'same-picture', '--count', '100');
+  assert.deepEqual(lines, [
+    '1. rent, same pictures: 2',
+    `   look-a https://${ONE}/look-a`,
+    `   look-b https://${TWO}/look-b`,
+    '1 of 1 pairs. Nothing was changed.',
+  ]);
+  assert.deepEqual(await contents(client), before);
+});
+
 const VIEWS = ['encaja_homes_v1', 'encaja_sales_v1', 'encaja_home_photos_v1', 'encaja_home_adverts_v1', 'encaja_home_codes_v1'];
 
 async function setUpVisible(t: TestContext) {
@@ -154,6 +202,9 @@ test('arguments that are not understood are refused before the database is opene
     [],
     ['apply'],
     ['apply', '--rule', 'other'],
+    ['apply', '--rule', 'same-picture'],
+    ['apply', '--rule', 'near-miss'],
+    ['apply', '--rule', 'same-site'],
     ['undo'],
     ['undo', '--all', '--run', 'some-run'],
     ['apart', 'secret-a'],

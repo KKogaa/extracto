@@ -98,6 +98,7 @@ export const CONFIG = {
     batchSize: 40,
     batchMinShare: 0.9,
     batchRatioTolerance: 0.01,
+    hashesPerPass: 500,
     checkedUntil: parseCheckedUntil(process.env.PHOTO_COPIES_CHECKED_UNTIL),
   },
   homeMatching: {

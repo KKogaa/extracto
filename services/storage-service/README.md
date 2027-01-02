@@ -130,6 +130,20 @@ whose kind is unclear are never compared; only their photos count, as used by an
   contradicts nothing, even if its area or price differs or is missing.
 - Every home of the group agrees.
 
+Three more rules compare how [the stored copies](#photo-copies) look, for sites that keep the same photo on different
+hosts. They need no code per site. **They are only counted**: `report` and `sample` know them, `apply` and
+`HOME_MATCHING_RULES` refuse them.
+
+| Rule | Photos in common | Facts |
+|---|---|---|
+| `same-picture` | 2 that look the same | District, bedrooms, area, rent or price, and currency stated and equal |
+| `near-miss` | 3, by file or by look | The same, except one: rent or price up to 5% apart, or the area missing on one side |
+| `same-site` | 3, by file or by look, on one site | Equal, and stated the same by every home that uses those photos |
+
+The other conditions of `same-file` hold too, except that `same-site` allows several partners. Two pictures look
+the same when each of their two hashes differs by at most 6 of 64 bits. A plain picture, such as a grey "no image"
+one, never counts. Nor does a picture used in several districts, such as the logo of an agency.
+
 `report` prints counts and site names, for rent and for sale, never a link, a code or an address:
 
 - `with the same photo file name` against `with the same file name and photo host`: how much proof is
@@ -139,6 +153,20 @@ whose kind is unclear are never compared; only their photos count, as used by an
 - `have equal facts but contradict another`: the same, only for pairs the rule would otherwise join.
 - `several possible partners` and `used by several homes of one site`: usually units of one building.
 - `repeated homes it would hide`: how many fewer homes a list would show.
+
+After them come the numbers of the rules by look:
+
+- `stored copies still without a hash`: the numbers below are final only when this is 0.
+- `homes with equal facts on another site`: how many could be joined, and how many have at least 1, 2 and 3 hashed
+  pictures on both sides. Few of them means that the photos are not copied yet.
+- `pairs it would join`: only the ones `same-file` doesn't join already.
+- `How close pictures look`: for each limit from 0 to 12 bits, how many pictures of homes joined by `same-file` are
+  that close, and how many pairs of homes in different districts have a picture that close. The limit should
+  keep the first number high and the second near 0. The known pictures are the same file on both sites, so they
+  only show what copying changes. How well the rules work across photo hosts is seen in `sample`.
+
+Turn on a rule by look only after a person checked 100 random pairs of `sample` with none wrong, and fewer than 2%
+of its pairs with enough pictures in common contradict each other.
 
 `sample` prints random pairs the rule would join, with the codes and links of both homes, so that a person
 can open them and check. It prints to the terminal only. `--offer rent` or `--offer sale` limits it.
@@ -648,7 +676,7 @@ exactly one row, so collecting it again updates that row.
 | `search_permissions` | search and permitted dates | first and last permitted day, UTC; kept from the [permission records](#permitted-dates) |
 | `photo_permissions` | search and dates its photos are permitted | first and last permitted day, UTC; kept from the same records |
 | `photo_copy_permissions` | search and dates its photos may be copied | first and last permitted day, UTC; kept from the same records |
-| `photo_copies` | [copy of a photo](#photo-copies) | `copy_id`, site, key of the photo, `uploading`, `copied` or `deleting`, size of the four files |
+| `photo_copies` | [copy of a photo](#photo-copies) | `copy_id`, site, key of the photo, `uploading`, `copied` or `deleting`, size of the four files, two hashes of how it looks and `made`, `plain` or `unreadable` |
 | `photo_copy_failures` | photo that was refused | how often, the last reason, when it is tried again |
 | `photo_copy_sites` | copying state of a site | daily download count, `running`, `waiting` or `stopped`, next try time, when its batch ended and `passed` or `failed` |
 | `encaja_cache_state` | single row (`id = 1`) | whether `encaja_*_cache` must fall back to the live views (`dirty`) and whether storage-service is updating them (`writing`) |
@@ -1068,6 +1096,12 @@ A copy is four files, named with 32 random characters that say nothing about the
 No file is enlarged or cropped. All are upright and without camera data, location or comments. The
 bucket is private, so Turso keeps the `copy_id` and no address.
 
+Each copy also gets two short hashes of how its `320.webp` looks, to
+[find repeated homes](#counting-homes-that-look-repeated). Copies made before that get theirs from R2, up to 500 per
+pass next to the downloads, and no site is asked again. A plain picture gets none. Each pass that hashed older
+copies logs `{"event":"picture_hashes","hashed":500}`. When R2 can't be read, the downloads go on and the next pass
+tries the hashes again.
+
 **A copy is permanent for later runs.** It belongs to the site and the photo, not to a run or a listing's rows:
 another pass, a restart, a release or a new collection finds it and never downloads or uploads that photo
 again, and its `copy_id` stays the same. A collection that fails changes no copy.
@@ -1207,6 +1241,8 @@ extracto-storage-service/
 │   │   ├── queue-listener.service.ts          # queue events
 │   │   ├── queue-drainer.ts                   # moves completed jobs to MongoDB
 │   │   ├── match-homes.ts                     # which homes of several sites are one
+│   │   ├── match-by-look.ts                   # the same by how their pictures look, only counted
+│   │   ├── look-measures.ts                   # how close known and different pictures are
 │   │   ├── match-pass.ts                      # looks for them every 6 hours
 │   │   ├── page-processor.ts                  # processes the waiting pages
 │   │   ├── pass-loop.ts                       # one pass at a time, each minute or on request

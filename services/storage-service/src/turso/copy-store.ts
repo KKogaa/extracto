@@ -1,4 +1,5 @@
-import type { Client, Row } from '@libsql/client';
+import type { Client, InStatement, Row } from '@libsql/client';
+import type { PictureLook } from '../copies/picture-hash';
 import type { CopySite, CopySnapshot, PhotoFailure, PhotoId, PhotoToCopy, StoredCopy } from '../copies/plan-pass';
 
 const PROJECT_PREFIX = 'project:';
@@ -67,6 +68,15 @@ const IS_WANTED_OF_PROJECT = `SELECT 1 FROM project_photos p
       SELECT 1 FROM photo_copies k WHERE k.domain = p.domain AND k.photo_key = p.photo_key AND k.state = 'copied'
     )`;
 
+const SAVE_LOOKS = `UPDATE photo_copies
+  SET phash = look.value ->> 'phash', dhash = look.value ->> 'dhash', hash_state = look.value ->> 'state'
+  FROM json_each(?) look WHERE photo_copies.copy_id = look.value ->> 'copyId'`;
+
+export interface CopyLook {
+  copyId: string;
+  look: PictureLook;
+}
+
 export type StartSiteResult = 'already-running' | 'resumed' | 'batch-reset' | 'missing';
 
 export class TursoCopyStore {
@@ -122,9 +132,10 @@ export class TursoCopyStore {
     });
   }
 
-  async finishCopy(copyId: string, { site, key }: PhotoId, now: Date): Promise<void> {
+  async finishCopy(copyId: string, { site, key }: PhotoId, look: PictureLook, now: Date): Promise<void> {
     await this.client.batch(
       [
+        saveLooks([{ copyId, look }]),
         {
           sql: "UPDATE photo_copies SET state = 'copied', changed_at = ? WHERE copy_id = ?",
           args: [now.toISOString(), copyId],
@@ -133,6 +144,18 @@ export class TursoCopyStore {
       ],
       'write',
     );
+  }
+
+  async copiesWithoutLook(most: number): Promise<string[]> {
+    const { rows } = await this.client.execute({
+      sql: "SELECT copy_id FROM photo_copies WHERE state = 'copied' AND hash_state IS NULL LIMIT ?",
+      args: [most],
+    });
+    return rows.map(({ copy_id }) => String(copy_id));
+  }
+
+  async saveLooks(looks: CopyLook[]): Promise<void> {
+    await this.client.execute(saveLooks(looks));
   }
 
   async abandonUploads(startedBefore: Date, now: Date): Promise<void> {
@@ -255,6 +278,13 @@ export class TursoCopyStore {
     );
     return 'batch-reset';
   }
+}
+
+function saveLooks(looks: CopyLook[]): InStatement {
+  const rows = looks.map(({ copyId, look }) =>
+    typeof look === 'string' ? { copyId, state: look } : { copyId, state: 'made', ...look },
+  );
+  return { sql: SAVE_LOOKS, args: [JSON.stringify(rows)] };
 }
 
 function readPhotoId(row: Row): PhotoId {

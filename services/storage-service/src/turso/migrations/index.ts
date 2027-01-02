@@ -17,6 +17,7 @@ import { photoCopies } from './016-photo-copies';
 import { advertPages } from './017-advert-pages';
 import { projectPhotos } from './018-project-photos';
 import { homeGroups } from './019-home-groups';
+import { pictureHashes } from './020-picture-hashes';
 
 export interface Migration {
   version: number;
@@ -44,4 +45,5 @@ export const MIGRATIONS: Migration[] = [
   advertPages,
   projectPhotos,
   homeGroups,
+  pictureHashes,
 ];

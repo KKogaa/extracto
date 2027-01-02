@@ -70,21 +70,24 @@ export interface MatchPlan {
   report: MatchReport;
 }
 
-interface SharedPair extends Pair {
-  homes: [MatchHome, MatchHome];
+export type HomePair = [MatchHome, MatchHome];
+
+export interface SharedPair extends Pair {
+  homes: HomePair;
   pictures: number;
 }
 
-interface PictureHomes {
+export interface PictureHomes {
+  id: string;
   offer: MatchOffer;
   usersBySite: Map<string, Set<string>>;
   compared: Set<MatchHome>;
 }
 
-type HomesById = ReadonlyMap<string, MatchHome>;
+export type HomesById = ReadonlyMap<string, MatchHome>;
 
 const FILE_NAME = ({ key }: PictureUse) => key;
-const FILE_ON_HOST = ({ host, key }: PictureUse) => `${host} ${key}`;
+export const FILE_ON_HOST = ({ host, key }: PictureUse) => `${host} ${key}`;
 
 export function planMatches(
   homes: MatchHome[],
@@ -142,7 +145,7 @@ export function planMatches(
   };
 }
 
-class HomeGroups {
+export class HomeGroups {
   private readonly groups: Map<string, MatchHome[]>;
 
   constructor(
@@ -186,7 +189,7 @@ class HomeGroups {
   }
 }
 
-function homesOfPictures(
+export function homesOfPictures(
   pictures: PictureUse[],
   homesById: HomesById,
   identityOf: (use: PictureUse) => string,
@@ -194,7 +197,7 @@ function homesOfPictures(
   const found = new Map<string, PictureHomes>();
   for (const use of pictures) {
     const id = `${use.offer} ${identityOf(use)}`;
-    const picture = found.get(id) ?? { offer: use.offer, usersBySite: new Map(), compared: new Set() };
+    const picture = found.get(id) ?? { id, offer: use.offer, usersBySite: new Map(), compared: new Set() };
     picture.usersBySite.set(use.site, (picture.usersBySite.get(use.site) ?? new Set()).add(use.homeId));
     const home = homesById.get(use.homeId);
     if (home) picture.compared.add(home);
@@ -204,8 +207,12 @@ function homesOfPictures(
 }
 
 function pairsSharing(pictures: PictureHomes[]): SharedPair[] {
+  return countShared(pictures.filter(isUsable).flatMap((picture) => pairsOfPicture(picture, areOnDifferentSites)));
+}
+
+export function countShared(pairsOfHomes: HomePair[]): SharedPair[] {
   const pairs = new Map<string, SharedPair>();
-  for (const homes of pictures.filter(isUsable).flatMap(pairsOfPicture)) {
+  for (const homes of pairsOfHomes) {
     const pair = pairOf(...homes);
     const key = pairKey(pair);
     pairs.set(key, { ...pair, homes, pictures: (pairs.get(key)?.pictures ?? 0) + 1 });
@@ -217,21 +224,24 @@ function withoutRepeats(pairs: SharedPair[]): SharedPair[] {
   return [...new Map(pairs.map((pair) => [pairKey(pair), pair])).values()];
 }
 
-function pairsOfPicture({ compared }: PictureHomes): [MatchHome, MatchHome][] {
+export function pairsOfPicture(
+  { compared }: PictureHomes,
+  canPair: (a: MatchHome, b: MatchHome) => boolean,
+): HomePair[] {
   const homes = [...compared];
   return homes.flatMap((a, index) =>
     homes
       .slice(index + 1)
-      .filter((b) => !haveCommonSite(a, b))
-      .map((b): [MatchHome, MatchHome] => [a, b]),
+      .filter((b) => canPair(a, b))
+      .map((b): HomePair => [a, b]),
   );
 }
 
-function isUsable({ usersBySite }: PictureHomes): boolean {
+export function isUsable({ usersBySite }: PictureHomes): boolean {
   return [...usersBySite.values()].every((users) => users.size === 1);
 }
 
-function withOnePartner(pairs: SharedPair[]): SharedPair[] {
+export function withOnePartner(pairs: SharedPair[]): SharedPair[] {
   const partners = countEach(pairs.flatMap(partnerPlaces));
   return pairs.filter((pair) => partnerPlaces(pair).every((place) => partners.get(place) === 1));
 }
@@ -240,12 +250,12 @@ function partnerPlaces({ homes: [a, b] }: SharedPair): string[] {
   return [...sitesOf(b).map((site) => `${a.homeId} ${site}`), ...sitesOf(a).map((site) => `${b.homeId} ${site}`)];
 }
 
-function haveEqualFacts({ homes: [a, b] }: SharedPair): boolean {
+export function haveEqualFacts({ homes: [a, b] }: Pick<SharedPair, 'homes'>): boolean {
   const others = neededFacts(b);
   return neededFacts(a).every((fact, index) => fact != null && fact === others[index]);
 }
 
-function neededFacts({ district, bedrooms, areaM2, price }: MatchHome) {
+export function neededFacts({ district, bedrooms, areaM2, price }: MatchHome) {
   return [district, bedrooms, areaM2, price?.amount, price?.currency];
 }
 
@@ -253,20 +263,24 @@ function haveDifferentPrice({ homes: [{ price: a }, { price: b }] }: SharedPair)
   return a !== null && b !== null && (a.amount !== b.amount || a.currency !== b.currency);
 }
 
-function contradictions(a: MatchHome, b: MatchHome): MatchFact[] {
+export function contradictions(a: MatchHome, b: MatchHome): MatchFact[] {
   const isOtherDistrict = a.district !== null && b.district !== null && a.district !== b.district;
   return [...(isOtherDistrict ? (['district'] as const) : []), ...contradictingFacts(a, b)];
 }
 
-function haveCommonSite(a: MatchHome, b: MatchHome): boolean {
+export function areOnDifferentSites(a: MatchHome, b: MatchHome): boolean {
+  return !haveCommonSite(a, b);
+}
+
+export function haveCommonSite(a: MatchHome, b: MatchHome): boolean {
   return a.adverts.some(({ site }) => b.adverts.some((other) => other.site === site));
 }
 
-function sitesOf({ adverts }: MatchHome): string[] {
+export function sitesOf({ adverts }: MatchHome): string[] {
   return [...new Set(adverts.map(({ site }) => site))].sort();
 }
 
-function sitesOfPair({ homes }: SharedPair): string {
+export function sitesOfPair({ homes }: SharedPair): string {
   return homes.flatMap(sitesOf).sort().join(' + ');
 }
 
@@ -274,12 +288,12 @@ function countPairs(pairs: SharedPair[]): PairCounts {
   return { pairs: pairs.length, equalFacts: pairs.filter(haveEqualFacts).length };
 }
 
-function countContradictions(pairs: SharedPair[]): Contradictions {
+export function countContradictions(pairs: SharedPair[]): Contradictions {
   const found = pairs.map(({ homes }) => contradictions(...homes)).filter((facts) => facts.length > 0);
   return { pairs: found.length, facts: countEach(found.flat()) };
 }
 
-function countEach<Value>(values: Value[]): Map<Value, number> {
+export function countEach<Value>(values: Value[]): Map<Value, number> {
   const counts = new Map<Value, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
   return counts;
@@ -290,14 +304,14 @@ function firstSeen(a: MatchHome, b: MatchHome): MatchHome {
   return a.homeId < b.homeId ? a : b;
 }
 
-function strongestFirst(a: Pair & { pictures: number }, b: Pair & { pictures: number }): number {
+export function strongestFirst(a: Pair & { pictures: number }, b: Pair & { pictures: number }): number {
   return b.pictures - a.pictures || (pairKey(a) < pairKey(b) ? -1 : 1);
 }
 
-function pairOf({ homeId: one }: MatchHome, { homeId: other }: MatchHome): Pair {
+export function pairOf({ homeId: one }: MatchHome, { homeId: other }: MatchHome): Pair {
   return one < other ? { homeA: one, homeB: other } : { homeA: other, homeB: one };
 }
 
-function pairKey({ homeA, homeB }: Pair): string {
+export function pairKey({ homeA, homeB }: Pair): string {
   return `${homeA} ${homeB}`;
 }
