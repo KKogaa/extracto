@@ -54,7 +54,7 @@ function setUp(t: TestContext) {
   const purge = t.mock.fn(async (_today: string) => 0);
   const clock = { today: '2026-06-10' };
   const now = () => new Date(`${clock.today}T12:00:00.000Z`);
-  const check = new PermissionCheck({ read, replace, rebuildCache }, { purge }, path, now);
+  const check = new PermissionCheck({ read, replace, rebuildCache }, [{ purge }], path, now);
   const start = async () => {
     check.start();
     await settle();
@@ -291,7 +291,7 @@ test('a dirty cache or a new database UTC day rebuilds the cached home views eve
   writeFileSync(path, JSON.stringify([RECORD]));
   const skewed = new PermissionCheck(
     { read: readWithLag, replace, rebuildCache },
-    { purge: async () => 0 },
+    [{ purge: async () => 0 }],
     path,
     () => new Date('2026-06-11T00:00:05.000Z'),
   );
@@ -325,7 +325,7 @@ test('clears advert photos and pages when advert path is not permitted, and skip
   };
   const check = new PermissionCheck(
     { read: async () => ({ searches: [], dates: [], photoDates: [], copyDates: [], today: '2026-06-10', cacheDirty: false }), replace: async () => {}, rebuildCache: async () => {} },
-    { purge: async () => 0 },
+    [{ purge: async () => 0 }],
     path,
     () => new Date('2026-06-10T12:00:00.000Z'),
     {
@@ -367,4 +367,17 @@ test('clears advert photos and pages when advert path is not permitted, and skip
   assert.deepEqual(purgedPhotos, ['roomver.com']);
   assert.deepEqual(purgedPages, ['roomver.com']);
   await check.stop();
+});
+
+test('every photo store is purged, and the log counts them together', async (t) => {
+  const { lines, path, read, replace, rebuildCache } = setUp(t);
+  const stores = [3, 4].map((count) => ({ purge: t.mock.fn(async (_today: string) => count) }));
+  const check = new PermissionCheck({ read, replace, rebuildCache }, stores, path, () => new Date('2026-06-10T12:00:00.000Z'));
+  writeFileSync(path, '[]');
+
+  check.start();
+  await settle();
+
+  assert.deepEqual(stores.map(({ purge }) => purge.mock.calls.map(({ arguments: [today] }) => today)), [['2026-06-10'], ['2026-06-10']]);
+  assert.ok(lines.some((line) => line.endsWith('because their permission ended: 7')));
 });

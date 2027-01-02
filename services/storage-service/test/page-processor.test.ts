@@ -98,7 +98,7 @@ async function setUpTurso(t: TestContext) {
     new JobOutcomeService(...stores, { request: async () => null }, {
       saveFetched: async () => {},
       saveReprocessed: async () => {},
-    }, new TursoProjectStore(client)),
+    }, new TursoProjectStore(client), { saveFetched: async () => {}, saveReprocessed: async () => {} }),
     () => client.execute('SELECT 1'),
   );
   t.after(() => processor.stop());

@@ -29,6 +29,7 @@ import { MIGRATIONS } from './turso/migrations';
 import { TursoPermissionStore } from './turso/permission-store';
 import { TursoPhotoStore } from './turso/photo-store';
 import { TursoProductStore } from './turso/product-store';
+import { TursoProjectPhotoStore } from './turso/project-photo-store';
 import { TursoProjectStore } from './turso/project-store';
 import { TursoRunStore } from './turso/run-store';
 
@@ -67,10 +68,11 @@ async function main() {
     running.rawPages = rawPages;
     await assertMigrated(client, MIGRATIONS);
     const photoStore = new TursoPhotoStore(client);
+    const projectPhotoStore = new TursoProjectPhotoStore(client);
     const advertPageStore = new TursoAdvertPageStore(client);
     running.permissionCheck = new PermissionCheck(
       new TursoPermissionStore(client),
-      photoStore,
+      [photoStore, projectPhotoStore],
       CONFIG.permissionRecordsPath,
       undefined,
       {
@@ -85,19 +87,16 @@ async function main() {
     const homeStore = new TursoHomeStore(client);
     const collectionStore = new TursoCollectionStore(client, CONFIG.collections);
     const pageRequester = new PageRequester(rawPages, CONFIG.fetchApi);
-    const listingPhotos = new ListingPhotosService(
-      photoStore,
-      collectionStore,
-      CONFIG.photos,
-      CONFIG.permissionRecordsPath,
-    );
+    const galleriesTo = (store: Pick<TursoPhotoStore, 'save'>) =>
+      new ListingPhotosService(store, collectionStore, CONFIG.photos, CONFIG.permissionRecordsPath);
     const outcomes = new JobOutcomeService(
       productStore,
       homeStore,
       collectionStore,
       pageRequester,
-      listingPhotos,
+      galleriesTo(photoStore),
       new TursoProjectStore(client),
+      galleriesTo(projectPhotoStore),
       async (site, listings, galleries, parserVersion, observedAt) => {
         const plan = advertPlanOf(site);
         if (!plan) return;

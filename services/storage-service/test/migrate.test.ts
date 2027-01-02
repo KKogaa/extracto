@@ -109,7 +109,7 @@ test('a roommate flag without evidence is refused', async (t) => {
 test('an empty database gets every table, and a second run changes nothing', async (t) => {
   const client = await emptyDatabase(t);
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
   const schema = await schemaOf(client);
   assert.deepEqual(await migrate(client, MIGRATIONS), []);
 
@@ -138,6 +138,8 @@ test('an empty database gets every table, and a second run changes nothing', asy
       'photo_takedowns',
       'product_prices',
       'products',
+      'project_photo_takedowns',
+      'project_photos',
       'project_searches',
       'projects',
       'run_summaries',
@@ -162,10 +164,10 @@ test('a migration that fails halfway applies nothing and is named', async (t) =>
 
 test('the check names a missing migration and changes nothing', async (t) => {
   const client = await migratedDatabase(t);
-  const later: Migration = { version: 18, name: '018-later', statements: ['CREATE TABLE later (id TEXT)'] };
+  const later: Migration = { version: 19, name: '019-later', statements: ['CREATE TABLE later (id TEXT)'] };
   const schema = await schemaOf(client);
 
-  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 018-later\./);
+  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 019-later\./);
 
   assert.deepEqual(await schemaOf(client), schema);
   await assertMigrated(client, MIGRATIONS);
@@ -254,7 +256,7 @@ test('migration 005 can be applied before 004 and 004 applies afterwards', async
   const withoutFourth = MIGRATIONS.slice(0, 14).filter(({ version }) => version !== 4);
 
   assert.deepEqual(await migrate(client, withoutFourth), [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16, 17]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16, 17, 18]);
   await assertMigrated(client, MIGRATIONS);
 });
 

@@ -1,5 +1,6 @@
+import type { ListingGallery } from '../types/listing-photos.types';
 import type { ProjectCandidate, RealEstateProject } from '../types/project.types';
-import type { Money } from '../types/real-estate.types';
+import type { ListingKey, Money } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import {
   isBelowSaleMinimum,
@@ -22,18 +23,28 @@ const STAGES: Options<NonNullable<RealEstateProject['stage']>> = { planning: tru
 export function normalizeProjects(candidates: ProjectCandidate[]): {
   projects: RealEstateProject[];
   rejections: Rejection[];
+  galleries: ListingGallery[];
 } {
-  const read = candidates.map(readProject);
-  const projects = read.filter((project) => typeof project !== 'string');
-  const reasons = read.filter((project) => typeof project === 'string');
+  const read = candidates.map((candidate) => ({ project: readProject(candidate), images: candidate.images ?? [] }));
+  const reasons = read.map(({ project }) => project).filter((project) => typeof project === 'string');
+  const kept = read.flatMap(({ project, images }) => (typeof project === 'string' ? [] : [{ project, images }]));
+  const projects = mergeRepeated(kept.map(({ project }) => project));
 
   return {
-    projects: mergeRepeated(projects),
+    projects,
     rejections: [...new Set(reasons)].map((reason) => ({
       reason,
       count: reasons.filter((each) => each === reason).length,
     })),
+    galleries: projects.map((project) => ({
+      listing: keyOfProject(project),
+      images: kept.filter((each) => each.project.projectId === project.projectId).flatMap(({ images }) => images),
+    })),
   };
+}
+
+export function keyOfProject({ domain, projectId }: RealEstateProject): ListingKey {
+  return [domain, projectId, 'sale'];
 }
 
 function mergeRepeated(projects: RealEstateProject[]): RealEstateProject[] {

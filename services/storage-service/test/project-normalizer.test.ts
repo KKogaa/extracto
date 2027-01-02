@@ -75,7 +75,24 @@ test('rejects what is not for sale', () => {
     assert.deepEqual(normalizeProjects([{ ...CANDIDATE, operation }]), {
       projects: [],
       rejections: [{ reason: 'not for sale', count: 1 }],
+      galleries: [],
     });
   }
   assert.equal(normalizeProjects([{ ...CANDIDATE, operation: 'sale' }]).projects.length, 1);
+});
+
+test('each kept project has one gallery, with the photos of every entry that repeats it', () => {
+  const images = (name: string) => [{ sizes: [{ url: `https://photos.example.test/${name}.jpg` }] }];
+
+  const { galleries } = normalizeProjects([
+    { ...CANDIDATE, images: images('front') },
+    { ...CANDIDATE, images: images('patio') },
+    { ...CANDIDATE, projectId: 'INV-2' },
+    { ...CANDIDATE, projectId: undefined, images: images('nobody') },
+  ]);
+
+  assert.deepEqual(galleries, [
+    { listing: ['projects.example.test', 'INV-1', 'sale'], images: [...images('front'), ...images('patio')] },
+    { listing: ['projects.example.test', 'INV-2', 'sale'], images: [] },
+  ]);
 });

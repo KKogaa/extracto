@@ -13,18 +13,21 @@ export interface HomePhotos {
   shown: (StoredPhoto & { position: number })[];
 }
 
-interface DatedPhoto extends Photo {
+export interface DatedPhoto extends Photo {
   addedAt: string | null;
 }
 
-interface StoredOffer {
+export interface StoredGallery {
   domain: string;
   storedId: string;
   photos: DatedPhoto[];
+}
+
+interface StoredOffer extends StoredGallery {
   fromAdvert: boolean;
 }
 
-const WHOLE_LISTING = '';
+export const WHOLE_LISTING = '';
 
 const LINKS_OF_HOME = `(domain, listing_id) IN (
   SELECT offer.domain, offer.listing_id FROM home_sources link JOIN home_sources offer USING (domain, advert_id)
@@ -240,12 +243,12 @@ function replacePhotos(changed: StoredOffer[], fromAdvert: 0 | 1): InStatement[]
   ];
 }
 
-function withoutTakenDown({ domain, storedId }: StoredOffer, photos: Photo[], takenDown: Set<string>): Photo[] {
+export function withoutTakenDown({ domain, storedId }: StoredGallery, photos: Photo[], takenDown: Set<string>): Photo[] {
   if (takenDown.has(keyOf(domain, storedId, WHOLE_LISTING))) return [];
   return photos.filter(({ key }) => !takenDown.has(keyOf(domain, storedId, key)));
 }
 
-function withDates(photos: Photo[], { photos: stored }: StoredOffer, observedAt: string): DatedPhoto[] {
+export function withDates(photos: Photo[], { photos: stored }: StoredGallery, observedAt: string): DatedPhoto[] {
   const dates = new Map(stored.map(({ key, addedAt }) => [key, { addedAt }]));
   return photos.map((photo) => ({ ...photo, addedAt: observedAt, ...dates.get(photo.key) }));
 }
@@ -264,17 +267,17 @@ function groupPhotos(rows: Row[]): Map<string, StoredOffer> {
   return offers;
 }
 
-function areSamePhotos(some: Photo[], others: Photo[]): boolean {
+export function areSamePhotos(some: Photo[], others: Photo[]): boolean {
   return (
     some.length === others.length &&
     some.every(({ key, url }, index) => key === others[index].key && url === others[index].url)
   );
 }
 
-function readStoredPhoto(row: Row): StoredPhoto {
+export function readStoredPhoto(row: Row): StoredPhoto {
   return { source: String(row.source), url: String(row.url) };
 }
 
-function keyOf(...parts: unknown[]): string {
+export function keyOf(...parts: unknown[]): string {
   return JSON.stringify(parts);
 }

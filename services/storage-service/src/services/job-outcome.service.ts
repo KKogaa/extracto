@@ -5,7 +5,7 @@ import type { TursoProductStore } from '../turso/product-store';
 import type { TursoProjectStore } from '../turso/project-store';
 import type { CollectionPage, FetchResult, PageRequest, StoredJob } from '../types';
 import type { ListingGallery } from '../types/listing-photos.types';
-import type { ListingKey, RealEstateListing } from '../types/real-estate.types';
+import type { RealEstateListing } from '../types/real-estate.types';
 import type { Rejection } from '../types/rejection.types';
 import { firstPageAgain } from './collection-completeness';
 import { keyOfListing, type RejectionReason } from './listing-normalizer';
@@ -15,6 +15,7 @@ import { logJobOutcome, type JobOutcome } from './outcome-log';
 import type { PageRequester } from './page-requester';
 import { ProductExtractorService } from './product-extractor.service';
 import { normalizeProducts } from './product-normalizer';
+import { keyOfProject } from './project-normalizer';
 import { RealEstateExtractorService } from './real-estate-extractor.service';
 
 const FIRST_PAGE = 1;
@@ -50,6 +51,8 @@ type Reading = CleanRecords | NoRecords;
 
 type WriteMode = 'save' | 'correct';
 
+type GallerySaver = Pick<ListingPhotosService, 'saveFetched' | 'saveReprocessed'>;
+
 export type AdvertCardRecorder = (
   site: string,
   listings: RealEstateListing[],
@@ -67,8 +70,9 @@ export class JobOutcomeService {
     private readonly homeStore: Pick<TursoHomeStore, 'saveListings' | 'correctListings'>,
     private readonly collectionStore: Pick<TursoCollectionStore, 'recordPage' | 'closeUnaccepted'>,
     private readonly pageRequester: Pick<PageRequester, 'request'>,
-    private readonly listingPhotos: Pick<ListingPhotosService, 'saveFetched' | 'saveReprocessed'>,
+    private readonly listingPhotos: GallerySaver,
     private readonly projectStore: Pick<TursoProjectStore, 'saveProjects'>,
+    private readonly projectPhotos: GallerySaver,
     private readonly recordAdvertCards?: AdvertCardRecorder
   ) {}
 
@@ -92,7 +96,7 @@ export class JobOutcomeService {
       }
     }
     const galleryPage = this.galleryPageOf(result, reading, collection);
-    if (galleryPage) await this.listingPhotos.saveFetched(galleryPage);
+    if (galleryPage) await this.gallerySaverOf(result.url).saveFetched(galleryPage);
     await this.noteAdvertCards(result, reading, collection);
     return outcome;
   }
@@ -101,7 +105,7 @@ export class JobOutcomeService {
     const reading = this.checkAskedPage(result.url, this.readRecords(result, 'correct', collection), collection);
     const outcome = await this.storeRecords(result, reading);
     const galleryPage = this.galleryPageOf(result, reading, collection);
-    if (galleryPage) await this.listingPhotos.saveReprocessed(galleryPage);
+    if (galleryPage) await this.gallerySaverOf(result.url).saveReprocessed(galleryPage);
     return outcome;
   }
 
@@ -190,6 +194,10 @@ export class JobOutcomeService {
     const site = this.realEstateExtractor.realEstateSiteOf(result.url);
     if (!site) return;
     await this.recordAdvertCards(site, reading.listings, reading.galleries ?? [], reading.parserVersion, new Date(result.fetchedAt));
+  }
+
+  private gallerySaverOf(url: string): GallerySaver {
+    return this.realEstateExtractor.isProjectSite(url) ? this.projectPhotos : this.listingPhotos;
   }
 
   private galleryPageOf(
@@ -293,8 +301,8 @@ export class JobOutcomeService {
   }
 
   private readProjects({ html, url }: FetchResult, collection?: CollectionPage): Reading {
-    const { projects, rejections, parserVersion } = this.realEstateExtractor.extractProjects(html, url);
-    const listings = projects.map(({ domain, projectId }): ListingKey => [domain, projectId, 'sale']);
+    const { projects, rejections, galleries, parserVersion } = this.realEstateExtractor.extractProjects(html, url);
+    const listings = projects.map(keyOfProject);
     const problem = unidentifiedProblem(rejections);
     const search = collection && this.isInSearch(url, collection) ? collection.search : null;
 
@@ -310,6 +318,7 @@ export class JobOutcomeService {
           parserVersion,
           rejections,
           page: { problem, listings, unread: [] },
+          galleries,
           save: (observedAt) => this.projectStore.saveProjects(projects, observedAt, search),
         };
   }

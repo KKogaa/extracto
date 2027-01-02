@@ -42,11 +42,13 @@ function normalizeGallery(images: PhotoCandidate[], rules: PhotoRules): { photos
   const photosByKey = new Map<string, MeasuredPhoto>();
   const reasonsByKey = new Map<string, string>();
 
-  for (const { sizes } of images) {
-    const passing = sizes.filter(({ url }) => whyDropped(url, rules) === null).map(measure);
+  for (const { sizes, sizelessUrl } of images) {
+    const passing = sizes
+      .filter(({ url }) => whyDropped(url, rules) === null)
+      .map((size) => measure(size, sizelessUrl));
     if (passing.length === 0) {
       const [{ url }] = sizes;
-      reasonsByKey.set(photoKey(url), whyDropped(url, rules) ?? '');
+      reasonsByKey.set(photoKey(sizelessUrl ?? url), whyDropped(url, rules) ?? '');
       continue;
     }
     const photo = passing.reduce(largest);
@@ -90,7 +92,7 @@ function isHost(hostname: string, expected: string): boolean {
   return parent.join('.') === expected.slice(WILDCARD.length);
 }
 
-function measure({ url, width, density }: PhotoSize): MeasuredPhoto {
+function measure({ url, width, density }: PhotoSize, sizelessUrl = url): MeasuredPhoto {
   const { pathname, searchParams } = new URL(url);
   const stated =
     width ??
@@ -98,7 +100,7 @@ function measure({ url, width, density }: PhotoSize): MeasuredPhoto {
     pathname.match(SIZE_FOLDER)?.[1] ??
     WIDTH_FIELDS.map((field) => searchParams.get(field)).find((value) => value !== null);
   return {
-    key: photoKey(url),
+    key: photoKey(sizelessUrl),
     url,
     width: Number(stated) || 0,
     density: density ?? Number(pathname.match(DENSITY_SUFFIX)?.[1] ?? 1),

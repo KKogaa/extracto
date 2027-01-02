@@ -9,6 +9,7 @@ export interface PhotoSize {
 
 export interface PhotoCandidate {
   sizes: PhotoSize[];
+  sizelessUrl?: string;
 }
 
 export interface ListingGallery {

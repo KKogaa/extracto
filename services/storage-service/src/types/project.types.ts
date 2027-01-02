@@ -1,3 +1,4 @@
+import type { PhotoCandidate } from './listing-photos.types';
 import type { Money } from './real-estate.types';
 
 export interface RealEstateProject {
@@ -13,4 +14,6 @@ export interface RealEstateProject {
   stage: 'planning' | 'construction' | 'ready' | null;
 }
 
-export type ProjectCandidate = { [K in keyof RealEstateProject | 'operation']?: unknown };
+export type ProjectCandidate = { [K in keyof RealEstateProject | 'operation']?: unknown } & {
+  images?: PhotoCandidate[];
+};

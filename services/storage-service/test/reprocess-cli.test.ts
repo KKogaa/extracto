@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { CONFIG } from '../src/config';
 import type { MongoConfig } from '../src/raw-pages/client';
 import { RawPageStore, type ReprocessCount } from '../src/raw-pages/raw-page-store';
 import { knownSiteVersions, runReprocessCli, type ReprocessStore } from '../src/reprocess-cli';
 import { JobOutcomeService } from '../src/services/job-outcome.service';
+import { ListingPhotosService } from '../src/services/listing-photos.service';
 import { PageProcessor } from '../src/services/page-processor';
 import { createTursoClient } from '../src/turso/client';
 import { TursoCollectionStore } from '../src/turso/collection-store';
@@ -13,6 +16,7 @@ import { TursoHomeStore } from '../src/turso/home-store';
 import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
 import { TursoProductStore } from '../src/turso/product-store';
+import { TursoProjectPhotoStore } from '../src/turso/project-photo-store';
 import { TursoProjectStore } from '../src/turso/project-store';
 import { fakeCollection, LIMITS } from './fake-raw-pages';
 
@@ -221,7 +225,7 @@ test('MongoDB failure exits with error, marks nothing, and closes the store', as
   assert.equal(closed, true);
 });
 
-test('reprocessing a saved Nexo page puts its projects in the table and the view', async (t) => {
+test('reprocessing a saved Nexo page puts its projects and their photos in the tables and the views', async (t) => {
   t.mock.method(console, 'log', () => {});
   const client = createTursoClient({ url: ':memory:', authToken: '' });
   t.after(() => client.close());
@@ -231,6 +235,13 @@ test('reprocessing a saved Nexo page puts its projects in the table and the view
     sql: `INSERT INTO search_permissions (search, starts_on, ends_on) VALUES (?, date('now', '-1 day'), date('now', '+1 day'))`,
     args: [search],
   });
+  await client.execute('INSERT INTO photo_permissions SELECT * FROM search_permissions');
+  const folder = mkdtempSync(join(tmpdir(), 'reprocess-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const recordsPath = join(folder, 'permissions.json');
+  const record = { source: 'nexoinmobiliario.pe', collect: ['/departamentos'], startDate: '2020-01-01', endDate: '2099-12-31', photos: true };
+  writeFileSync(recordsPath, JSON.stringify([record]));
+  const collections = new TursoCollectionStore(client, { abandonedAfterMs: 1, minFailedInARow: 2, confirmedNextLinkHosts: [] });
   const fake = makeFakeStore();
   const fetchedAt = new Date();
   await fake.store.save(
@@ -243,16 +254,17 @@ test('reprocessing a saved Nexo page puts its projects in the table and the view
     },
     { search, startedAt: fetchedAt.toISOString(), page: 1, pages: 1, pageParam: 'page' },
   );
-  await fake.raw.pages.updateOne({ _id: 'nexo' }, { $set: { state: 'needs_review', parserVersion: 6 } });
+  await fake.raw.pages.updateOne({ _id: 'nexo' }, { $set: { state: 'completed', parserVersion: 7 } });
   const processor = new PageProcessor(
     fake.store,
     new JobOutcomeService(
       new TursoProductStore(client),
       new TursoHomeStore(client),
-      new TursoCollectionStore(client, { abandonedAfterMs: 1, minFailedInARow: 2, confirmedNextLinkHosts: [] }),
+      collections,
       { request: async () => null },
-      { saveFetched: async () => {}, saveReprocessed: async () => {} },
+      { saveFetched: async () => assert.fail('not homes'), saveReprocessed: async () => assert.fail('not homes') },
       new TursoProjectStore(client),
+      new ListingPhotosService(new TursoProjectPhotoStore(client), collections, CONFIG.photos, recordsPath),
     ),
     () => client.execute('SELECT 1'),
   );
@@ -265,4 +277,6 @@ test('reprocessing a saved Nexo page puts its projects in the table and the view
     const { rows } = await client.execute(`SELECT ${column} AS id FROM ${table} ORDER BY id`);
     assert.deepEqual(rows.map(({ id }) => String(id).replace('nexoinmobiliario.pe:', '')), ['9001', '9002'], table);
   }
+  const { rows } = await client.execute('SELECT code, count(*) AS photos FROM encaja_project_photos_v1 GROUP BY code ORDER BY code');
+  assert.deepEqual(rows.map(({ code, photos }) => [code, photos]), [['nexoinmobiliario.pe:9001', 3], ['nexoinmobiliario.pe:9002', 1]]);
 });

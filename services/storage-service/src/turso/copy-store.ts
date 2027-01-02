@@ -1,22 +1,42 @@
 import type { Client, Row } from '@libsql/client';
 import type { CopySite, CopySnapshot, PhotoFailure, PhotoId, PhotoToCopy, StoredCopy } from '../copies/plan-pass';
 
-const SITES = `SELECT domain FROM photo_copies
+const PROJECT_PREFIX = 'project:';
+
+const IS_ACTIVE_PROJECT = `r.last_seen_at >= strftime(
+    '%Y-%m-%dT%H:%M:%fZ', (SELECT max(o.last_seen_at) FROM projects o WHERE o.domain = r.domain), '-15 days')`;
+
+const WITH_SITES = `WITH sites (domain) AS MATERIALIZED (SELECT domain FROM photo_copies
   UNION SELECT hss.domain FROM photo_copy_permissions perm
     CROSS JOIN home_source_searches hss ON hss.search = perm.search
-    WHERE :today BETWEEN perm.starts_on AND perm.ends_on`;
+    WHERE :today BETWEEN perm.starts_on AND perm.ends_on
+  UNION SELECT ps.domain FROM photo_copy_permissions perm
+    CROSS JOIN project_searches ps ON ps.search = perm.search
+    WHERE :today BETWEEN perm.starts_on AND perm.ends_on)`;
 
-const ACTIVE_PHOTOS = `SELECT p.domain, p.listing_id, s.home_id, p.photo_key, p.url, p.position, p.added_at, h.last_seen_at
+const ACTIVE_PHOTOS = `${WITH_SITES}
+  SELECT p.domain, p.listing_id, s.home_id, p.photo_key, p.url, p.position, p.added_at, h.last_seen_at
   FROM listing_photos p
   CROSS JOIN home_sources s ON s.domain = p.domain AND s.listing_id = p.listing_id
   CROSS JOIN homes h ON h.home_id = s.home_id
-  WHERE p.domain IN (${SITES}) AND s.active = 1 AND h.active = 1`;
+  WHERE p.domain IN sites AND s.active = 1 AND h.active = 1
+  UNION ALL
+  SELECT p.domain, '${PROJECT_PREFIX}' || p.project_id, r.domain || ':' || r.project_id, p.photo_key, p.url, p.position,
+    p.added_at, r.last_seen_at
+  FROM projects r
+  CROSS JOIN project_photos p ON p.domain = r.domain AND p.project_id = r.project_id
+  WHERE r.domain IN sites AND ${IS_ACTIVE_PROJECT}`;
 
-const SEARCHES = `SELECT domain, listing_id, search FROM home_source_searches WHERE domain IN (${SITES})`;
+const SEARCHES = `${WITH_SITES}
+  SELECT domain, listing_id, search FROM home_source_searches WHERE domain IN sites
+  UNION ALL SELECT domain, '${PROJECT_PREFIX}' || project_id, search FROM project_searches WHERE domain IN sites`;
 
-const TAKEDOWNS = `SELECT domain, listing_id, photo_key FROM photo_takedowns WHERE domain IN (${SITES})`;
+const TAKEDOWNS = `${WITH_SITES}
+  SELECT domain, listing_id, photo_key FROM photo_takedowns WHERE domain IN sites
+  UNION ALL SELECT domain, '${PROJECT_PREFIX}' || project_id, photo_key FROM project_photo_takedowns
+    WHERE domain IN sites`;
 
-const IS_WANTED = `SELECT 1 FROM listing_photos p
+const IS_WANTED_OF_HOME = `SELECT 1 FROM listing_photos p
   JOIN home_sources s USING (domain, listing_id)
   JOIN homes h USING (home_id)
   WHERE p.domain = :site AND p.listing_id = :listingId AND p.photo_key = :key AND s.active = 1 AND h.active = 1
@@ -27,6 +47,21 @@ const IS_WANTED = `SELECT 1 FROM listing_photos p
     AND NOT EXISTS (
       SELECT 1 FROM photo_takedowns t
       WHERE t.domain = p.domain AND t.listing_id = p.listing_id AND t.photo_key IN (p.photo_key, '')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM photo_copies k WHERE k.domain = p.domain AND k.photo_key = p.photo_key AND k.state = 'copied'
+    )`;
+
+const IS_WANTED_OF_PROJECT = `SELECT 1 FROM project_photos p
+  JOIN projects r USING (domain, project_id)
+  WHERE p.domain = :site AND p.project_id = :listingId AND p.photo_key = :key AND ${IS_ACTIVE_PROJECT}
+    AND EXISTS (
+      SELECT 1 FROM project_searches f JOIN json_each(:searches) allowed ON allowed.value = f.search
+      WHERE f.domain = p.domain AND f.project_id = p.project_id
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM project_photo_takedowns t
+      WHERE t.domain = p.domain AND t.project_id = p.project_id AND t.photo_key IN (p.photo_key, '')
     )
     AND NOT EXISTS (
       SELECT 1 FROM photo_copies k WHERE k.domain = p.domain AND k.photo_key = p.photo_key AND k.state = 'copied'
@@ -66,9 +101,15 @@ export class TursoCopyStore {
   }
 
   async isStillWanted({ site, listingId, key }: PhotoToCopy, searches: string[]): Promise<boolean> {
+    const isProject = listingId.startsWith(PROJECT_PREFIX);
     const { rows } = await this.client.execute({
-      sql: IS_WANTED,
-      args: { site, listingId, key, searches: JSON.stringify(searches) },
+      sql: isProject ? IS_WANTED_OF_PROJECT : IS_WANTED_OF_HOME,
+      args: {
+        site,
+        listingId: isProject ? listingId.slice(PROJECT_PREFIX.length) : listingId,
+        key,
+        searches: JSON.stringify(searches),
+      },
     });
     return rows.length > 0;
   }
