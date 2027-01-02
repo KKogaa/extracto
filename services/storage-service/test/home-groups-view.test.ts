@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import type { Client, InValue } from '@libsql/client';
 import { rebuildEncajaCacheStatements } from '../src/turso/encaja-cache';
@@ -164,6 +165,63 @@ test('the photos of a group come from one advert, the one with the most', async 
   ]);
 });
 
+async function copy(client: Client, site: string, key: string, state = 'copied') {
+  const row = { copy_id: createHash('md5').update(`${site}/${key}`).digest('hex'), domain: site, photo_key: key };
+  await insertRows(client, 'photo_copies', [{ ...row, state, bytes: 1, changed_at: daysAgo(0) }]);
+}
+
+const permitCopies = (client: Client, site: string, ends = 30) =>
+  insertRows(client, 'photo_copy_permissions', [{ search: searchOf(site), starts_on: day(-30), ends_on: day(ends) }]);
+
+test('an advert with a usable copy comes before one with more photos and none', async (t) => {
+  const { add, client, photos } = await setUp(t);
+  await add(ONE, 'a', { first_seen_at: daysAgo(6) }, 3);
+  await add(TWO, 'b', { shown_as: 'a' }, 2);
+  await permitCopies(client, ONE);
+  await permitCopies(client, TWO);
+  const shown = async () => (await photos()).map(({ url }) => String(url).split('/').at(-1));
+
+  assert.deepEqual(await shown(), ['a-1.jpg', 'a-2.jpg', 'a-3.jpg']);
+
+  await copy(client, TWO, 'b-2');
+  assert.deepEqual(await shown(), ['b-1.jpg', 'b-2.jpg']);
+
+  await copy(client, ONE, 'a-3');
+  assert.deepEqual(await shown(), ['a-1.jpg', 'a-2.jpg', 'a-3.jpg']);
+});
+
+test('a copy that is not complete, not permitted or of a photo taken down does not choose the advert', async (t) => {
+  const unusable: [string, (client: Client) => Promise<unknown>][] = [
+    ['uploading', async (client) => Promise.all([permitCopies(client, TWO), copy(client, TWO, 'b-1', 'uploading')])],
+    ['being deleted', async (client) => Promise.all([permitCopies(client, TWO), copy(client, TWO, 'b-1', 'deleting')])],
+    ['not permitted', (client) => copy(client, TWO, 'b-1')],
+    ['permission ended', async (client) => Promise.all([permitCopies(client, TWO, -1), copy(client, TWO, 'b-1')])],
+    [
+      'taken down',
+      async (client) => {
+        await permitCopies(client, TWO);
+        await copy(client, TWO, 'b-1');
+        const takenDown = [
+          { domain: ONE, listing_id: 'a', photo_key: 'a-1' },
+          { domain: TWO, listing_id: 'b', photo_key: 'b-1' },
+        ];
+        await insertRows(client, 'photo_takedowns', takenDown.map((row) => ({ ...row, taken_down_at: daysAgo(0) })));
+      },
+    ],
+  ];
+
+  for (const [name, arrange] of unusable) {
+    await t.test(name, async (t) => {
+      const { add, client, photos } = await setUp(t);
+      await add(ONE, 'a', { first_seen_at: daysAgo(6) }, 4);
+      await add(TWO, 'b', { shown_as: 'a' }, 2);
+      await arrange(client);
+
+      assert.equal((await photos())[0].url, `https://photos.example.com/${name === 'taken down' ? 'a-2' : 'a-1'}.jpg`);
+    });
+  }
+});
+
 test('a takedown on one advert hides the photos of the adverts of the group without their own', async (t) => {
   const { add, client, photos } = await setUp(t);
   await add(ONE, 'a', { first_seen_at: daysAgo(6) }, 1);
@@ -227,7 +285,19 @@ test('12,000 homes in 3,000 groups are read in time, from the cache and live', a
   );
   await insertRows(client, 'listing_photos', all.flatMap(({ site, homeId }) => photoRows(site, homeId, 5)));
 
-  const codes = Array.from({ length: 20 }, (_, index) => `'home-${index * 4}'`).join(', ');
+  await insertRows(
+    client,
+    'photo_copy_permissions',
+    sites.map((site) => ({ search: searchOf(site), starts_on: day(-30), ends_on: day(30) })),
+  );
+  await client.execute({
+    sql: `INSERT INTO photo_copies (copy_id, domain, photo_key, state, bytes, changed_at)
+      SELECT printf('%032x', rowid), domain, photo_key, 'copied', 1, ? FROM listing_photos WHERE domain <> ?`,
+    args: [daysAgo(0), ONE],
+  });
+
+  const codesOf = (count: number) => Array.from({ length: count }, (_, index) => `'home-${index * 4}'`).join(', ');
+  const codes = codesOf(20);
   const timed = async (sql: string) => {
     const start = performance.now();
     const found = await rows(sql);
@@ -237,10 +307,12 @@ test('12,000 homes in 3,000 groups are read in time, from the cache and live', a
     const lists = [await timed('SELECT * FROM encaja_homes_v1'), await timed('SELECT * FROM encaja_sales_v1')];
     const photos = await timed(`SELECT * FROM encaja_home_photos_v1 WHERE code IN (${codes})`);
     const adverts = await timed(`SELECT * FROM encaja_home_adverts_v1 WHERE code IN (${codes})`);
-    const byCode = [photos, adverts];
+    const fifty = await timed(`SELECT * FROM encaja_home_photos_v1 WHERE code IN (${codesOf(50)})`);
+    const one = await timed(`SELECT * FROM encaja_home_photos_v1 WHERE code IN (${codesOf(1)})`);
+    const byCode = [photos, adverts, fifty, one];
     t.diagnostic(`${branch}: ${[...lists, ...byCode].map(({ ms }) => `${ms} ms`).join(', ')}`);
 
-    assert.deepEqual([...lists, ...byCode].map(({ found }) => found.length), [1500, 1500, 100, 80]);
+    assert.deepEqual([...lists, ...byCode].map(({ found }) => found.length), [1500, 1500, 100, 80, 250, 5]);
     assert.ok(lists.every(({ ms }) => ms < 5_000), 'a list takes too long');
     assert.ok(byCode.every(({ ms }) => ms < 1_000), 'photos or adverts take too long');
     return lists.map(({ found }) => found.map((row) => JSON.stringify(row)).sort());
