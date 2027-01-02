@@ -33,7 +33,8 @@ test('reads a project with its "from" price, ranges, district and stage', () => 
       },
     ],
     rejections: [{ reason: 'no stable id', count: 1 }],
-    parserVersion: 7,
+    galleries: [{ listing: ['nexoinmobiliario.pe', 'INV-1', 'sale'], images: [] }],
+    parserVersion: 8,
   });
 });
 
@@ -123,7 +124,7 @@ test('counts a block that is not valid JSON next to readable projects', () => {
 
 test('finds no project on a page without structured projects', () => {
   for (const html of ['<p>Proyecto en venta</p>', jsonLd({ '@type': 'Organization' })]) {
-    assert.deepEqual(extract(html), { projects: [], rejections: [], parserVersion: 7 });
+    assert.deepEqual(extract(html), { projects: [], rejections: [], galleries: [], parserVersion: 8 });
   }
 });
 
@@ -140,7 +141,8 @@ test('an entry that its link or name says is for rent never gives a "from" price
     assert.deepEqual(extract(jsonLd({ ...PROJECT, offers, ...facts })), {
       projects: [],
       rejections: [{ reason: 'not for sale', count: 1 }],
-      parserVersion: 7,
+      galleries: [],
+      parserVersion: 8,
     });
   }
   assert.equal(read({ offers, url: '/venta/invented', name: 'Torre Rentable Ficticia' }).priceFrom?.amount, 12000);
@@ -162,7 +164,10 @@ const inline = (entries: unknown) => `<script>var search_data=${JSON.stringify(e
 test('reads the projects of the inline list once each, past brackets and quotes in its strings', () => {
   const shared = { domain: 'nexoinmobiliario.pe', district: 'Valle Inventado' };
 
-  assert.deepEqual(extract(INLINE_PAGE), {
+  const { galleries, ...read } = extract(INLINE_PAGE);
+
+  assert.deepEqual(galleries.map(({ listing }) => listing[1]), ['9001', '9002']);
+  assert.deepEqual(read, {
     projects: [
       {
         ...shared,
@@ -188,7 +193,7 @@ test('reads the projects of the inline list once each, past brackets and quotes 
       },
     ],
     rejections: [],
-    parserVersion: 7,
+    parserVersion: 8,
   });
 });
 
@@ -216,7 +221,43 @@ test('counts an inline list it cannot read instead of finding nothing', () => {
     assert.deepEqual(extract(`<script>${script}</script>`), {
       projects: [],
       rejections: [{ reason: 'no stable id', count: 1 }],
-      parserVersion: 7,
+      galleries: [],
+      parserVersion: 8,
     });
   }
+});
+
+const PICTURES = 'https://e.nexoinmobiliario.pe/customers/grupo-inventado';
+const galleryOf = (facts: object) => extract(inline([{ ...ENTRY, ...facts }])).galleries[0].images;
+const addressesOf = (facts: object) => galleryOf(facts).map(({ sizes }) => sizes.map(({ url }) => url).join());
+const listOf = (...names: string[]) => names.map((name) => `grupo-inventado/${name}`).join(',');
+
+test('reads the main photo first and then the big gallery, each photo once and big', () => {
+  const addresses = extract(INLINE_PAGE).galleries.map(({ images }) => images.map(({ sizes }) => sizes[0].url));
+
+  assert.deepEqual(addresses, [
+    ['fachada_b', 'sala_b', 'piscina_b'].map((name) => `${PICTURES}/9001-torre-ficticia/${name}.jpg`),
+    [`${PICTURES}/9002-mirador-inventado/vista_m.jpg`],
+  ]);
+});
+
+test('a photo has the same sizeless address in every size, and its own in every folder', () => {
+  const sizeless = (facts: object) => galleryOf(facts).map(({ sizelessUrl }) => sizelessUrl);
+
+  assert.deepEqual(sizeless({ image: listOf('7-a/front_m.jpg') }), sizeless({ gallery_big: listOf('7-a/front_b.jpg') }));
+  assert.equal(new Set(sizeless({ gallery_big: listOf('7-a/front_b.jpg', '7-b/front_b.jpg', '7-a/front_1.jpg') })).size, 3);
+});
+
+test('uses a smaller gallery only when there is no bigger one', () => {
+  const small = { gallery: listOf('front_s.jpg'), gallery_xm: listOf('front_xm.jpg') };
+
+  assert.deepEqual(addressesOf({ ...small, gallery_big: listOf('front_b.jpg') }), [`${PICTURES}/front_b.jpg`]);
+  assert.deepEqual(addressesOf({ ...small, gallery_big: '' }), [`${PICTURES}/front_s.jpg`]);
+  assert.deepEqual(addressesOf({ gallery_xm: small.gallery_xm }), [`${PICTURES}/front_xm.jpg`]);
+});
+
+test('a photo field of another shape gives no photo, and the company logo is never read', () => {
+  assert.deepEqual(addressesOf({ image: null, gallery_big: ['front_b.jpg'], gallery: 7, gallery_xm: ' , ' }), []);
+  assert.deepEqual(addressesOf({ logo_empresa: listOf('logo_b.png') }), []);
+  assert.doesNotMatch(JSON.stringify(extract(INLINE_PAGE)), /Logotipillo/);
 });

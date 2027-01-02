@@ -92,6 +92,7 @@ for (const { name, domain, fixture } of SITES) {
       { request: async () => null },
       { saveFetched: async () => {}, saveReprocessed: async () => {} },
       { saveProjects: save },
+      { saveFetched: async () => {}, saveReprocessed: async () => {} },
     );
 
     await outcomes.recordFetched({ jobId: 'job', url: search, html: '<p>nothing here</p>', fetchedAt: new Date() });

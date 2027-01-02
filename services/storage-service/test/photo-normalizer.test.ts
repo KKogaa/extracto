@@ -130,3 +130,16 @@ test('each listing keeps its own photos and the reasons are added up', () => {
   assert.deepEqual(listings.map(({ listing, photos }) => [listing[1], photos.length]), [['1', 1], ['2', 1], ['3', 0]]);
   assert.deepEqual(dropped, [{ reason: 'not a photo file', count: 2 }]);
 });
+
+test('a sizeless address gives every size of a photo one key, and changes no other key', () => {
+  const keysOf = (...images: PhotoCandidate[]) =>
+    normalizePhotos([{ listing: ['example.com', '1', 'sale'], images }], RULES).listings[0].photos.map(({ key }) => key);
+  const sizelessUrl = `${HOST}/front.jpg`;
+
+  const [middle] = keysOf({ ...image(`${HOST}/front_m.jpg`), sizelessUrl });
+  const big = keysOf({ ...image(`${HOST}/front_b.jpg`), sizelessUrl }, { ...image(`${HOST}/front_m.jpg`), sizelessUrl });
+
+  assert.deepEqual(big, [middle]);
+  assert.deepEqual(keysOf(image(sizelessUrl)), [middle]);
+  assert.notDeepEqual(keysOf(image(`${HOST}/front_m.jpg`)), [middle]);
+});

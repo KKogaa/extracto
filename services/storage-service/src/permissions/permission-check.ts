@@ -29,7 +29,7 @@ export class PermissionCheck extends PassLoop {
 
   constructor(
     private readonly store: Pick<TursoPermissionStore, 'read' | 'replace' | 'rebuildCache'>,
-    private readonly photoStore: Pick<TursoPhotoStore, 'purge'>,
+    private readonly photoStores: readonly Pick<TursoPhotoStore, 'purge'>[],
     private readonly recordsPath: string,
     private readonly now: () => Date = () => new Date(),
     private readonly advertCleanup?: AdvertPermissionCleanup
@@ -81,7 +81,8 @@ export class PermissionCheck extends PassLoop {
     const allowed = JSON.stringify([...new Set(open)].sort());
     if (allowed === this.purgedFor) return;
 
-    const deleted = await this.photoStore.purge(today);
+    const purged = await Promise.all(this.photoStores.map((store) => store.purge(today)));
+    const deleted = purged.reduce((total, count) => total + count, 0);
     this.purgedFor = allowed;
     if (deleted > 0) console.log(`Photo addresses deleted because their permission ended: ${deleted}`);
   }

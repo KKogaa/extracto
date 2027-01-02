@@ -47,10 +47,13 @@ function setUp(
   const unaccepted: { collection: CollectionPage; reason: string }[] = [];
   const requested: PageRequest[][] = [];
   const photoPages: { kind: 'fetched' | 'reprocessed'; page: GalleryPage }[] = [];
-  const keepPhotos = (kind: 'fetched' | 'reprocessed') => async (page: GalleryPage) => {
+  const projectPhotoPages: typeof photoPages = [];
+  const keepIn = (kept: typeof photoPages) => (kind: 'fetched' | 'reprocessed') => async (page: GalleryPage) => {
     if (options.photoError) throw options.photoError;
-    photoPages.push({ kind, page });
+    kept.push({ kind, page });
   };
+  const keepPhotos = keepIn(photoPages);
+  const keepProjectPhotos = keepIn(projectPhotoPages);
   const outcomes = new JobOutcomeService(
     {
       saveProducts: async (saved: Product[], observedAt) => {
@@ -100,6 +103,7 @@ function setUp(
         return saved.length;
       },
     },
+    { saveFetched: keepProjectPhotos('fetched'), saveReprocessed: keepProjectPhotos('reprocessed') },
   );
   const fetched = (
     url: string,
@@ -126,6 +130,7 @@ function setUp(
     unaccepted,
     requested,
     photoPages,
+    projectPhotoPages,
     errors,
     lines,
     logged,
@@ -589,13 +594,17 @@ const PROJECT_SEARCH = 'https://nexoinmobiliario.pe/departamentos/valle-inventad
 const PROJECT_PAGE = readFileSync(join(__dirname, 'fixtures', 'nexoinmobiliario-projects.html'), 'utf-8');
 const PROJECT_COLLECTION: CollectionPage = { ...COLLECTION, search: PROJECT_SEARCH, pages: 1 };
 
-test('a page of projects saves projects, never listings or photos, and records its search', async (t) => {
-  const { fetched, projects, listings, photoPages, pages, logged } = setUp(t);
+test('a page of projects saves projects and their photos, never as homes, and records its search', async (t) => {
+  const { fetched, projects, listings, photoPages, projectPhotoPages, pages, logged } = setUp(t);
 
   await fetched(PROJECT_SEARCH, PROJECT_PAGE, undefined, PROJECT_COLLECTION);
 
   assert.deepEqual(projects, [{ ids: ['INV-1'], observedAt: FETCHED_AT, search: PROJECT_SEARCH }]);
   assert.deepEqual([listings, photoPages], [[], []]);
+  assert.deepEqual(
+    projectPhotoPages.map(({ kind, page }) => [kind, page.site, page.galleries.map(({ listing }) => listing)]),
+    [['fetched', 'nexoinmobiliario.pe', [['nexoinmobiliario.pe', 'INV-1', 'sale']]]],
+  );
   assert.deepEqual(
     pages.map(({ reading }) => [reading.problem, reading.listings, reading.unread]),
     [['1 listings with no stable id', [['nexoinmobiliario.pe', 'INV-1', 'sale']], []]],
@@ -604,13 +613,13 @@ test('a page of projects saves projects, never listings or photos, and records i
 });
 
 test('a reprocessed page saves its projects with the search it was collected for', async (t) => {
-  const { outcomes, projects, pages } = setUp(t);
+  const { outcomes, projects, pages, photoPages, projectPhotoPages } = setUp(t);
   const result = { jobId: 'job', url: PROJECT_SEARCH, html: PROJECT_PAGE, fetchedAt: new Date(FETCHED_AT) };
 
   await outcomes.recordReprocessed(result, PROJECT_COLLECTION);
 
   assert.deepEqual(projects, [{ ids: ['INV-1'], observedAt: FETCHED_AT, search: PROJECT_SEARCH }]);
-  assert.deepEqual(pages, []);
+  assert.deepEqual([pages, photoPages, projectPhotoPages.map(({ kind }) => kind)], [[], [], ['reprocessed']]);
 });
 
 test('projects of a page that left its search, or was asked for alone, are linked to no search', async (t) => {
@@ -649,6 +658,7 @@ test('notes advert card hashes after recordFetched and never on recordReprocesse
     { request: async () => null },
     { saveFetched: async () => {}, saveReprocessed: async () => {} },
     { saveProjects: async () => 0 },
+    { saveFetched: async () => {}, saveReprocessed: async () => {} },
     async (site, listings, _galleries, parserVersion) => {
       recorded.push({ site, count: listings.length, parserVersion });
     },

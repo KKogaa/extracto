@@ -1,4 +1,5 @@
 import { load } from 'cheerio';
+import type { PhotoCandidate } from '../../types/listing-photos.types';
 import type { ProjectCandidate, RealEstateProject } from '../../types/project.types';
 import { findWord, ownDistrict, parseJson, type WordTable } from './posting-card.strategy';
 import { isJsonObject, isSquareMetres, type JsonObject } from './schema-org';
@@ -17,6 +18,9 @@ const CONTAINERS = ['@graph', 'mainEntity', 'itemListElement', 'item'];
 const INLINE_PROJECTS = /\bvar\s+search_data\s*=\s*(?=\[)/;
 const CURRENCIES: Record<string, string> = { 'S/.': 'PEN', $: 'USD' };
 const PHASES: Record<string, RealEstateProject['stage']> = { 1: 'planning', 2: 'construction', 3: 'ready' };
+const IMAGE_ROOT = 'https://e.nexoinmobiliario.pe/customers/';
+const GALLERIES = ['gallery_big', 'gallery', 'gallery_xm'];
+const SIZE_SUFFIX = /_[a-z]{1,2}(?=\.[a-z]+$)/i;
 const STAGE_NAME = /^(?:etapa|fase|estado)\b/i;
 const STAGE_WORDS: WordTable<NonNullable<RealEstateProject['stage']>> = [
   [/\ben planos\b/i, 'planning'],
@@ -27,7 +31,7 @@ const STAGE_WORDS: WordTable<NonNullable<RealEstateProject['stage']>> = [
 export class NexoinmobiliarioStrategy {
   readonly name = 'Nexoinmobiliario';
   readonly domain = 'nexoinmobiliario.pe';
-  readonly version = 7;
+  readonly version = 8;
 
   extract(html: string, url: string): ProjectCandidate[] {
     const $ = load(html);
@@ -58,6 +62,7 @@ export class NexoinmobiliarioStrategy {
       bedroomsMax: entry.room_max,
       district: typeof entry.distrito === 'string' ? ownDistrict(entry.distrito, []) : undefined,
       stage: PHASES[String(entry.project_phase)],
+      images: readImages(entry),
     };
   }
 
@@ -84,6 +89,28 @@ export class NexoinmobiliarioStrategy {
 
 function readOperation(url: string | undefined, name: unknown): 'rent' | undefined {
   return RENTAL_WORDS.test([url, typeof name === 'string' ? name : undefined].join(' ')) ? 'rent' : undefined;
+}
+
+function readImages(entry: JsonObject): PhotoCandidate[] {
+  const [main] = readPaths(entry.image);
+  const gallery = GALLERIES.map((field) => readPaths(entry[field])).find((paths) => paths.length > 0) ?? [];
+  const photos = (main === undefined ? gallery : [main, ...gallery]).map((path): [string, string] => [
+    path.replace(SIZE_SUFFIX, ''),
+    path,
+  ]);
+  const gallerySizeInFirstPlace = new Map(photos);
+  return [...gallerySizeInFirstPlace].map(([sizeless, path]) => ({
+    sizes: [{ url: `${IMAGE_ROOT}${path}` }],
+    sizelessUrl: `${IMAGE_ROOT}${sizeless}`,
+  }));
+}
+
+function readPaths(list: unknown): string[] {
+  if (typeof list !== 'string') return [];
+  return list
+    .split(',')
+    .map((path) => path.trim())
+    .filter((path) => path !== '');
 }
 
 function readInlineProjects(script: string, site: string): unknown[] {

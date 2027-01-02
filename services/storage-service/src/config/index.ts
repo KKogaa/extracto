@@ -54,7 +54,7 @@ export const CONFIG = {
       'urbania.pe': ['img10.naventcdn.com'],
       'adondevivir.com': ['img10.naventcdn.com'],
       'properati.com.pe': ['img.properati.com', 'images.proppit.com', 'multimedia.properati.com'],
-      'nexoinmobiliario.pe': [],
+      'nexoinmobiliario.pe': ['e.nexoinmobiliario.pe'],
       'roommatesperu.com': ['roommatesperu.com'],
       'roomver.com': ['www.roomver.com'],
     } as Record<string, string[]>,
