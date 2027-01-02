@@ -9,7 +9,6 @@ interface SiteCounts {
 
 interface SiteState {
   counts: SiteCounts;
-  remainingDownloads: number;
   probing: boolean;
   inBatch: boolean;
   batchTarget: number;
@@ -47,7 +46,6 @@ export class CopyRound {
       const plan = sitePlans.get(site);
       this.sites.set(site, {
         counts: { copied: 0, waiting: waiting.get(site) ?? plan?.waiting ?? 0, refused: {} },
-        remainingDownloads: plan?.remainingDownloads ?? Number.POSITIVE_INFINITY,
         probing: plan?.probing ?? false,
         inBatch: plan?.inBatch ?? false,
         batchTarget: plan?.batchTarget ?? 0,
@@ -71,7 +69,7 @@ export class CopyRound {
   canCopy(site: string, now: Date): boolean {
     const state = this.stateOf(site);
     const isOver = this.failure !== undefined || this.isFull || now.getTime() >= this.endsAt;
-    return !isOver && state.counts.stopped === undefined && state.remainingDownloads > 0;
+    return !isOver && state.counts.stopped === undefined;
   }
 
   isProbing(site: string): boolean {
@@ -80,10 +78,6 @@ export class CopyRound {
 
   clearProbing(site: string): void {
     this.stateOf(site).probing = false;
-  }
-
-  markDownloaded(site: string): void {
-    this.stateOf(site).remainingDownloads -= 1;
   }
 
   addStored(bytes: number): void {
@@ -149,7 +143,6 @@ export class CopyRound {
     if (existing) return existing;
     const state: SiteState = {
       counts: { copied: 0, waiting: 0, refused: {} },
-      remainingDownloads: Number.POSITIVE_INFINITY,
       probing: false,
       inBatch: false,
       batchTarget: 0,

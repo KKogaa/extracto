@@ -92,7 +92,6 @@ export const CONFIG = {
     orphanAgeMs: 24 * 60 * 60 * 1000,
     maxOrphans: 1_000,
     shutdownWaitMs: 25_000,
-    dailyLimit: 3_000,
     maxTries: 3,
     newPhotoWindowMs: 48 * 60 * 60 * 1000,
     batchSize: 40,

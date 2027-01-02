@@ -860,20 +860,19 @@ test('a released site refused again after its 24h wait is stopped with a warning
   assert.equal(downloads.length, 4);
 });
 
-test('the daily limit holds across a restart and resets on the next UTC day', async (t) => {
-  const { permit, collectPage, newProcess, downloads, clock } = await setUp(t, 'daily.db');
+test('a site past 3,000 downloads today keeps copying and each download is still counted', async (t) => {
+  const { permit, collectPage, newProcess, client, downloads, clock, rows } = await setUp(t);
   await permit(ONE);
-  await collectPage(ONE, ['a', 'b', 'c', 'd']);
+  await client.execute({
+    sql: 'UPDATE photo_copy_sites SET day = ?, downloads = 3001 WHERE domain = ?',
+    args: [new Date(clock.now).toISOString().slice(0, 10), ONE],
+  });
+  await collectPage(ONE, ['front', 'kitchen']);
 
-  await newProcess({ dailyLimit: 2 }).run();
+  await newProcess().run();
+
   assert.equal(downloads.length, 2);
-
-  await newProcess({ dailyLimit: 2 }).run();
-  assert.equal(downloads.length, 2);
-
-  clock.now += DAY_MS;
-  await newProcess({ dailyLimit: 2 }).run();
-  assert.equal(downloads.length, 4);
+  assert.deepEqual(await rows('SELECT downloads FROM photo_copy_sites'), [[3003]]);
 });
 
 test('a photo is left out after three failures and does not hold up the rest', async (t) => {

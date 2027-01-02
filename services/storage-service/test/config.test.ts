@@ -56,7 +56,6 @@ test('under npm test the database is in memory, and the raw page settings come f
     timeoutMs: 30_000,
   });
   assert.equal(CONFIG.photoCopies.checkedUntil, '');
-  assert.equal(CONFIG.photoCopies.dailyLimit, 3_000);
   assert.equal(CONFIG.photoCopies.maxTries, 3);
   assert.equal(CONFIG.photoCopies.batchSize, 40);
   assert.deepEqual(CONFIG.telegramAlert, {

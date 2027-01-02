@@ -17,7 +17,6 @@ const TODAY = '2026-03-10';
 const CHECKED_UNTIL = '2026-03-09T00:00:00.000Z';
 
 const RULES: PlanRules = {
-  dailyLimit: 3_000,
   maxTries: 3,
   newPhotoWindowMs: 48 * 60 * 60 * 1000,
   batchSize: 40,
@@ -212,17 +211,13 @@ test('a photo that failed and a site that refused wait for their next try', () =
   );
 });
 
-test('a site that hits its daily limit waits until the next UTC day', () => {
-  const photos = [photo('one', 'a', 'a1'), photo('two', 'b', 'b1')];
-  const sites = [
-    releasedSite('one', { day: TODAY, downloads: 5 }),
-    releasedSite('two', { day: '2026-03-09', downloads: 5 }),
-  ];
-  const result = planOf({ photos, sites }, EVERY_SITE, { ...RULES, dailyLimit: 5 });
+test('a site with more than 3,000 downloads today keeps copying', () => {
+  const photos = [photo('one', 'a', 'a1')];
+  const sites = [releasedSite('one', { day: TODAY, downloads: 3_001 })];
+  const result = planOf({ photos, sites }, EVERY_SITE);
 
-  assert.deepEqual(result.lanes[0].photos.map(({ site }) => site), ['two']);
-  assert.equal(result.sites.get('one')?.held, 'daily-limit');
-  assert.equal(result.sites.get('two')?.remainingDownloads, 5);
+  assert.deepEqual(result.lanes.flatMap(({ photos: lane }) => lane.map(({ key }) => key)), ['a1']);
+  assert.equal(result.sites.get('one')?.held, undefined);
 });
 
 test('a new site gets at most 40 photos by whole homes, most recently seen first', () => {
