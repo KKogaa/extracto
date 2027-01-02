@@ -5,6 +5,7 @@ import type { HomePhotos } from '../src/turso/photo-store';
 
 const TURSO = { url: ':memory:', authToken: '' };
 const SITE = 'one.example.test';
+const PROJECT = `${SITE}:9001`;
 const urlOf = (name: string) => `https://photos.example.com/${name}.jpg`;
 const stored = ['one', 'two', 'three'].map((name) => ({ source: SITE, url: urlOf(name) }));
 const HOME: HomePhotos = {
@@ -18,7 +19,7 @@ function setUp(t: TestContext) {
   const takeDownPhoto = t.mock.fn(async (_code: string, _url: string, _takenDownAt: Date) => 1);
   const close = t.mock.fn();
   const store = {
-    photosOfHome: async (code: string) => (code === 'home' ? HOME : null),
+    photosOfHome: async (code: string) => (['home', PROJECT].includes(code) ? HOME : null),
     takeDownHome,
     takeDownPhoto,
   };
@@ -91,4 +92,16 @@ test('arguments that are not understood are refused before the database is opene
   await assert.rejects(cli('home', '--all'), /Unknown option: --all/);
 
   assert.equal(close.mock.callCount(), 0);
+});
+
+test('a project is taken down by its code, and is called a project', async (t) => {
+  const { cli, lines, writes } = setUp(t);
+
+  await cli(PROJECT);
+  await cli(PROJECT, '1');
+  await assert.rejects(cli(`${SITE}:1`), /Unknown project: one\.example\.test:1/);
+  await assert.rejects(cli(PROJECT, '3'), /The project shows no photo at position 3/);
+
+  assert.deepEqual(writes(), [[PROJECT], [PROJECT, urlOf('one')]]);
+  assert.equal(lines[0], 'Every photo of the project was taken down: 3 addresses deleted.');
 });

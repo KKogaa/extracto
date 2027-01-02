@@ -1,5 +1,6 @@
 import { createTursoClient, type TursoConfig } from './turso/client';
 import { TursoPhotoStore, type HomePhotos } from './turso/photo-store';
+import { TursoProjectPhotoStore } from './turso/project-photo-store';
 
 export type TakedownStore = Pick<TursoPhotoStore, 'photosOfHome' | 'takeDownHome' | 'takeDownPhoto'>;
 
@@ -14,21 +15,21 @@ interface TakedownArgs {
   dryRun: boolean;
 }
 
-const USAGE = 'Usage: node dist/photo-takedown-cli.js <home code> [position] [--dry-run]';
+const USAGE = 'Usage: node dist/photo-takedown-cli.js <home or project code> [position] [--dry-run]';
 const POSITION = /^[1-9]\d*$/;
 const COPIES_FOLLOW = 'The photo copier deletes any stored copies within an hour.';
 
 export async function runPhotoTakedownCli(
   args: string[],
   turso: TursoConfig,
-  openStore: (config: TursoConfig) => OpenStore = openTursoStore,
+  openStore: (config: TursoConfig, code: string) => OpenStore = openTursoStore,
   log: (line: string) => void = console.log,
 ): Promise<void> {
   const { code, position, dryRun } = parseArgs(args);
-  const { store, close } = openStore(turso);
+  const { store, close } = openStore(turso, code);
   try {
     const photos = await store.photosOfHome(code);
-    if (!photos) throw new Error(`Unknown home: ${code}`);
+    if (!photos) throw new Error(`Unknown ${kindOf(code)}: ${code}`);
 
     if (position === null) await takeDownHome(store, code, photos, dryRun, log);
     else await takeDownPhoto(store, code, position, photos, dryRun, log);
@@ -50,7 +51,7 @@ async function takeDownHome(
     return;
   }
   await store.takeDownHome(code, new Date());
-  log(`Every photo of the home was taken down: ${stored.length} addresses deleted.`);
+  log(`Every photo of the ${kindOf(code)} was taken down: ${stored.length} addresses deleted.`);
   log(COPIES_FOLLOW);
 }
 
@@ -63,7 +64,7 @@ async function takeDownPhoto(
   log: (line: string) => void,
 ): Promise<void> {
   const photo = shown.find((each) => each.position === position);
-  if (!photo) throw new Error(`The home shows no photo at position ${position}: it shows ${shown.length}`);
+  if (!photo) throw new Error(`The ${kindOf(code)} shows no photo at position ${position}: it shows ${shown.length}`);
 
   if (dryRun) {
     log(`${photo.source} ${photo.url}`);
@@ -71,7 +72,9 @@ async function takeDownPhoto(
     return;
   }
   const deleted = await store.takeDownPhoto(code, photo.url, new Date());
-  if (deleted === 0) throw new Error('Nothing was taken down: the photos of the home just changed. Do the dry run again');
+  if (deleted === 0) {
+    throw new Error(`Nothing was taken down: the photos of the ${kindOf(code)} just changed. Do the dry run again`);
+  }
   log(`The photo at position ${position} was taken down. The next photo has that position now.`);
   log(COPIES_FOLLOW);
 }
@@ -86,9 +89,22 @@ function parseArgs(args: string[]): TakedownArgs {
   return { code, position: position === undefined ? null : Number(position), dryRun: args.includes('--dry-run') };
 }
 
-function openTursoStore(config: TursoConfig): OpenStore {
+function kindOf(code: string): 'home' | 'project' {
+  return code.includes(':') ? 'project' : 'home';
+}
+
+function openTursoStore(config: TursoConfig, code: string): OpenStore {
   const client = createTursoClient(config);
-  return { store: new TursoPhotoStore(client), close: () => client.close() };
+  const close = () => client.close();
+  if (kindOf(code) === 'home') return { store: new TursoPhotoStore(client), close };
+
+  const projects = new TursoProjectPhotoStore(client);
+  const store: TakedownStore = {
+    photosOfHome: (project) => projects.photosOfProject(project),
+    takeDownHome: (project, takenDownAt) => projects.takeDownProject(project, takenDownAt),
+    takeDownPhoto: (project, url, takenDownAt) => projects.takeDownPhoto(project, url, takenDownAt),
+  };
+  return { store, close };
 }
 
 async function main(): Promise<void> {
