@@ -5,7 +5,7 @@ import { plain, readLabelledFacts, toRoomCandidate } from './labelled-facts';
 
 type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyType'> & { bedrooms?: number };
 
-const LISTING_PATH = /^\/habitacion\/([a-z0-9-]+)-([a-z0-9]+)\/?$/i;
+export const LISTING_PATH = /^\/habitacion\/([a-z0-9-]+)-([a-z0-9]+)\/?$/i;
 export const LIST_PATH = /^\/(buscar\/?)?$/;
 const CARD_TITLE = /^(.*) en (.+)$/;
 const LISTING_COUNT = /^(\d+) anuncios?$/i;

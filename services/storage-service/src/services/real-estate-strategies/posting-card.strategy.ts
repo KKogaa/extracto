@@ -270,7 +270,7 @@ export function parseJson(text: string, site: string): unknown {
   }
 }
 
-function idFromLink(link: string | undefined): string | undefined {
+export function idFromLink(link: string | undefined): string | undefined {
   return link ? new URL(link).pathname.match(/(\d+)(?:\.html)?\/?$/)?.[1] : undefined;
 }
 
