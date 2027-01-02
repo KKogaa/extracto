@@ -12,7 +12,7 @@ Storage Service (this) ──► MongoDB raw_pages, then the job leaves Redis
       │  oldest waiting page, one at a time
       ├─► extract → clean → products, product_prices
       ├─► extract → clean → homes, home_sources, home_prices
-      ├─► extract → clean → projects, project_searches
+      ├─► extract → clean → projects, project_searches, project_photos
       └─► one job_outcome log line per job
 ```
 
@@ -386,7 +386,10 @@ Still unproven:
   of stored pages of urbania.pe, adondevivir.com, properati.com.pe, roommatesperu.com and roomver.com.
   Nothing was tried on a real page afterwards: which of the three properati.com.pe hosts serves the
   gallery, and how urbania.pe and adondevivir.com lazy-load their second carousel, are not known.
-  nexoinmobiliario.pe was not surveyed, and the photos of its projects are not read. A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
+  A wrong place shows as `listingsWithPhotos: 0` with nothing dropped.
+- **Photos, nexoinmobiliario.pe:** only the projects of the inline list have photos. Their fields were checked on
+  372 projects of stored pages: `image` is one relative path and the galleries are paths separated by commas. An
+  image in the schema.org data is not read.
 - **Nexoinmobiliario, projects:** a district page seems to show at most 24 projects (12 of 30
   districts showed exactly 24 on 2026-12-27) and the next pages are not read. A project past that
   limit is not collected: it never reaches the view, or leaves it 15 days after it was last read.
@@ -552,6 +555,8 @@ exactly one row, so collecting it again updates that row.
 | `home_source_searches` | link and search | that the search has shown the link |
 | `listing_photos` | photo of a listing | its position, address and a key that is the same for every size of the photo; at most 50 per listing |
 | `photo_takedowns` | photo taken down, or whole listing | the key that must not come back (empty for every photo), and when |
+| `project_photos` | photo of a project | the same as `listing_photos`, for `projects` |
+| `project_photo_takedowns` | photo taken down, or whole project | the same as `photo_takedowns`, for `projects` |
 | `collections` | search and run | pages expected, `open`, `complete` or `incomplete`, and why; [photo counts](#a-bad-run) of each page |
 | `run_summaries` | site and run | page, listing and new home counts, why it was [flagged](#a-bad-run), when the alert was sent |
 | `collection_pages` | page of a run not judged yet | listing ids, problem, whether there is a next page; deleted once judged |
@@ -612,7 +617,7 @@ node dist/reprocess-cli.js <site> [--all] [--dry-run]
 - Photos follow the same rule, and only where they are permitted both on the day the page was fetched
   and today.
 - Reprocessing a project page also saves projects that were never stored and links them to the page's
-  search. A page older than the stored reading changes nothing else.
+  search, and saves their photos. A page older than the stored reading changes nothing else.
 - Pages marked `reprocess` stay marked while Turso is down and are not evicted by the size check.
 
 To inspect where photo addresses live on stored raw pages without changing any data or requesting a
@@ -841,7 +846,7 @@ uses the same `url`, `district` and amount rules as `encaja_sales_v1`, with thes
   14-day gap. Projects are never delisted: one that leaves the site leaves the view after 15 days.
 - It must state at least one fact: `price_from_amount`, an area, a number of bedrooms, `district` or
   `stage`.
-- Projects have no photos.
+- Its photos are in [their own view](#the-photos-of-projects).
 
 What is read, so that nothing is guessed:
 
@@ -910,10 +915,28 @@ the three home views instead of reading them. A migration that changes which hom
 this view too, and add a home with the new rule to `test/fast-home-photos.test.ts`, which compares them only
 on the homes it invents.
 
+### The photos of projects
+
+encaja reads the photos of a project from `encaja_project_photos_v1`, added in migration `018-project-photos`. It
+has the columns of `encaja_home_photos_v1` with the same meaning, but `code` is `encaja_projects_v1.code`.
+
+- Only projects that are in `encaja_projects_v1` at that moment have rows, and only while a search of the project
+  permits [photos](#permitted-dates) today (UTC).
+- Which photos are kept and how they change is the same as for homes.
+- `nexoinmobiliario.pe`: the project's main photo (`image`) is first, then `gallery_big`. `gallery`, and then
+  `gallery_xm`, is read only when the bigger one is empty. A file name ends in its size (`_m`, `_b`), so two sizes of
+  a photo are kept once, at the gallery's size. The company's logo (`logo_empresa`) is never read.
+
+```sql
+SELECT position, url, source, copy_id FROM encaja_project_photos_v1 WHERE code = ? ORDER BY position;
+```
+
+Read it by `code`, like the photos of homes.
+
 ### Photo copies
 
 `dist/photo-copier.js` runs apart from storage-service, as `extracto-photo-copier`, so a large picture
-can't stop collection. Every 30 minutes it copies the photos of active homes that a current record permits
+can't stop collection. Every 30 minutes it copies the photos of active homes and [projects](#the-photos-of-projects) that a current record permits
 to copy, to a private Cloudflare R2 bucket. It starts after its [four settings](#configuration) are set; until
 then it stays up, copies nothing and logs `Photo copies are off, not set: …`.
 
@@ -986,6 +1009,8 @@ current record permits copies of it. Otherwise it leaves the view, its four file
   the site all delete copies. A photo that several homes of a site share stays until the last one leaves.
 - A home counts as gone when it is delisted, not when it leaves the view after 7 or 10 days unseen. Its copies
   wait for it until then.
+- Projects follow the same rules, but they are never delisted. A project counts as gone when it was last seen
+  more than 15 days before the newest project of its site, so a site that is not read deletes nothing.
 - A failed or partial collection delists nothing, so it deletes nothing. When Turso can't be read, the pass ends
   without deleting.
 - When the permission file is missing or broken, nothing is copied and no permission counts as ended. Only
@@ -1007,8 +1032,11 @@ Each deletion logs how many files are gone and how many still wait for the next 
 ### Taking photos down
 
 ```bash
-node dist/photo-takedown-cli.js <home code> [position] [--dry-run]
+node dist/photo-takedown-cli.js <home or project code> [position] [--dry-run]
 ```
+
+A code with a colon, like `nexoinmobiliario.pe:123`, is a project. The rules are the same, but a project has one link
+only.
 
 - With a position, it takes down the photo the view shows there **now**. The next photo moves up, so
   running it twice takes down two photos. Use `--dry-run` first: it prints the site and address and
