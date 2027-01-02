@@ -151,10 +151,10 @@ that code. Undoing a join empties it again, so nothing is lost.
 
 `HOME_MATCHING` decides what the service does, when it starts and every 6 hours:
 
-- `off`: nothing. The default, and what the deployment sets.
+- `off`: nothing. The default.
 - `report`: logs what it would do and stores nothing.
 - `apply`: joins the pairs that the rules of `HOME_MATCHING_RULES` prove, and separates a joined pair whose
-  homes now contradict each other.
+  homes now contradict each other. What the deployment sets, with the rule `same-file`.
 
 In `off` and `report` stored joins stay as they are: a home that changes is not separated until the next
 `apply`, by the service or by hand.
