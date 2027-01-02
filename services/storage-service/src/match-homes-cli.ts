@@ -13,7 +13,9 @@ import {
 import { createTursoClient, type TursoConfig } from './turso/client';
 import { TursoMatchStore, type StoredMatches } from './turso/match-store';
 
-export type MatchCliStore = Pick<TursoMatchStore, 'read'>;
+export type MatchCliStore = Pick<TursoMatchStore, 'read' | 'applyPlan' | 'undo'>;
+
+type Command = (store: MatchCliStore) => Promise<string[]>;
 
 interface OpenStore {
   store: MatchCliStore;
@@ -29,8 +31,12 @@ interface SampleArgs {
 const USAGE = [
   'Usage: node dist/match-homes-cli.js report',
   `       node dist/match-homes-cli.js sample --rule ${MATCH_RULES.join('|')} --count N [--offer ${MATCH_OFFERS.join('|')}]`,
+  `       node dist/match-homes-cli.js apply --rule ${MATCH_RULES.join('|')}`,
+  '       node dist/match-homes-cli.js undo --all | --run <run>',
+  '       node dist/match-homes-cli.js apart <code> <code>',
 ].join('\n');
 const POSITIVE_INT = /^[1-9]\d*$/;
+const TEXT = { type: 'string' } as const;
 
 export async function runMatchHomesCli(
   args: string[],
@@ -38,34 +44,81 @@ export async function runMatchHomesCli(
   openStore: (config: TursoConfig) => OpenStore = openTursoStore,
   log: (line: string) => void = console.log,
 ): Promise<void> {
-  const linesOf = parseCommand(args);
+  const command = parseCommand(args);
   const { store, close } = openStore(turso);
   try {
-    linesOf(await store.read()).forEach((line) => log(line));
+    (await command(store)).forEach((line) => log(line));
   } finally {
     close();
   }
 }
 
-function parseCommand([command, ...rest]: string[]): (stored: StoredMatches) => string[] {
-  if (command === 'report' && rest.length === 0) return reportLines;
-  if (command !== 'sample') throw new Error(USAGE);
-  const sample = parseSample(rest);
-  return (stored) => sampleLines(stored, sample);
+function parseCommand([name, ...rest]: string[]): Command {
+  const commands: Record<string, (args: string[]) => Command> = {
+    report: parseReport,
+    sample: parseSample,
+    apply: parseApply,
+    undo: parseUndo,
+    apart: parseApart,
+  };
+  if (!Object.hasOwn(commands, name ?? '')) throw new Error(USAGE);
+  return commands[name](rest);
 }
 
-function parseSample(args: string[]): SampleArgs {
-  const text = { type: 'string' } as const;
-  const { values } = parseArgs({ args, options: { rule: text, count: text, offer: text } });
-  const rule = MATCH_RULES.find((name) => name === values.rule);
+function parseReport(args: string[]): Command {
+  if (args.length > 0) throw new Error(USAGE);
+  return async (store) => reportLines(await store.read());
+}
+
+function parseApply(args: string[]): Command {
+  const { values } = parseArgs({ args, options: { rule: TEXT } });
+  const rule = ruleNamed(values.rule);
+  return (store) => apply(store, rule);
+}
+
+function parseUndo(args: string[]): Command {
+  const { values } = parseArgs({ args, options: { run: TEXT, all: { type: 'boolean' } } });
+  if (Boolean(values.run) === Boolean(values.all)) throw new Error(USAGE);
+  const what = values.run ? { run: values.run } : 'all';
+  return async (store) => [`Undid ${await store.undo(what)} joins.`];
+}
+
+function parseApart([one, other, ...rest]: string[]): Command {
+  if (!one || !other || rest.length > 0) throw new Error(USAGE);
+  return async (store) => {
+    await store.undo({ pair: [one, other] });
+    return ['These homes are never shown as one again.'];
+  };
+}
+
+async function apply(store: MatchCliStore, rule: MatchRule): Promise<string[]> {
+  const { homes, pictures, joins, keptApart } = await store.read();
+  const plan = planMatches(homes, pictures, joins, keptApart, [rule]);
+  const runId = new Date().toISOString();
+  await store.applyPlan(plan, runId);
+  return [
+    `Joined ${plan.join.length} pairs and separated ${plan.separate.length}.`,
+    `To undo these joins: undo --run ${runId}`,
+  ];
+}
+
+function ruleNamed(name: string | undefined): MatchRule {
+  const rule = MATCH_RULES.find((known) => known === name);
+  if (!rule) throw new Error(USAGE);
+  return rule;
+}
+
+function parseSample(args: string[]): Command {
+  const { values } = parseArgs({ args, options: { rule: TEXT, count: TEXT, offer: TEXT } });
+  const rule = ruleNamed(values.rule);
   const offer = MATCH_OFFERS.find((name) => name === values.offer);
 
-  if (!rule || !POSITIVE_INT.test(values.count ?? '') || offer !== values.offer) throw new Error(USAGE);
-  return { rule, count: Number(values.count), offer };
+  if (!POSITIVE_INT.test(values.count ?? '') || offer !== values.offer) throw new Error(USAGE);
+  return async (store) => sampleLines(await store.read(), { rule, count: Number(values.count), offer });
 }
 
-function reportLines({ homes, pictures }: StoredMatches): string[] {
-  const { report } = planMatches(homes, pictures, [], [], MATCH_RULES);
+function reportLines({ homes, pictures, keptApart }: StoredMatches): string[] {
+  const { report } = planMatches(homes, pictures, [], keptApart, MATCH_RULES);
   return [
     ...MATCH_OFFERS.flatMap((offer) => [...offerLines(offer, report[offer]), '']),
     'Equal facts: district, bedrooms, area, rent or price, and currency are all stated and equal.',
@@ -105,9 +158,9 @@ function contradictionLines(what: string, { pairs, facts }: Contradictions, tota
   ];
 }
 
-function sampleLines({ homes, pictures }: StoredMatches, { rule, count, offer }: SampleArgs): string[] {
+function sampleLines({ homes, pictures, keptApart }: StoredMatches, { rule, count, offer }: SampleArgs): string[] {
   const homesById = new Map(homes.map((home) => [home.homeId, home]));
-  const pairs = planMatches(homes, pictures, [], [], [rule])
+  const pairs = planMatches(homes, pictures, [], keptApart, [rule])
     .join.map(({ homeA, homeB, pictures: shared }) => ({
       homes: [homeA, homeB].flatMap((homeId) => homesById.get(homeId) ?? []),
       shared,

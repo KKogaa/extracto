@@ -13,6 +13,7 @@ import { logPagesWaitingOverADay } from './raw-pages/waiting-log';
 import { createAlertChannel } from './services/alert-channel';
 import { JobOutcomeService } from './services/job-outcome.service';
 import { ListingPhotosService } from './services/listing-photos.service';
+import { MatchPass } from './services/match-pass';
 import { PageProcessor } from './services/page-processor';
 import { PageRequester } from './services/page-requester';
 import { normalizePhotos } from './services/photo-normalizer';
@@ -24,6 +25,7 @@ import { cardHashesOf, TursoAdvertPageStore } from './turso/advert-page-store';
 import { createTursoClient } from './turso/client';
 import { TursoCollectionStore } from './turso/collection-store';
 import { TursoHomeStore } from './turso/home-store';
+import { TursoMatchStore } from './turso/match-store';
 import { assertMigrated } from './turso/migrate';
 import { MIGRATIONS } from './turso/migrations';
 import { TursoPermissionStore } from './turso/permission-store';
@@ -43,6 +45,7 @@ interface Running {
   queueListener?: QueueListenerService;
   advertPageLoop?: AdvertPageLoop;
   runCheck?: RunCheck;
+  matchPass?: MatchPass;
 }
 
 async function main() {
@@ -188,6 +191,9 @@ async function main() {
     );
     running.runCheck.start();
 
+    running.matchPass = new MatchPass(new TursoMatchStore(client), CONFIG.homeMatching);
+    running.matchPass.start();
+
     console.log('Extracto Storage Service is running');
   } catch (error) {
     console.error('Fatal error:', error);
@@ -214,6 +220,7 @@ async function stop({
   queueListener,
   advertPageLoop,
   runCheck,
+  matchPass,
 }: Running): Promise<void> {
   await Promise.all([
     queueListener?.close(),
@@ -221,6 +228,7 @@ async function stop({
     advertPageLoop?.stop(),
     permissionCheck?.stop(),
     runCheck?.stop(),
+    matchPass?.stop(),
   ]);
   await rawPages?.close();
 }

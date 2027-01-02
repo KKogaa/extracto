@@ -3,9 +3,11 @@ import { contradictingFacts, type ComparedFact } from './home-matcher';
 
 export const MATCH_RULES = ['same-file'] as const;
 export const MATCH_OFFERS = ['rent', 'sale'] as const;
+export const MATCH_MODES = ['off', 'report', 'apply'] as const;
 
 export type MatchRule = (typeof MATCH_RULES)[number];
 export type MatchOffer = (typeof MATCH_OFFERS)[number];
+export type MatchMode = (typeof MATCH_MODES)[number];
 export type MatchFact = ComparedFact | 'district';
 
 export interface MatchHome extends Pick<RealEstateListing, MatchFact> {
@@ -104,8 +106,7 @@ export function planMatches(
   const onlyPartners = withOnePartner(partners).filter(haveEqualFacts);
 
   const groups = new HomeGroups(homes, apart);
-  const stored = joins.filter(({ homeA, homeB }) => homesById.has(homeA) && homesById.has(homeB));
-  const separate = stored.sort(strongestFirst).filter((pair) => !groups.keep(pair));
+  const separate = [...joins].sort(strongestFirst).filter((pair) => !groups.keep(pair));
 
   const storedKeys = new Set(joins.map(pairKey));
   const fresh = onlyPartners.filter((pair) => !storedKeys.has(pairKey(pair))).sort(strongestFirst);
@@ -113,11 +114,12 @@ export function planMatches(
   const shownAs = groups.shownAs();
 
   const reportOn = (offer: MatchOffer): OfferReport => {
+    const active = homes.filter(({ operation, adverts }) => operation === offer && adverts.length > 0);
     const ofOffer = (pairs: SharedPair[]) => pairs.filter(({ homes: [home] }) => home.operation === offer);
     const sharing = ofOffer(sameFile);
     const offerJoins = ofOffer(joined);
     return {
-      homes: homes.filter(({ operation }) => operation === offer).length,
+      homes: active.length,
       picturesSharedInOneSite: files.filter((picture) => picture.offer === offer && !isUsable(picture)).length,
       sameName: countPairs(ofOffer(sameName)),
       sameFile: countPairs(sharing),
@@ -128,7 +130,7 @@ export function planMatches(
       groupDisagrees: ofOffer(fresh).length - offerJoins.length,
       joins: offerJoins.length,
       joinsBySites: countEach(offerJoins.map(sitesOfPair)),
-      repeats: [...shownAs.keys()].filter((homeId) => homesById.get(homeId)?.operation === offer).length,
+      repeats: active.length - new Set(active.map(({ homeId }) => shownAs.get(homeId) ?? homeId)).size,
     };
   };
 
@@ -168,8 +170,9 @@ class HomeGroups {
   }
 
   private unite({ homeA, homeB }: Pair, agree: (a: MatchHome, b: MatchHome) => boolean): boolean {
-    const some = this.groups.get(homeA) ?? [];
-    const others = this.groups.get(homeB) ?? [];
+    const some = this.groups.get(homeA);
+    const others = this.groups.get(homeB);
+    if (!some || !others) return false;
     if (some === others) return true;
     if (!some.every((a) => others.every((b) => agree(a, b)))) return false;
 

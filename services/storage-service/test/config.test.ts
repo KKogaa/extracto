@@ -88,6 +88,19 @@ test('PHOTO_COPIES_CHECKED_UNTIL normalizes a valid UTC time and treats an inval
   assert.equal(warnings.length, 2);
 });
 
+test('home matching is off unless a known mode is set, and unknown rules are left out', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const { CONFIG, parseMatchMode, parseMatchRules } = await import('../src/config');
+
+  assert.deepEqual(CONFIG.homeMatching, { mode: 'off', rules: ['same-file'], intervalMs: 6 * 60 * 60 * 1000 });
+  assert.deepEqual(['', ' report ', 'apply'].map(parseMatchMode), ['off', 'report', 'apply']);
+  assert.equal(warn.mock.callCount(), 0);
+  assert.equal(parseMatchMode('on'), 'off');
+  assert.deepEqual(parseMatchRules('same-file, other'), ['same-file']);
+  assert.deepEqual(parseMatchRules('other'), []);
+  assert.equal(warn.mock.callCount(), 3);
+});
+
 test('the config loads with a checked time set', (t) => {
   const path = require.resolve('../src/config');
   const before = process.env.PHOTO_COPIES_CHECKED_UNTIL;
