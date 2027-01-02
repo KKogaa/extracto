@@ -661,6 +661,24 @@ test('a home taken down whole loses every file, and is never copied again', asyn
   assert.equal(downloads.length, 2);
 });
 
+test('a joined home taken down by its old code loses the files of every advert', async (t) => {
+  const { permit, collectPage, newProcess, photos, rows, shown, downloads, clock, client, r2 } = await setUp(t);
+  await permit(ONE, TWO);
+  await collectPage(ONE, ['front', 'kitchen'], 0, null, 'first');
+  await collectPage(TWO, ['patio'], 0, null, 'second');
+  const [[code], [oldCode]] = await rows('SELECT home_id FROM home_sources ORDER BY domain');
+  await client.execute({ sql: 'UPDATE homes SET shown_as = ? WHERE home_id = ?', args: [code as string, oldCode as string] });
+  await newProcess().run();
+  assert.deepEqual(Object.keys(await shown()), [urlOf(ONE, 'front'), urlOf(ONE, 'kitchen')]);
+  assert.equal(r2.objects.size, 3 * FILES.length);
+
+  await photos.takeDownHome(String(oldCode), new Date(clock.now));
+  assert.deepEqual(await shown(), {});
+  await newProcess().run();
+
+  assert.deepEqual([r2.objects.size, downloads.length], [0, 3]);
+});
+
 test('a photo replaced on the site loses its files, and the ones that stay keep theirs', async (t) => {
   const { permit, collectPage, newProcess, shown, r2 } = await setUp(t);
   await permit(ONE);

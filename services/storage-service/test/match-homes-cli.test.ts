@@ -91,11 +91,74 @@ test('sample takes at most the asked number, from both offers by default', async
   assert.equal(lines[3], '1 of 2 pairs. Nothing was changed.');
 });
 
+const VIEWS = ['encaja_homes_v1', 'encaja_sales_v1', 'encaja_home_photos_v1', 'encaja_home_adverts_v1', 'encaja_home_codes_v1'];
+
+async function setUpVisible(t: TestContext) {
+  const given = await setUp(t);
+  const { client } = given;
+  const now = new Date().toISOString();
+  await client.batch([
+    { sql: 'UPDATE homes SET last_seen_at = ?', args: [now] },
+    { sql: 'UPDATE home_sources SET last_seen_at = ?', args: [now] },
+    "INSERT INTO home_source_searches (domain, listing_id, search) SELECT domain, listing_id, 'invented' FROM home_sources",
+    "INSERT INTO search_permissions (search, starts_on, ends_on) VALUES ('invented', '2020-01-01', '2099-12-31')",
+    "INSERT INTO photo_permissions (search, starts_on, ends_on) VALUES ('invented', '2020-01-01', '2099-12-31')",
+  ]);
+  const views = async () =>
+    (await client.batch(VIEWS.map((view) => `SELECT * FROM ${view} ORDER BY code`))).map(({ rows }) => rows.map((row) => ({ ...row })));
+  const hidden = async () =>
+    (await client.execute('SELECT code FROM encaja_home_codes_v1 ORDER BY code')).rows.map(({ code }) => code);
+  return { ...given, views, hidden };
+}
+
+test('apply joins the pairs of the rule, and undo --all leaves the views as before', async (t) => {
+  const { cli, lines, views, hidden } = await setUpVisible(t);
+  const before = await views();
+
+  await cli('apply', '--rule', 'same-file');
+  assert.equal(lines[0], 'Joined 2 pairs and separated 0.');
+  assert.deepEqual(await hidden(), ['secret-b', 'secret-d']);
+  assert.deepEqual((await views()).map((rows) => rows.length), [3, 1, 5, 6, 2]);
+
+  await cli('undo', '--all');
+  assert.equal(lines.at(-1), 'Undid 2 joins.');
+  assert.deepEqual(await views(), before);
+});
+
+test('undo --run undoes only the joins of that run', async (t) => {
+  const { client, cli, lines, hidden } = await setUpVisible(t);
+  await cli('apply', '--rule', 'same-file');
+  await client.execute("UPDATE home_joins SET run_id = 'earlier-run' WHERE home_a = 'secret-c'");
+  const run = lines[1].split(' ').at(-1) ?? '';
+
+  await cli('undo', '--run', run);
+
+  assert.equal(lines.at(-1), 'Undid 1 joins.');
+  assert.deepEqual(await hidden(), ['secret-d']);
+});
+
+test('apart separates two homes for good, in any order of the codes', async (t) => {
+  const { cli, hidden } = await setUpVisible(t);
+  await cli('apply', '--rule', 'same-file');
+
+  await cli('apart', 'secret-b', 'secret-a');
+  assert.deepEqual(await hidden(), ['secret-d']);
+  await cli('apply', '--rule', 'same-file');
+  assert.deepEqual(await hidden(), ['secret-d']);
+  await assert.rejects(cli('apart', 'secret-a', 'unknown'), /two different stored homes/);
+});
+
 test('arguments that are not understood are refused before the database is opened', async (t) => {
   const { cli, openStore } = await setUp(t);
   const wrong = [
     [],
     ['apply'],
+    ['apply', '--rule', 'other'],
+    ['undo'],
+    ['undo', '--all', '--run', 'some-run'],
+    ['apart', 'secret-a'],
+    ['apart', 'secret-a', 'secret-b', 'secret-c'],
+    ['toString'],
     ['report', '--all'],
     ['sample'],
     ['sample', '--rule', 'other', '--count', '5'],

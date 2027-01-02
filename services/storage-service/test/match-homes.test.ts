@@ -287,3 +287,18 @@ test('homes that share a site are not a pair, and a rule that is off joins nothi
   const a = home('a', ONE);
   assert.deepEqual(planMatches([a, b], [...uses(a, 'p1'), ...uses(b, 'p1')], [], [], []).join, []);
 });
+
+test('a stored join of a home that can no longer be read ends', () => {
+  const { separate, shownAs } = plan([home('a', ONE)], [], [join('a', 'gone')]);
+
+  assert.deepEqual(separate, [{ homeA: 'a', homeB: 'gone' }]);
+  assert.equal(shownAs.size, 0);
+});
+
+test('a delisted home gives its group the code but is not counted as a repeated home', () => {
+  const homes = [home('a', ONE, { adverts: [] }), home('b', TWO)];
+  const { shownAs, report } = plan(homes, [], [join('a', 'b')]);
+
+  assert.deepEqual([...shownAs], [['b', 'a']]);
+  assert.deepEqual([report.rent.homes, report.rent.repeats], [1, 0]);
+});

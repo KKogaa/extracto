@@ -106,8 +106,7 @@ A home is delisted only when all its links are gone.
 ### Counting homes that look repeated
 
 Most sites give no unit, so the same home often stays as one `homes` row per site. `match-homes-cli`
-counts how many of those a photo would prove to be one home. It only reads: nothing is joined, hidden
-or stored yet, and encaja shows the same homes as before.
+counts how many of those a photo would prove to be one home. `report` and `sample` only read.
 
 On the Pi, once the release with it is there:
 
@@ -120,7 +119,7 @@ sudo kubectl -n extracto exec deployment/extracto-storage-service -- \
 Locally, `npm run build` first and then `node dist/match-homes-cli.js report`; it reads the database of
 `TURSO_DATABASE_URL`.
 
-Both compare every active whole home for rent or for sale, also those encaja doesn't show. Rooms and homes
+`report` and `sample` compare every active whole home for rent or for sale, also those encaja doesn't show. Rooms and homes
 whose kind is unclear are never compared; only their photos count, as used by another home. The rule `same-file` joins two homes of different sites when all of this holds:
 
 - They share a photo with the same file name on the same photo host. A photo that two homes of one site
@@ -143,6 +142,44 @@ whose kind is unclear are never compared; only their photos count, as used by an
 
 `sample` prints random pairs the rule would join, with the codes and links of both homes, so that a person
 can open them and check. It prints to the terminal only. `--offer rent` or `--offer sale` limits it.
+
+### Showing repeated homes as one
+
+Joined homes keep their own rows, adverts and prices. Only `homes.shown_as` changes: it holds the
+`home_id` of the home of the group that was seen first, and encaja's views then show the group once, under
+that code. Undoing a join empties it again, so nothing is lost.
+
+`HOME_MATCHING` decides what the service does, when it starts and every 6 hours:
+
+- `off`: nothing. The default, and what the deployment sets.
+- `report`: logs what it would do and stores nothing.
+- `apply`: joins the pairs that the rules of `HOME_MATCHING_RULES` prove, and separates a joined pair whose
+  homes now contradict each other.
+
+In `off` and `report` stored joins stay as they are: a home that changes is not separated until the next
+`apply`, by the service or by hand.
+
+Each pass logs one line, where `hidden` is how many fewer homes a list shows:
+
+```json
+{"event":"home_matching","mode":"report","runId":"2026-01-01T00:00:00.000Z","join":12,"separate":0,"hidden":12}
+```
+
+A joined pair stays joined when its price changes or a photo is gone, but not when a fact contradicts the
+other home. A home that becomes a room, or changes between rent and sale, leaves its group at the next `apply`.
+
+By hand, with the same `node dist/match-homes-cli.js`:
+
+| Command | What it does |
+|---|---|
+| `apply --rule same-file` | One pass now, whatever `HOME_MATCHING` says. It prints the run to undo |
+| `undo --run <run>` | Removes the joins of one run, `runId` in the log |
+| `undo --all` | Removes every join: encaja shows every home on its own again |
+| `apart <code> <code>` | Separates two homes for good: they are never shown as one again |
+
+While `HOME_MATCHING` is `apply`, the next pass joins again what `undo` removed. Set it to `off` and deploy
+first, then run `undo`. Only `apart` is permanent. It needs the codes of the two homes themselves, as
+`sample` prints them, not only the code encaja shows.
 
 ## When a link is delisted
 
@@ -518,6 +555,8 @@ Copy `.env.example` to `.env` and set:
 | `RUN_ALERT_FAILED_SHARE` | `0.5` | Share of a run's expected pages that failed or are missing from which the [run is flagged](#a-bad-run) |
 | `RUN_ALERT_NEW_HOMES_SHARE` | `0.2` | A run with fewer new homes than this share of the site's median is flagged |
 | `RUN_ALERT_DEADLINE_HOURS` | `6` | Hours after its start when a run is summarised, finished or not |
+| `HOME_MATCHING` | `off` | `off`, `report` or `apply`: whether [homes repeated across sites](#showing-repeated-homes-as-one) are looked for and shown as one. Anything else counts as `off`, with a warning |
+| `HOME_MATCHING_RULES` | `same-file` | The rules that may join homes, separated by commas. Unknown names are ignored, with a warning |
 | `PHOTO_COPIES_R2_ENDPOINT` | empty | `https://` address of the R2 account. [The photo copier](#photo-copies) is off without all four |
 | `PHOTO_COPIES_R2_BUCKET` | empty | The private bucket |
 | `PHOTO_COPIES_R2_ACCESS_KEY_ID`, `PHOTO_COPIES_R2_SECRET_ACCESS_KEY` | empty | A token that reads and writes objects of that bucket only |
@@ -591,7 +630,9 @@ exactly one row, so collecting it again updates that row.
 |---|---|---|
 | `products` | `(domain, product_id)` | name, brand, link, current price, other details as JSON, first and last seen |
 | `product_prices` | price change of a product | amount and currency, the newest 100 |
-| `homes` | home | operation, type, price, maintenance, area (total and nullable built), age and new/resale (nullable, not populated yet), rooms, district, address (when published on search pages and free of contacts), address fingerprint, features, rental and room facts, active or delisted, first and last seen |
+| `homes` | home | operation, type, price, maintenance, area (total and nullable built), age and new/resale (nullable, not populated yet), rooms, district, address (when published on search pages and free of contacts), address fingerprint, features, rental and room facts, active or delisted, first and last seen; `shown_as`, the home that stands for its [group](#showing-repeated-homes-as-one), and `code`, that home or itself |
+| `home_joins` | pair of homes shown as one | the rule and number of photos that prove it, the run that joined them, and when |
+| `homes_kept_apart` | pair of homes never to be joined | when it was decided |
 | `home_sources` | offer: `(domain, listing_id)` | the home it belongs to, `advert_id`, link, price, active or delisted, first and last seen |
 | `home_source_searches` | link and search | that the search has shown the link |
 | `listing_photos` | photo of a listing | its position, address and a key that is the same for every size of the photo; at most 50 per listing |
@@ -706,12 +747,13 @@ log.
 ## The view encaja reads
 
 encaja reads its homes from the view `encaja_homes_v1`, their photos from
-[`encaja_home_photos_v1`](#the-photos-encaja-reads), and nothing else, so the tables above can change. Its columns are never renamed or removed and never change meaning. A breaking change is a
+[`encaja_home_photos_v1`](#the-photos-encaja-reads), their adverts from
+[`encaja_home_adverts_v1`](#the-adverts-and-codes-encaja-reads), and nothing else, so the tables above can change. Its columns are never renamed or removed and never change meaning. A breaking change is a
 new view, and the old one stays until encaja has moved.
 
 | Column | Meaning |
 |---|---|
-| `code` | `home_id`, stable for the life of the home |
+| `code` | `home_id`, stable for the life of the home. Of [homes shown as one](#showing-repeated-homes-as-one), that of the home seen first |
 | `url` | Link of the source that saw it first, or null |
 | `rent_amount`, `rent_currency` | Monthly rent |
 | `maintenance_included` | 1 when the rent includes it |
@@ -737,6 +779,10 @@ A home is in the view only when all of this is true at the moment it is read:
 - It states at least one fact: rent, maintenance, area, bedrooms, district or a feature (`balcony`,
   `parking`, `pets_allowed`, `furnished`). Utilities, `address`, `fridge` and `washing_machine` alone
   don't count.
+
+Homes shown as one have one row, with every fact from the same home of the group: of those that are in the
+view on their own, the one that states most of area, bedrooms, address and price, then the one seen first. A
+group is in the view while one of its homes is. `encaja_sales_v1` does the same.
 
 The 7 days count for the home, not for each link: `url` and the rent can come from the first site while
 only another site still shows the home.
@@ -776,7 +822,37 @@ storage-service updates those tables in the same write transactions as its home,
 permission writes; any write outside it sets `encaja_cache_state.dirty = 1` via triggers so the
 views fall back to `encaja_homes_live`, `encaja_rooms_live` and `encaja_sales_live` with no lag
 until the next check rebuilds them. A migration that changes which homes a view shows must update
-the matching live view, cache table and `src/turso/encaja-cache.ts` (and `encaja_home_photos_v1`).
+the matching live view, cache table and `src/turso/encaja-cache.ts` (and `encaja_home_photos_v1` and
+`encaja_home_adverts_v1`). The caches keep one row per home under its own `home_id`; since migration
+`019-home-groups` the views group them when they are read, so a join does not touch a cache.
+
+### The adverts and codes encaja reads
+
+Both views were added in migration `019-home-groups`. Their columns follow the same promise: never renamed,
+removed or changed in meaning.
+
+`encaja_home_adverts_v1` has one row per advert of a home, rooms and homes for sale included, so encaja can
+list every site where it can be found:
+
+| Column | Meaning |
+|---|---|
+| `code` | The same as in the view that shows the home |
+| `site` | Domain of the site |
+| `url` | Link of the advert, never null |
+| `price_amount`, `price_currency` | Rent or sale price that this advert states, or null |
+| `last_seen_at` | When this advert was last seen, UTC |
+
+It has only active adverts seen within the window of their view (7 days, 10 for sales), of homes that are in a
+view, whose link passes the `url` rules above. A home can be in its view and have no row here.
+
+`encaja_home_codes_v1` has one row per home that is now shown under the code of another: `code`, its own, and
+`current_code`, the one to read instead. With it a saved link to the old code still finds the home. A code that
+has no row is its own current code.
+
+```sql
+SELECT site, url, price_amount, price_currency, last_seen_at FROM encaja_home_adverts_v1 WHERE code = ?;
+SELECT current_code FROM encaja_home_codes_v1 WHERE code = ?;
+```
 
 ## The rooms view encaja reads
 
@@ -820,7 +896,7 @@ removed and never change meaning. A breaking change is a new view.
 
 | Column | Meaning |
 |---|---|
-| `code` | `home_id`, stable for the life of the home |
+| `code` | As in `encaja_homes_v1` |
 | `url` | Link of the source that saw it first, or null |
 | `property_type` | `apartment` or `house` |
 | `sale_price_amount` | Total sale price, rounded to 2 decimal places, or null (never `rent_amount`) |
@@ -911,7 +987,7 @@ Columns are never renamed or removed and never change meaning. A breaking change
 
 | Column | Meaning |
 |---|---|
-| `code` | `home_id`, the same as `encaja_homes_v1.code`, `encaja_rooms_v1.code` or `encaja_sales_v1.code` |
+| `code` | The same as `encaja_homes_v1.code`, `encaja_rooms_v1.code` or `encaja_sales_v1.code` |
 | `position` | Order of the photo, from 1 without gaps, at most 50 |
 | `url` | The site's own address of the photo |
 | `source` | Domain of the site the photo comes from |
@@ -921,7 +997,7 @@ Which homes have rows:
 
 - Only homes that are in `encaja_homes_v1`, `encaja_rooms_v1` or `encaja_sales_v1` at that moment. A home that is delisted, not seen within its view's window (7 days for rentals, 10 for sales), or
   hidden because a link lost its permission has none. A home without photos has none either.
-- All photos of a home come from one link: the active one with the most photos among those whose photos
+- All photos of a home, or of [homes shown as one](#showing-repeated-homes-as-one), come from one link: the active one with the most photos among those whose photos
   are [permitted](#permitted-dates) today (UTC). On a tie it is the link seen first, then the domain in
   alphabetical order. Photos of two sites are never mixed.
 
@@ -1085,6 +1161,9 @@ only.
 - Without a position, it takes down every photo of the home.
 - A photo taken down leaves every link of the home that can be shown, at any size, and does not come back
   when it is collected again. The same goes for the [other offers](#rent-and-sale-offers) of its adverts.
+- Any code of [homes shown as one](#showing-repeated-homes-as-one) takes down the photos of the whole group.
+  The view also hides the photos of a home that joins the group later, but their copies stay stored until the
+  command is run again.
 - After any takedown the home shows photos only from links that have a takedown of their own, so a
   link that joins the home later does not bring the photo back.
 - The photo leaves the view when the command ends. The [photo copier](#photo-copies) deletes its copy within an
@@ -1127,6 +1206,8 @@ extracto-storage-service/
 │   ├── services/
 │   │   ├── queue-listener.service.ts          # queue events
 │   │   ├── queue-drainer.ts                   # moves completed jobs to MongoDB
+│   │   ├── match-homes.ts                     # which homes of several sites are one
+│   │   ├── match-pass.ts                      # looks for them every 6 hours
 │   │   ├── page-processor.ts                  # processes the waiting pages
 │   │   ├── pass-loop.ts                       # one pass at a time, each minute or on request
 │   │   ├── job-outcome.service.ts             # extract, clean, save, log
@@ -1143,7 +1224,7 @@ extracto-storage-service/
 │   ├── index.ts                               # entry point
 │   ├── photo-copier.ts                        # entry point of the photo copier
 │   ├── photo-takedown-cli.ts                  # takes down the photos of a home
-│   ├── match-homes-cli.ts                     # counts homes repeated across sites
+│   ├── match-homes-cli.ts                     # counts, joins and separates homes repeated across sites
 │   └── test-extraction.ts                     # manual extraction check
 └── k8s/
 ```

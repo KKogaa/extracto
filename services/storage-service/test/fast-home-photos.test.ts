@@ -268,7 +268,7 @@ for (const size of [1, 20]) {
       .filter(
         (step) =>
           step.includes('AUTOMATIC') ||
-          !/^SEARCH \w+ USING .*\((home_id=\?|rowid=\?|domain=\? AND listing_id=\?|domain=\? AND photo_key=\?|search=\?)/.test(step),
+          !/^SEARCH \w+ USING .*\((home_id=\?|code=\?|rowid=\?|domain=\? AND listing_id=\?|domain=\? AND photo_key=\?|search=\?)/.test(step),
       );
 
     assert.equal(codes.length, size);

@@ -1,4 +1,5 @@
 import { config } from 'dotenv';
+import { MATCH_MODES, MATCH_RULES, type MatchMode, type MatchRule } from '../services/match-homes';
 
 config();
 
@@ -99,6 +100,11 @@ export const CONFIG = {
     batchRatioTolerance: 0.01,
     checkedUntil: parseCheckedUntil(process.env.PHOTO_COPIES_CHECKED_UNTIL),
   },
+  homeMatching: {
+    mode: parseMatchMode(process.env.HOME_MATCHING),
+    rules: parseMatchRules(process.env.HOME_MATCHING_RULES),
+    intervalMs: 6 * 60 * 60 * 1000,
+  },
   advertPages: {
     unansweredAfterMs: 60 * 60 * 1000,
     retryAfterMs: 24 * 60 * 60 * 1000,
@@ -122,6 +128,20 @@ export const CONFIG = {
     lookbackMs: 48 * 60 * 60 * 1000,
   },
 } as const;
+
+export function parseMatchMode(value: string | undefined): MatchMode {
+  const name = value?.trim() || 'off';
+  const mode = MATCH_MODES.find((known) => known === name);
+  if (!mode) console.warn(`Invalid HOME_MATCHING, treating it as off. Use ${MATCH_MODES.join(', ')}`);
+  return mode ?? 'off';
+}
+
+export function parseMatchRules(value: string | undefined): MatchRule[] {
+  const names = (value?.trim() || 'same-file').split(',').map((name) => name.trim());
+  const unknown = names.filter((name) => !MATCH_RULES.some((rule) => rule === name));
+  if (unknown.length > 0) console.warn(`Unknown names in HOME_MATCHING_RULES are ignored: ${unknown.join(', ')}`);
+  return MATCH_RULES.filter((rule) => names.includes(rule));
+}
 
 export function parseCheckedUntil(value: string | undefined): string {
   const trimmed = value?.trim() ?? '';

@@ -146,6 +146,7 @@ test('missing facts are stored as NULL', async (t) => {
     active: 1,
     first_seen_at: seen(1),
     last_seen_at: seen(1),
+    code: 'home-1',
   });
   assert.deepEqual(await priceRows(client), []);
 });

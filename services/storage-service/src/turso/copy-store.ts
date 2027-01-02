@@ -15,7 +15,7 @@ const WITH_SITES = `WITH sites (domain) AS MATERIALIZED (SELECT domain FROM phot
     WHERE :today BETWEEN perm.starts_on AND perm.ends_on)`;
 
 const ACTIVE_PHOTOS = `${WITH_SITES}
-  SELECT p.domain, p.listing_id, s.home_id, p.photo_key, p.url, p.position, p.added_at, h.last_seen_at
+  SELECT p.domain, p.listing_id, h.code AS home_id, p.photo_key, p.url, p.position, p.added_at, h.last_seen_at
   FROM listing_photos p
   CROSS JOIN home_sources s ON s.domain = p.domain AND s.listing_id = p.listing_id
   CROSS JOIN homes h ON h.home_id = s.home_id

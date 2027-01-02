@@ -1,6 +1,6 @@
 import type { Migration } from '.';
 
-const CLEAN_URL = `CASE WHEN length(l.url) <= 2048
+export const CLEAN_URL = `CASE WHEN length(l.url) <= 2048
   AND NOT (
     (instr(l.url, '@') > 0 OR instr(l.url, '%') > 0 OR instr(l.url, '?') > 0 OR instr(l.url, '&') > 0
       OR instr(l.url, 'a.') > 0 OR instr(l.url, 'A.') > 0 OR instr(l.url, 'p.') > 0 OR instr(l.url, 'P.') > 0
@@ -35,7 +35,7 @@ const LEAD_LINK = `JOIN home_sources l ON l.rowid = (
   LIMIT 1
 )`;
 
-const ALL_LINKS_PERMITTED = `NOT EXISTS (
+export const ALL_LINKS_PERMITTED = `NOT EXISTS (
   SELECT 1 FROM home_sources s
   WHERE s.home_id = h.home_id AND +s.active = 1
     AND NOT EXISTS (
@@ -45,7 +45,7 @@ const ALL_LINKS_PERMITTED = `NOT EXISTS (
     )
 )`;
 
-const HAS_COMMON_FACT = `(
+export const HAS_COMMON_FACT = `(
   round(h.price_amount, 2) > 0
   OR h.maintenance_included <> 0
   OR round(h.maintenance_amount, 2) > 0
@@ -77,7 +77,7 @@ const PERMITTED_BOUNDS = `(
   )
 )`;
 
-const HOMES_COLUMNS = `code, url, rent_amount, rent_currency, maintenance_included, maintenance_amount,
+export const HOMES_COLUMNS = `code, url, rent_amount, rent_currency, maintenance_included, maintenance_amount,
   maintenance_currency, bills_included, bills_covered, bills_covered_by, area_m2, bedrooms, district,
   balcony, parking, pets_allowed, furnished, last_seen_at, address, fridge, washing_machine`;
 
@@ -86,7 +86,7 @@ const ROOMS_COLUMNS = `code, url, rental_unit, rent_amount, rent_currency, maint
   district, balcony, parking, pets_allowed, furnished, bathroom_type, max_occupants, current_housemates,
   minimum_stay_months, tenant_preference, last_seen_at, address, fridge, washing_machine`;
 
-const SALES_COLUMNS = `code, url, property_type, sale_price_amount, sale_price_currency,
+export const SALES_COLUMNS = `code, url, property_type, sale_price_amount, sale_price_currency,
   maintenance_included, maintenance_amount, maintenance_currency, area_m2, built_area_m2, age_years,
   sale_condition, bedrooms, district, balcony, parking, pets_allowed, furnished, last_seen_at, address`;
 

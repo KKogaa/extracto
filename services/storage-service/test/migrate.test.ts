@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, TestContext } from 'node:test';
 import type { Client, InValue } from '@libsql/client';
+import { normalizeListings } from '../src/services/listing-normalizer';
 import type { RealEstateListing } from '../src/types/real-estate.types';
 import { createTursoClient } from '../src/turso/client';
+import { TursoHomeStore } from '../src/turso/home-store';
 import { assertMigrated, migrate } from '../src/turso/migrate';
 import { Migration, MIGRATIONS } from '../src/turso/migrations';
 
@@ -109,7 +111,7 @@ test('a roommate flag without evidence is refused', async (t) => {
 test('an empty database gets every table, and a second run changes nothing', async (t) => {
   const client = await emptyDatabase(t);
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
   const schema = await schemaOf(client);
   assert.deepEqual(await migrate(client, MIGRATIONS), []);
 
@@ -125,10 +127,12 @@ test('an empty database gets every table, and a second run changes nothing', asy
       'encaja_homes_cache',
       'encaja_rooms_cache',
       'encaja_sales_cache',
+      'home_joins',
       'home_prices',
       'home_source_searches',
       'home_sources',
       'homes',
+      'homes_kept_apart',
       'listing_photos',
       'photo_copies',
       'photo_copy_failures',
@@ -164,10 +168,10 @@ test('a migration that fails halfway applies nothing and is named', async (t) =>
 
 test('the check names a missing migration and changes nothing', async (t) => {
   const client = await migratedDatabase(t);
-  const later: Migration = { version: 19, name: '019-later', statements: ['CREATE TABLE later (id TEXT)'] };
+  const later: Migration = { version: 20, name: '020-later', statements: ['CREATE TABLE later (id TEXT)'] };
   const schema = await schemaOf(client);
 
-  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 019-later\./);
+  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 020-later\./);
 
   assert.deepEqual(await schemaOf(client), schema);
   await assertMigrated(client, MIGRATIONS);
@@ -256,7 +260,7 @@ test('migration 005 can be applied before 004 and 004 applies afterwards', async
   const withoutFourth = MIGRATIONS.slice(0, 14).filter(({ version }) => version !== 4);
 
   assert.deepEqual(await migrate(client, withoutFourth), [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16, 17, 18]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16, 17, 18, 19]);
   await assertMigrated(client, MIGRATIONS);
 });
 
@@ -575,4 +579,60 @@ test('migration 016 keeps the photos and permissions of a filled database, and c
   assert.deepEqual(await read('listing_photos'), photos.map((row) => ({ ...row, added_at: null })));
   assert.deepEqual(await read('photo_permissions'), permissions);
   assert.deepEqual([await read('photo_copy_permissions'), await read('photo_copies')], [[], []]);
+});
+
+test('migration 019 keeps every row of the views, and the statements of the version before it still work', async (t) => {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS.slice(0, 18));
+  const permitted = ['example.test/rent', '2020-01-01', '2099-12-31'];
+  for (const table of ['search_permissions', 'photo_permissions']) {
+    await client.execute({ sql: `INSERT INTO ${table} (search, starts_on, ends_on) VALUES (?, ?, ?)`, args: permitted });
+  }
+  const now = new Date();
+  const save = (listingId: string, operation: 'rent' | 'sale') =>
+    new TursoHomeStore(client).saveListings(
+      normalizeListings([
+        {
+          listingId,
+          operation,
+          domain: 'example.test',
+          url: `https://example.test/${listingId}`,
+          propertyType: 'apartment',
+          rentalUnit: 'whole_home',
+          bedrooms: 2,
+          price: operation === 'rent' ? { amount: 1500, currency: 'PEN' } : { amount: 120000, currency: 'USD' },
+        },
+      ]).listings,
+      now,
+    );
+  const allowAll = () =>
+    client.batch([
+      `INSERT INTO home_source_searches (domain, listing_id, search)
+        SELECT domain, listing_id, 'example.test/rent' FROM home_sources WHERE true ON CONFLICT DO NOTHING`,
+      `INSERT INTO listing_photos (domain, listing_id, position, photo_key, url)
+        SELECT domain, listing_id, 1, 'front', 'https://photos.example.test/front.jpg' FROM home_sources
+        WHERE true ON CONFLICT DO NOTHING`,
+    ]);
+  const views = ['encaja_homes_v1', 'encaja_rooms_v1', 'encaja_sales_v1', 'encaja_home_photos_v1'];
+  const readViews = async () => {
+    const results = await client.batch(views.map((view) => `SELECT * FROM ${view} ORDER BY code`));
+    return results.map(({ columns, rows }) => ({ columns, rows: rows.map((row) => ({ ...row })) }));
+  };
+  await save('rental', 'rent');
+  await save('sale', 'sale');
+  await allowAll();
+  const before = await readViews();
+  assert.deepEqual(before.map(({ rows }) => rows.length), [1, 0, 1, 2]);
+
+  assert.deepEqual(await migrate(client, MIGRATIONS), [19]);
+
+  assert.deepEqual(await readViews(), before);
+  await assertMigrated(client, MIGRATIONS.slice(0, 18));
+  await insertHome(client, { home_id: 'written-by-the-version-before' });
+  await save('rental', 'rent');
+  await save('later', 'rent');
+  await allowAll();
+  const [homes] = await readViews();
+  assert.equal(homes.rows.length, 2);
+  assert.deepEqual((await client.execute('SELECT * FROM encaja_home_codes_v1')).rows, []);
 });

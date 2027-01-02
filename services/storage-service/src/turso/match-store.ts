@@ -1,16 +1,37 @@
-import type { Client, Row } from '@libsql/client';
-import { MATCH_OFFERS, type MatchHome, type MatchOffer, type PictureUse } from '../services/match-homes';
+import type { Client, InStatement, Row } from '@libsql/client';
+import {
+  MATCH_OFFERS,
+  planMatches,
+  type Join,
+  type MatchHome,
+  type MatchOffer,
+  type MatchPlan,
+  type MatchRule,
+  type Pair,
+  type PictureUse,
+} from '../services/match-homes';
+import { wrapEncajaCacheWrite } from './encaja-cache';
 import { readNumber, readText, readWord, readYesNo } from './home-store';
 
-export interface StoredMatches {
+interface ComparedHomes {
   homes: MatchHome[];
   pictures: PictureUse[];
 }
 
+export interface StoredMatches extends ComparedHomes {
+  joins: Join[];
+  keptApart: Pair[];
+}
+
+export type Undo = 'all' | { run: string } | { pair: [string, string] };
+
 const HOMES_PER_READ = 500;
+const ROWS_PER_WRITE = 200;
+const UNDO_RUN = 'undo';
 
 const HOME_IDS = `SELECT home_id FROM homes
-  WHERE active = 1 AND operation IN (SELECT value FROM json_each(?))`;
+  WHERE operation IN (SELECT value FROM json_each(?))
+    AND (active = 1 OR home_id IN (SELECT home_a FROM home_joins UNION SELECT home_b FROM home_joins))`;
 
 const FACTS = `SELECT home_id, operation, property_type, price_amount, price_currency, area_m2, bedrooms, bathrooms,
     district, address_key, balcony, parking, first_seen_at
@@ -24,23 +45,79 @@ const PICTURES = `SELECT s.home_id, h.operation, s.domain, p.photo_key,
   FROM homes h JOIN home_sources s USING (home_id) JOIN listing_photos p USING (domain, listing_id)
   WHERE s.home_id IN (SELECT value FROM json_each(?)) AND +s.active = 1`;
 
+const SEPARATE = `DELETE FROM home_joins
+  WHERE (home_a, home_b) IN (SELECT value ->> 'homeA', value ->> 'homeB' FROM json_each(?))`;
+
+const JOIN = `INSERT INTO home_joins (home_a, home_b, rule, pictures, run_id, joined_at)
+  SELECT value ->> 'homeA', value ->> 'homeB', value ->> 'rule', value ->> 'pictures', ?, ?
+  FROM json_each(?) WHERE true
+  ON CONFLICT DO NOTHING`;
+
+const SHOW_AS = `UPDATE homes SET shown_as = change.value ->> 1
+  FROM json_each(?) change WHERE homes.home_id = change.value ->> 0`;
+
 export class TursoMatchStore {
   constructor(private readonly client: Client) {}
 
   async read(): Promise<StoredMatches> {
-    const { rows } = await this.client.execute({ sql: HOME_IDS, args: [JSON.stringify(MATCH_OFFERS)] });
+    const [{ rows }, joins, keptApart] = await this.client.batch(
+      [
+        { sql: HOME_IDS, args: [JSON.stringify(MATCH_OFFERS)] },
+        'SELECT home_a, home_b, rule, pictures FROM home_joins',
+        'SELECT home_a, home_b FROM homes_kept_apart',
+      ],
+      'read',
+    );
     const homes: MatchHome[] = [];
     const usesByKey = new Map<string, PictureUse[]>();
 
-    for (const ids of inParts(rows.map(({ home_id }) => String(home_id)))) {
+    for (const ids of inParts(rows.map(({ home_id }) => String(home_id)), HOMES_PER_READ)) {
       const part = await this.readPart(ids);
       homes.push(...part.homes);
       addByKey(usesByKey, part.pictures);
     }
-    return { homes, pictures: [...usesByKey.values()].filter(areOfSeveralHomes).flat() };
+    return {
+      homes,
+      pictures: [...usesByKey.values()].filter(areOfSeveralHomes).flat(),
+      joins: joins.rows.map(readJoin),
+      keptApart: keptApart.rows.map(readPair),
+    };
   }
 
-  private async readPart(homeIds: string[]): Promise<StoredMatches> {
+  async applyPlan(plan: Omit<MatchPlan, 'report'>, runId: string): Promise<void> {
+    const { rows } = await this.client.execute('SELECT home_id, shown_as FROM homes WHERE shown_as IS NOT NULL');
+    const stored = new Map(rows.map(({ home_id, shown_as }) => [String(home_id), String(shown_as)]));
+    const noLonger = [...stored.keys()].filter((homeId) => !plan.shownAs.has(homeId));
+    const shownAs = [
+      ...noLonger.map((homeId) => [homeId, null]),
+      ...[...plan.shownAs].filter(([homeId, code]) => stored.get(homeId) !== code),
+    ];
+    const joinedAt = new Date().toISOString();
+    const writes = [
+      ...inParts(plan.separate, ROWS_PER_WRITE).map((pairs) => ({ sql: SEPARATE, args: [JSON.stringify(pairs)] })),
+      ...inParts(plan.join, ROWS_PER_WRITE).map((joins) => ({ sql: JOIN, args: [runId, joinedAt, JSON.stringify(joins)] })),
+      ...inParts(shownAs, ROWS_PER_WRITE).map((changes) => ({ sql: SHOW_AS, args: [JSON.stringify(changes)] })),
+    ];
+    for (const write of writes) await this.client.batch(wrapEncajaCacheWrite([write], []), 'write');
+  }
+
+  async undo(what: Undo): Promise<number> {
+    if (typeof what === 'object' && 'pair' in what) await this.assertStored(what.pair);
+    const [{ rowsAffected }] = await this.client.batch(undoStatements(what), 'write');
+    const { homes, joins, keptApart } = await this.read();
+    await this.applyPlan(planMatches(homes, [], joins, keptApart, []), UNDO_RUN);
+    return rowsAffected;
+  }
+
+  private async assertStored(pair: [string, string]): Promise<void> {
+    const { rows } = await this.client.execute({
+      sql: 'SELECT home_id FROM homes WHERE home_id IN (SELECT value FROM json_each(?))',
+      args: [JSON.stringify(pair)],
+    });
+    if (rows.length !== pair.length) throw new Error('Give the codes of two different stored homes');
+  }
+
+  private async readPart(homeIds: string[]): Promise<ComparedHomes> {
     const args = [JSON.stringify(homeIds)];
     const [facts, links, pictures] = await this.client.batch(
       [FACTS, ADVERTS, PICTURES].map((sql) => ({ sql, args })),
@@ -55,9 +132,22 @@ export class TursoMatchStore {
   }
 }
 
-function inParts(homeIds: string[]): string[][] {
-  const parts = Math.ceil(homeIds.length / HOMES_PER_READ);
-  return Array.from({ length: parts }, (_, part) => homeIds.slice(part * HOMES_PER_READ, (part + 1) * HOMES_PER_READ));
+function undoStatements(what: Undo): InStatement[] {
+  if (what === 'all') return ['DELETE FROM home_joins'];
+  if ('run' in what) return [{ sql: 'DELETE FROM home_joins WHERE run_id = ?', args: [what.run] }];
+  const pair = [...what.pair].sort();
+  return [
+    { sql: 'DELETE FROM home_joins WHERE home_a = ? AND home_b = ?', args: pair },
+    {
+      sql: `INSERT INTO homes_kept_apart (home_a, home_b, decided_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+      args: [...pair, new Date().toISOString()],
+    },
+  ];
+}
+
+function inParts<Item>(items: Item[], size: number): Item[][] {
+  const parts = Math.ceil(items.length / size);
+  return Array.from({ length: parts }, (_, part) => items.slice(part * size, (part + 1) * size));
 }
 
 function addByKey(usesByKey: Map<string, PictureUse[]>, uses: PictureUse[]): void {
@@ -89,6 +179,14 @@ function readHome(row: Row): MatchHome {
     firstSeenAt: String(row.first_seen_at),
     adverts: [],
   };
+}
+
+function readPair(row: Row): Pair {
+  return { homeA: String(row.home_a), homeB: String(row.home_b) };
+}
+
+function readJoin(row: Row): Join {
+  return { ...readPair(row), rule: String(row.rule) as MatchRule, pictures: Number(row.pictures) };
 }
 
 function readPictureUse(row: Row): PictureUse {

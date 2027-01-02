@@ -236,6 +236,21 @@ test('a home taken down keeps every photo away, and the other homes keep theirs'
   assert.deepEqual(await rows(), ['b1 four']);
 });
 
+test('a takedown by any code of a joined home covers every advert of it', async (t) => {
+  for (const code of ['a', 'b']) {
+    const { client, store, rows } = await setUp(t);
+    await client.execute("UPDATE homes SET shown_as = 'a' WHERE home_id = 'b'");
+    await store.save([photosOf('a', 'one', 'two'), photosOf('b', 'two', 'three')], SEEN, allowed);
+    assert.equal((await store.photosOfHome(code))?.stored.length, 4);
+
+    await store.takeDownPhoto(code, urlOf('two'), new Date());
+    assert.deepEqual(await rows(), ['a1 one', 'b2 three']);
+
+    await store.takeDownHome(code, new Date());
+    assert.deepEqual(await rows(), []);
+  }
+});
+
 test('the photos of a home are read by its code, and an unknown code gives none', async (t) => {
   const { store } = await setUp(t);
   await store.save([photosOf('a', 'one', 'two')], SEEN, allowed);

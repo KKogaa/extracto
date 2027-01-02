@@ -71,6 +71,10 @@ spec:
               name: telegram-alert-secret
               key: RUN_ALERT_TELEGRAM_CHAT_ID
               optional: true
+        - name: HOME_MATCHING
+          value: "off"
+        - name: HOME_MATCHING_RULES
+          value: "same-file"
         - name: PERMISSION_RECORDS_PATH
           value: "/etc/extracto/permissions.json"
         volumeMounts:
