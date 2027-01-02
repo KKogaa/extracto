@@ -7,6 +7,7 @@ import { createTursoClient } from '../src/turso/client';
 import { TursoHomeStore } from '../src/turso/home-store';
 import { assertMigrated, migrate } from '../src/turso/migrate';
 import { Migration, MIGRATIONS } from '../src/turso/migrations';
+import { addAdvert } from './match-database';
 
 const HOMES_COLUMNS: Record<Exclude<keyof RealEstateListing, 'listingId' | 'domain' | 'url'>, string[]> = {
   operation: ['operation'],
@@ -111,7 +112,7 @@ test('a roommate flag without evidence is refused', async (t) => {
 test('an empty database gets every table, and a second run changes nothing', async (t) => {
   const client = await emptyDatabase(t);
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
   const schema = await schemaOf(client);
   assert.deepEqual(await migrate(client, MIGRATIONS), []);
 
@@ -168,10 +169,10 @@ test('a migration that fails halfway applies nothing and is named', async (t) =>
 
 test('the check names a missing migration and changes nothing', async (t) => {
   const client = await migratedDatabase(t);
-  const later: Migration = { version: 21, name: '021-later', statements: ['CREATE TABLE later (id TEXT)'] };
+  const later: Migration = { version: 22, name: '022-later', statements: ['CREATE TABLE later (id TEXT)'] };
   const schema = await schemaOf(client);
 
-  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 021-later\./);
+  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 022-later\./);
 
   assert.deepEqual(await schemaOf(client), schema);
   await assertMigrated(client, MIGRATIONS);
@@ -260,7 +261,7 @@ test('migration 005 can be applied before 004 and 004 applies afterwards', async
   const withoutFourth = MIGRATIONS.slice(0, 14).filter(({ version }) => version !== 4);
 
   assert.deepEqual(await migrate(client, withoutFourth), [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16, 17, 18, 19, 20]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16, 17, 18, 19, 20, 21]);
   await assertMigrated(client, MIGRATIONS);
 });
 
@@ -656,7 +657,7 @@ test('migration 020 keeps every copy, and the copier of the version before it ca
   const before = await copies();
   const withoutHash = { phash: null, dhash: null, hash_state: null };
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [20]);
+  assert.deepEqual(await migrate(client, MIGRATIONS.slice(0, 20)), [20]);
 
   assert.deepEqual(await copies(), before.map((copy) => ({ ...copy, ...withoutHash })));
   await assertMigrated(client, MIGRATIONS.slice(0, 19));
@@ -671,4 +672,31 @@ test('migration 020 keeps every copy, and the copier of the version before it ca
   const [copy, ...others] = await copies();
   assert.deepEqual([copy.copy_id, copy.state, copy.hash_state, others.length], [copyIdOf('b'), 'copied', null, 0]);
   await assert.rejects(client.execute("UPDATE photo_copies SET hash_state = 'other'"), /CHECK constraint failed/);
+});
+
+test('migration 021 keeps the views of homes with one advert, and the version before it still works', async (t) => {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS.slice(0, 20));
+  await addAdvert(client, 'example.test', 'inventedhome', { last_seen_at: new Date().toISOString() }, ['front', 'back']);
+  await client.batch([
+    `INSERT INTO home_source_searches (domain, listing_id, search)
+      VALUES ('example.test', 'inventedhome', 'example.test/rent')`,
+    ...['search_permissions', 'photo_permissions', 'photo_copy_permissions'].map(
+      (table) => `INSERT INTO ${table} (search, starts_on, ends_on)
+        VALUES ('example.test/rent', '2020-01-01', '2099-12-31')`,
+    ),
+    `INSERT INTO photo_copies (copy_id, domain, photo_key, state, bytes, changed_at)
+      VALUES ('${'a'.repeat(32)}', 'example.test', 'back', 'copied', 1, '2026-01-02T00:00:00.000Z')`,
+  ]);
+  const read = async () => {
+    const { columns, rows } = await client.execute('SELECT * FROM encaja_home_photos_v1 ORDER BY code, position');
+    return { columns, rows: rows.map((row) => ({ ...row })) };
+  };
+  const before = await read();
+  assert.deepEqual(before.rows.map(({ copy_id }) => copy_id), [null, 'a'.repeat(32)]);
+
+  assert.deepEqual(await migrate(client, MIGRATIONS.slice(0, 21)), [21]);
+
+  assert.deepEqual(await read(), before);
+  await assertMigrated(client, MIGRATIONS.slice(0, 20));
 });

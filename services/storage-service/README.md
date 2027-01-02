@@ -1025,9 +1025,10 @@ Which homes have rows:
 
 - Only homes that are in `encaja_homes_v1`, `encaja_rooms_v1` or `encaja_sales_v1` at that moment. A home that is delisted, not seen within its view's window (7 days for rentals, 10 for sales), or
   hidden because a link lost its permission has none. A home without photos has none either.
-- All photos of a home, or of [homes shown as one](#showing-repeated-homes-as-one), come from one link: the active one with the most photos among those whose photos
-  are [permitted](#permitted-dates) today (UTC). On a tie it is the link seen first, then the domain in
-  alphabetical order. Photos of two sites are never mixed.
+- All photos of a home, or of [homes shown as one](#showing-repeated-homes-as-one), come from one link: an active one among
+  those whose photos are [permitted](#permitted-dates) today (UTC). A link with at least one photo that has a `copy_id`
+  comes first; then the one with the most photos. On a tie it is the link seen first, then the domain in alphabetical
+  order. Photos of two sites are never mixed. The copy rule is from migration `021-copied-home-photos`.
 
 Which photos are kept:
 
