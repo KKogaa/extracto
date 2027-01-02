@@ -18,6 +18,8 @@ import { migrate } from '../src/turso/migrate';
 import { MIGRATIONS } from '../src/turso/migrations';
 import { TursoPermissionStore } from '../src/turso/permission-store';
 import { TursoPhotoStore } from '../src/turso/photo-store';
+import { TursoProjectPhotoStore } from '../src/turso/project-photo-store';
+import { TursoProjectStore } from '../src/turso/project-store';
 import type { ListingKey } from '../src/types/real-estate.types';
 import { startFakeR2 } from './fake-r2';
 
@@ -40,7 +42,7 @@ const recordOf = (source: string) => ({
 const searchOf = (site: string) => `https://${site}/rentals`;
 const urlOf = (site: string, key: string) => `https://${HOSTS[site][0]}/${key}.jpg`;
 
-async function setUp(t: TestContext, databaseFile?: string) {
+async function setUp(t: TestContext, databaseFile?: string, migrations = MIGRATIONS) {
   const lines: string[] = [];
   const keep = (...parts: unknown[]) => void lines.push(parts.map(String).join(' '));
   t.mock.method(console, 'log', keep);
@@ -56,7 +58,7 @@ async function setUp(t: TestContext, databaseFile?: string) {
   };
   const client = connect();
   t.after(() => rmSync(folder, { recursive: true }));
-  await migrate(client, MIGRATIONS);
+  await migrate(client, migrations);
 
   const permit = async (...sites: string[]) => {
     const records = sites.map(recordOf);
@@ -124,6 +126,18 @@ async function setUp(t: TestContext, databaseFile?: string) {
     if (problem === null) await photos.save([{ listing, photos: found }], observedAt, () => true);
   };
 
+  const projects = new TursoProjectStore(client);
+  const projectPhotos = new TursoProjectPhotoStore(client);
+  const collectProject = async (name: string, keys: string[], minutesLater = 0, id = 'tower') => {
+    const observedAt = new Date(clock.now + minutesLater * 60_000);
+    const unknown = { areaMinM2: null, areaMaxM2: null, bedroomsMin: null, bedroomsMax: null, stage: null };
+    const priceFrom = { amount: 345678, currency: 'PEN' as const };
+    const project = { projectId: id, domain: name, url: `https://${name}/${id}`, district: 'Valle Inventado', priceFrom, ...unknown };
+    await projects.saveProjects([project], observedAt, searchOf(name));
+    const found = keys.map((key) => ({ key, url: urlOf(name, key) }));
+    await projectPhotos.save([{ listing: [name, id, 'sale'], photos: found }], observedAt, () => true);
+  };
+
   const collectWithoutHome = async (secondPageProblem: string | null) => {
     const reading = (id: string, hasNextPage: boolean, problem: string | null = null) => {
       const listings: ListingKey[] = [[ONE, id, 'rent']];
@@ -141,13 +155,15 @@ async function setUp(t: TestContext, databaseFile?: string) {
 
   const rows = async (sql: string) => (await client.execute(sql)).rows.map((row) => Object.values({ ...row }));
   const shown = async () => Object.fromEntries(await rows('SELECT url, copy_id FROM encaja_home_photos_v1 ORDER BY url'));
+  const shownOfProjects = async () =>
+    Object.fromEntries(await rows('SELECT url, copy_id FROM encaja_project_photos_v1 ORDER BY url'));
   const states = async () => (await rows('SELECT state FROM photo_copies ORDER BY changed_at, state')).flat();
   const roundOf = (name: string) =>
     lines.filter((line) => line.includes('"photo_copies"') && line.includes(name)).map((line) => JSON.parse(line)).at(-1);
   const deletedFiles = () => r2.requests.filter(({ method }) => method === 'DELETE').map(({ path }) => path);
   return {
     permit, clock, r2, site, downloads, notices, newProcess, collectPage, collectWithoutHome, client, photos,
-    rows, shown, states, lines, roundOf, recordsPath, deletedFiles,
+    rows, shown, states, lines, roundOf, recordsPath, deletedFiles, collectProject, projectPhotos, shownOfProjects,
   };
 }
 
@@ -907,7 +923,7 @@ test('a site without permission or copies left loses its photo_copy_sites row', 
   assert.deepEqual(await rows('SELECT * FROM photo_copy_sites'), []);
 });
 
-test('ACTIVE_PHOTOS starts from listing_photos by domain instead of scanning active listings', async (t) => {
+test('ACTIVE_PHOTOS starts from the photos or projects of a site, and reads the copies once', async (t) => {
   const { client, clock } = await setUp(t);
   const store = new TursoCopyStore(client);
   const captured: { sql: string; args?: Record<string, unknown> }[] = [];
@@ -927,8 +943,11 @@ test('ACTIVE_PHOTOS starts from listing_photos by domain instead of scanning act
     sql: `EXPLAIN QUERY PLAN ${captured[0].sql}`,
     args: captured[0].args as never,
   });
-  const firstStep = String(plan[0]?.detail ?? '');
-  assert.match(firstStep, /listing_photos.*domain=\?/);
+  const steps = plan.map(({ detail }) => String(detail));
+  const starts = steps.filter((_step, index) => /LEFT-MOST SUBQUERY|UNION ALL/.test(steps[index - 1] ?? ''));
+  assert.match(String(starts.find((step) => / p /.test(step))), /listing_photos.*domain=\?/);
+  assert.match(String(starts.find((step) => / r /.test(step))), /projects_seen.*domain=\?/);
+  assert.equal(steps.filter((step) => /SCAN photo_copies/.test(step)).length, 1, steps.join('\n'));
 });
 
 test('probing a multi-host waiting site sends one request and one stopped warning on a second 403', async (t) => {
@@ -1058,4 +1077,155 @@ test('finishBatch does not overwrite a stopped site with waiting', async (t) => 
   const row = (await store.snapshot(today)).sites.find((s) => s.site === ONE);
   assert.equal(row?.state, 'stopped');
   assert.equal(row?.batchResult, 'failed');
+});
+
+test('the photos of a project are copied like the ones of a home, once', async (t) => {
+  const { permit, collectProject, newProcess, r2, downloads, shownOfProjects, roundOf } = await setUp(t);
+  await permit(ONE);
+  await collectProject(ONE, ['front', 'pool']);
+  assert.deepEqual(await shownOfProjects(), { [urlOf(ONE, 'front')]: null, [urlOf(ONE, 'pool')]: null });
+
+  await newProcess().run();
+  const copies = await shownOfProjects();
+  await collectProject(ONE, ['pool', 'front'], 10);
+  await newProcess().run();
+
+  assert.deepEqual(Object.values(copies).filter((id) => !/^[0-9a-f]{32}$/.test(String(id))), []);
+  assert.deepEqual(await shownOfProjects(), copies);
+  assert.deepEqual(downloads.map(({ url }) => url), [urlOf(ONE, 'front'), urlOf(ONE, 'pool')]);
+  assert.equal(r2.objects.size, 2 * FILES.length);
+  assert.deepEqual(roundOf(ONE), { event: 'photo_copies', site: ONE, copied: 2, waiting: 0, refused: {} });
+});
+
+test('a new site of projects runs its batch and waits until released', async (t) => {
+  const { permit, collectProject, newProcess, client, downloads, rows } = await setUp(t);
+  await permit(ONE);
+  await client.execute('DELETE FROM photo_copy_sites');
+  await collectProject(ONE, ['front']);
+
+  await newProcess({ checkedUntil: '' }).run();
+  assert.deepEqual(await rows('SELECT domain, batch_result FROM photo_copy_sites'), [[ONE, 'passed']]);
+  await collectProject(ONE, ['front', 'pool'], 1);
+  await newProcess({ checkedUntil: '' }).run();
+
+  assert.deepEqual(downloads.map(({ url }) => url), [urlOf(ONE, 'front')]);
+});
+
+test('a project without a permission for copies is never downloaded', async (t) => {
+  const { permit, collectProject, newProcess, downloads, recordsPath } = await setUp(t);
+  await permit(ONE);
+  await collectProject(ONE, ['front']);
+  await collectProject(TWO, ['pool']);
+  writeFileSync(recordsPath, JSON.stringify([{ ...recordOf(ONE), photoCopies: false }]));
+
+  await newProcess().run();
+
+  assert.deepEqual(downloads, []);
+});
+
+test('a permission withdrawn for the site of projects deletes its copies and no copy of a home', async (t) => {
+  const { permit, collectPage, collectProject, newProcess, rows, shown, shownOfProjects, downloads, r2 } = await setUp(t);
+  await permit(ONE, TWO);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await collectProject(TWO, ['pool']);
+  await newProcess().run();
+  const copies = await rows(`SELECT * FROM photo_copies WHERE domain = '${ONE}' ORDER BY copy_id`);
+  const before = await shown();
+
+  await permit(ONE);
+  await newProcess().run();
+
+  assert.deepEqual(await shownOfProjects(), {});
+  assert.deepEqual(await rows('SELECT * FROM photo_copies ORDER BY copy_id'), copies);
+  assert.deepEqual(await shown(), before);
+  assert.deepEqual([downloads.length, r2.objects.size], [3, 2 * FILES.length]);
+});
+
+test('a photo of a project taken down loses its copy, and a home with the same id and photo keeps it', async (t) => {
+  const { permit, collectPage, collectProject, projectPhotos, newProcess, shown, clock, downloads, deletedFiles, r2 } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['shared'], 0, null, 'same');
+  await collectProject(ONE, ['shared', 'pool', 'patio'], 0, 'same');
+  await newProcess().run();
+  const before = await shown();
+  const code = `${ONE}:same`;
+
+  await projectPhotos.takeDownPhoto(code, urlOf(ONE, 'pool'), new Date(clock.now));
+  await newProcess().run();
+  assert.equal(r2.objects.size, 2 * FILES.length);
+  await projectPhotos.takeDownProject(code, new Date(clock.now));
+  await collectProject(ONE, ['shared', 'pool', 'patio'], 1, 'same');
+  await newProcess().run();
+
+  assert.deepEqual(await shown(), before);
+  assert.deepEqual([downloads.length, r2.objects.size], [3, FILES.length]);
+  assert.deepEqual(deletedFiles().filter((path) => path.includes(String(before[urlOf(ONE, 'shared')]))), []);
+});
+
+test('a home taken down keeps the copy that a project with the same id still uses', async (t) => {
+  const { permit, collectPage, collectProject, photos, newProcess, rows, shownOfProjects, clock, deletedFiles } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['shared'], 0, null, 'same');
+  await collectProject(ONE, ['shared'], 0, 'same');
+  await newProcess().run();
+  const before = await shownOfProjects();
+  const [[home]] = await rows('SELECT home_id FROM homes');
+
+  await photos.takeDownHome(String(home), new Date(clock.now));
+  await newProcess().run();
+
+  assert.deepEqual([await shownOfProjects(), deletedFiles()], [before, []]);
+});
+
+test('a project loses its files once its site was read for over 15 days without it, and not while the site is not read', async (t) => {
+  const { permit, collectProject, newProcess, clock, rows, deletedFiles } = await setUp(t);
+  await permit(ONE);
+  await collectProject(ONE, ['front']);
+  await newProcess().run();
+
+  clock.now += 20 * DAY_MS;
+  await newProcess().run();
+  assert.deepEqual(deletedFiles(), []);
+
+  await collectProject(ONE, ['pool'], 0, 'another');
+  await newProcess().run();
+
+  assert.deepEqual(await rows('SELECT photo_key, state FROM photo_copies'), [['pool', 'copied']]);
+});
+
+test('a photo of a project taken down right before its download is not copied', async (t) => {
+  const { permit, collectProject, projectPhotos, newProcess, downloads, site, clock, states } = await setUp(t);
+  await permit(ONE);
+  await collectProject(ONE, ['front', 'pool']);
+  const takedowns: Promise<unknown>[] = [];
+  site.statusOf = () => {
+    takedowns.push(projectPhotos.takeDownPhoto(`${ONE}:tower`, urlOf(ONE, 'pool'), new Date(clock.now)));
+    return 200;
+  };
+
+  await newProcess().run();
+  await Promise.all(takedowns);
+
+  assert.deepEqual(downloads.map(({ url }) => url), [urlOf(ONE, 'front')]);
+  assert.deepEqual(await states(), ['copied']);
+});
+
+test('the migration for project photos leaves every copy of a home as it was', async (t) => {
+  const before18 = MIGRATIONS.filter(({ version }) => version < 18);
+  const { client, permit, collectPage, newProcess, rows, downloads, r2, shown } = await setUp(t, undefined, before18);
+  const copyId = '0123456789abcdef0123456789abcdef';
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  await client.execute({
+    sql: "INSERT INTO photo_copies (copy_id, domain, photo_key, state, bytes, changed_at) VALUES (?, ?, 'front', 'copied', 9, ?)",
+    args: [copyId, ONE, day(-3)],
+  });
+  const copies = await rows('SELECT * FROM photo_copies');
+
+  await migrate(client, MIGRATIONS);
+  await newProcess().run();
+
+  assert.deepEqual(await rows('SELECT * FROM photo_copies'), copies);
+  assert.deepEqual(await shown(), { [urlOf(ONE, 'front')]: copyId });
+  assert.deepEqual([downloads, r2.requests.filter(({ method }) => method !== 'GET')], [[], []]);
 });
