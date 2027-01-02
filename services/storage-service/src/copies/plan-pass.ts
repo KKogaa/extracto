@@ -48,14 +48,13 @@ export interface CopySnapshot {
 }
 
 export interface PlanRules {
-  dailyLimit: number;
   maxTries: number;
   newPhotoWindowMs: number;
   batchSize: number;
   checkedUntil: string;
 }
 
-export type SiteHold = 'batch-wait' | 'batch-failed' | 'stopped' | 'waiting' | 'daily-limit';
+export type SiteHold = 'batch-wait' | 'batch-failed' | 'stopped' | 'waiting';
 
 export interface SitePlan {
   inBatch: boolean;
@@ -64,7 +63,6 @@ export interface SitePlan {
   existingCopyIds: string[];
   probing: boolean;
   probePhoto?: PhotoToCopy;
-  remainingDownloads: number;
   waiting: number;
   leftOut: number;
   held?: SiteHold;
@@ -87,7 +85,6 @@ export function planPass(
   rules: PlanRules,
 ): CopyPlan {
   const moment = now.toISOString();
-  const today = moment.slice(0, 10);
   const newSince = new Date(now.getTime() - rules.newPhotoWindowMs).toISOString();
   const shown = photosNotTakenDown(snapshot);
   const permittedSearches = permitted ?? new Set<string>();
@@ -109,7 +106,7 @@ export function planPass(
   for (const [site, photos] of missingBySite) {
     const row = siteRows.get(site);
     const existingCopyIds = (copiesBySite.get(site) ?? []).map(({ copyId }) => copyId);
-    const sitePlan = planSite(photos, row, existingCopyIds, failuresByPhoto, moment, today, newSince, rules);
+    const sitePlan = planSite(photos, row, existingCopyIds, failuresByPhoto, moment, newSince, rules);
     sites.set(site, sitePlan.plan);
     if (sitePlan.plan.waiting > 0) waiting.set(site, sitePlan.plan.waiting);
     scheduled.push(...sitePlan.photos);
@@ -132,7 +129,6 @@ function planSite(
   existingCopyIds: string[],
   failuresByPhoto: Map<string, PhotoFailure>,
   moment: string,
-  today: string,
   newSince: string,
   rules: PlanRules,
 ): { plan: SitePlan; photos: PhotoToCopy[] } {
@@ -146,10 +142,8 @@ function planSite(
   const active = photos.filter((photo) => (failuresByPhoto.get(idOf(photo))?.tries ?? 0) < rules.maxTries);
   const leftOut = leftOutPhotos.length;
   const waiting = activeUnique.length;
-  const downloadsToday = row?.day === today ? row.downloads : 0;
-  const remainingDownloads = Math.max(0, rules.dailyLimit - downloadsToday);
   const inBatch = !row || row.batchDoneAt === null;
-  const held = holdReasonOf(row, remainingDownloads, moment, rules);
+  const held = holdReasonOf(row, moment, rules);
   const probing = !held && row?.state === 'waiting' && row.retryAt !== null && row.retryAt <= moment;
 
   if (held) {
@@ -160,7 +154,6 @@ function planSite(
         batchPendingRetry: false,
         existingCopyIds,
         probing: false,
-        remainingDownloads,
         waiting,
         leftOut,
         held,
@@ -184,7 +177,6 @@ function planSite(
         existingCopyIds,
         probing,
         ...(probePhoto && { probePhoto }),
-        remainingDownloads,
         waiting,
         leftOut,
       },
@@ -204,7 +196,6 @@ function planSite(
       batchPendingRetry,
       existingCopyIds,
       probing,
-      remainingDownloads,
       waiting,
       leftOut,
     },
@@ -214,7 +205,6 @@ function planSite(
 
 function holdReasonOf(
   row: CopySite | undefined,
-  remainingDownloads: number,
   moment: string,
   rules: PlanRules,
 ): SiteHold | undefined {
@@ -225,7 +215,7 @@ function holdReasonOf(
     const released = rules.checkedUntil !== '' && row.batchDoneAt < rules.checkedUntil;
     if (!released) return 'batch-wait';
   }
-  return remainingDownloads === 0 ? 'daily-limit' : undefined;
+  return undefined;
 }
 
 function findSitesToForget(

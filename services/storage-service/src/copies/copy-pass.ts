@@ -220,7 +220,6 @@ export class CopyPass extends PassLoop {
 
     this.nextTurns.set(host, this.now().getTime() + this.settings.paceMs);
     await this.parts.store.recordDownload(photo.site, this.today());
-    round.markDownloaded(photo.site);
     const downloaded = await this.parts.download(photo.url, photo.site);
     if ('refused' in downloaded) return this.refuse(photo, downloaded.refused, round);
 

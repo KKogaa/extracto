@@ -934,8 +934,8 @@ again, and its `copy_id` stays the same. A collection that fails changes no copy
 
 What it never does:
 
-- It asks a site for a photo at most once every 5 seconds per image host, at most 3,000 downloads a day per
-  site (kept across restarts), and works on one picture at a time.
+- It asks a site for a photo at most once every 5 seconds per image host, and works on one picture at a
+  time.
 - It copies photos added in the last 48 hours first, then by position (each home's first photo first), then
   newest, so new photos don't wait behind the backfill.
 - It refuses a photo on a host outside `CONFIG.photos.hosts`, a redirect, a file that isn't JPEG, PNG, WebP or
