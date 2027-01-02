@@ -12,10 +12,8 @@ const COMPARED_FACTS = [
   'parking',
 ] as const;
 
-export type HomeFacts = Pick<
-  RealEstateListing,
-  (typeof COMPARED_FACTS)[number] | 'rentalUnit' | 'roommateOption'
->;
+export type ComparedFact = (typeof COMPARED_FACTS)[number];
+export type HomeFacts = Pick<RealEstateListing, ComparedFact | 'rentalUnit' | 'roommateOption'>;
 type ListingId = Pick<RealEstateListing, 'domain' | 'listingId'>;
 export type KnownHome = HomeFacts & { links: (ListingId & { active: boolean })[] };
 
@@ -30,7 +28,11 @@ export function isSameHome(a: HomeFacts, b: HomeFacts): boolean {
 
 export function contradicts(a: HomeFacts, b: HomeFacts): boolean {
   if (isRoomLike(a) || isRoomLike(b)) return true;
-  return COMPARED_FACTS.some((fact) => isStated(a[fact]) && isStated(b[fact]) && a[fact] !== b[fact]);
+  return contradictingFacts(a, b).length > 0;
+}
+
+export function contradictingFacts(a: Pick<HomeFacts, ComparedFact>, b: Pick<HomeFacts, ComparedFact>): ComparedFact[] {
+  return COMPARED_FACTS.filter((fact) => isStated(a[fact]) && isStated(b[fact]) && a[fact] !== b[fact]);
 }
 
 function isIdentified({ rentalUnit, addressKey, areaM2, bedrooms, operation, propertyType }: HomeFacts): boolean {

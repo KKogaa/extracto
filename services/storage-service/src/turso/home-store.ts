@@ -365,18 +365,18 @@ function readBillsCovered(value: Value): OfferFacts['billsCovered'] {
   return value === null ? null : (String(value).split(BILLS_SEPARATOR) as OfferFacts['billsCovered']);
 }
 
-function readWord<Word extends string>(value: Value): Word | null {
+export function readWord<Word extends string>(value: Value): Word | null {
   return value === null ? null : (String(value) as Word);
 }
 
-function readText(value: Value): string | null {
+export function readText(value: Value): string | null {
   return value === null ? null : String(value);
 }
 
-function readNumber(value: Value): number | null {
+export function readNumber(value: Value): number | null {
   return value === null ? null : Number(value);
 }
 
-function readYesNo(value: Value): boolean | null {
+export function readYesNo(value: Value): boolean | null {
   return value === null ? null : value === 1;
 }

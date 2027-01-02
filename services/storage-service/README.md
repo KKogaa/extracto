@@ -103,6 +103,45 @@ only when this proves it. In doubt, both are kept.
 
 A home is delisted only when all its links are gone.
 
+### Counting homes that look repeated
+
+Most sites give no unit, so the same home often stays as one `homes` row per site. `match-homes-cli`
+counts how many of those a photo would prove to be one home. It only reads: nothing is joined, hidden
+or stored yet, and encaja shows the same homes as before.
+
+On the Pi, once the release with it is there:
+
+```bash
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/match-homes-cli.js report
+sudo kubectl -n extracto exec deployment/extracto-storage-service -- \
+  node dist/match-homes-cli.js sample --rule same-file --count 100 --offer rent
+```
+
+Locally, `npm run build` first and then `node dist/match-homes-cli.js report`; it reads the database of
+`TURSO_DATABASE_URL`.
+
+Both read every active whole home for rent or for sale, also those encaja doesn't show. Rooms are never
+compared. The rule `same-file` joins two homes of different sites when all of this holds:
+
+- They share a photo with the same file name on the same photo host. A photo that two homes of one site
+  use, such as the front of a building, proves nothing.
+- District, bedrooms, area, rent or price, and currency are stated by both and equal.
+- Property type, bathrooms, parking, balcony and address fingerprint don't differ when both state them.
+- Neither home has a second possible partner on the same site, and every home of the group agrees.
+
+`report` prints counts and site names, for rent and for sale, never a link, a code or an address:
+
+- `with the same photo file name` against `with the same file name and photo host`: how much proof is
+  lost by asking for the same host.
+- `contradict each other`: pairs with the same photo whose facts differ, and which facts. Many of them
+  means that a photo is weaker proof than it seems, or that sites state that fact differently.
+- `have equal facts but contradict another`: the same, only for pairs the rule would otherwise join.
+- `several possible partners` and `used by several homes of one site`: usually units of one building.
+- `repeated homes it would hide`: how many fewer homes a list would show.
+
+`sample` prints random pairs the rule would join, with the codes and links of both homes, so that a person
+can open them and check. It prints to the terminal only. `--offer rent` or `--offer sale` limits it.
+
 ## When a link is delisted
 
 A collection is one run of a schedule: every page of one search, tagged with the search
@@ -1102,6 +1141,7 @@ extracto-storage-service/
 │   ├── index.ts                               # entry point
 │   ├── photo-copier.ts                        # entry point of the photo copier
 │   ├── photo-takedown-cli.ts                  # takes down the photos of a home
+│   ├── match-homes-cli.ts                     # counts homes repeated across sites
 │   └── test-extraction.ts                     # manual extraction check
 └── k8s/
 ```
