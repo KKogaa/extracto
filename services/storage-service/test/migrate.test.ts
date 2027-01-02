@@ -111,7 +111,7 @@ test('a roommate flag without evidence is refused', async (t) => {
 test('an empty database gets every table, and a second run changes nothing', async (t) => {
   const client = await emptyDatabase(t);
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   const schema = await schemaOf(client);
   assert.deepEqual(await migrate(client, MIGRATIONS), []);
 
@@ -168,10 +168,10 @@ test('a migration that fails halfway applies nothing and is named', async (t) =>
 
 test('the check names a missing migration and changes nothing', async (t) => {
   const client = await migratedDatabase(t);
-  const later: Migration = { version: 20, name: '020-later', statements: ['CREATE TABLE later (id TEXT)'] };
+  const later: Migration = { version: 21, name: '021-later', statements: ['CREATE TABLE later (id TEXT)'] };
   const schema = await schemaOf(client);
 
-  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 020-later\./);
+  await assert.rejects(assertMigrated(client, [...MIGRATIONS, later]), /missing migrations: 021-later\./);
 
   assert.deepEqual(await schemaOf(client), schema);
   await assertMigrated(client, MIGRATIONS);
@@ -260,7 +260,7 @@ test('migration 005 can be applied before 004 and 004 applies afterwards', async
   const withoutFourth = MIGRATIONS.slice(0, 14).filter(({ version }) => version !== 4);
 
   assert.deepEqual(await migrate(client, withoutFourth), [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16, 17, 18, 19]);
+  assert.deepEqual(await migrate(client, MIGRATIONS), [4, 15, 16, 17, 18, 19, 20]);
   await assertMigrated(client, MIGRATIONS);
 });
 
@@ -624,7 +624,7 @@ test('migration 019 keeps every row of the views, and the statements of the vers
   const before = await readViews();
   assert.deepEqual(before.map(({ rows }) => rows.length), [1, 0, 1, 2]);
 
-  assert.deepEqual(await migrate(client, MIGRATIONS), [19]);
+  assert.deepEqual(await migrate(client, MIGRATIONS.slice(0, 19)), [19]);
 
   assert.deepEqual(await readViews(), before);
   await assertMigrated(client, MIGRATIONS.slice(0, 18));
@@ -635,4 +635,40 @@ test('migration 019 keeps every row of the views, and the statements of the vers
   const [homes] = await readViews();
   assert.equal(homes.rows.length, 2);
   assert.deepEqual((await client.execute('SELECT * FROM encaja_home_codes_v1')).rows, []);
+});
+
+test('migration 020 keeps every copy, and the copier of the version before it can still write', async (t) => {
+  const client = await emptyDatabase(t);
+  await migrate(client, MIGRATIONS.slice(0, 19));
+  const now = '2026-01-02T00:00:00.000Z';
+  const startCopy = (copyId: string) =>
+    client.execute({
+      sql: `INSERT INTO photo_copies (copy_id, domain, photo_key, state, bytes, changed_at)
+        VALUES (?, ?, ?, 'uploading', ?, ?)`,
+      args: [copyId, 'example.test', copyId, 9, now],
+    });
+  const finishCopy = (copyId: string) =>
+    client.execute({ sql: "UPDATE photo_copies SET state = 'copied', changed_at = ? WHERE copy_id = ?", args: [now, copyId] });
+  const copyIdOf = (digit: string) => digit.repeat(32);
+  const copies = async () => (await client.execute('SELECT * FROM photo_copies ORDER BY copy_id')).rows.map((row) => ({ ...row }));
+  await startCopy(copyIdOf('a'));
+  await finishCopy(copyIdOf('a'));
+  const before = await copies();
+  const withoutHash = { phash: null, dhash: null, hash_state: null };
+
+  assert.deepEqual(await migrate(client, MIGRATIONS), [20]);
+
+  assert.deepEqual(await copies(), before.map((copy) => ({ ...copy, ...withoutHash })));
+  await assertMigrated(client, MIGRATIONS.slice(0, 19));
+  await startCopy(copyIdOf('b'));
+  await finishCopy(copyIdOf('b'));
+  await client.execute({
+    sql: `UPDATE photo_copies SET state = 'deleting', changed_at = ?
+      WHERE state = 'copied' AND copy_id IN (SELECT value FROM json_each(?))`,
+    args: [now, JSON.stringify([copyIdOf('a')])],
+  });
+  await client.execute({ sql: "DELETE FROM photo_copies WHERE copy_id = ? AND state = 'deleting'", args: [copyIdOf('a')] });
+  const [copy, ...others] = await copies();
+  assert.deepEqual([copy.copy_id, copy.state, copy.hash_state, others.length], [copyIdOf('b'), 'copied', null, 0]);
+  await assert.rejects(client.execute("UPDATE photo_copies SET hash_state = 'other'"), /CHECK constraint failed/);
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TursoMatchStore } from '../src/turso/match-store';
-import { addAdvert, emptyDatabase } from './match-database';
+import { addAdvert, addCopy, emptyDatabase } from './match-database';
 
 test('reads the active whole homes with their facts and active links', async (t) => {
   const client = await emptyDatabase(t);
@@ -67,4 +67,23 @@ test('reads every home when there are more than one read holds', async (t) => {
 
   const { homes } = await new TursoMatchStore(client).read();
   assert.equal(new Set(homes.map(({ homeId }) => homeId)).size, 1201);
+});
+
+test('reads how the stored copies look, and counts the copies that still wait for a hash', async (t) => {
+  const client = await emptyDatabase(t);
+  await addAdvert(client, 'one.example.test', 'a', {}, ['made', 'plain', 'broken', 'waiting', 'not-copied']);
+  await addAdvert(client, 'one.example.test', 'gone', { active: 0 }, ['made']);
+  await addCopy(client, 'one.example.test', 'made', { phash: '0'.repeat(16), dhash: 'f'.repeat(16) });
+  await addCopy(client, 'one.example.test', 'plain', 'plain');
+  await addCopy(client, 'one.example.test', 'broken', 'unreadable');
+  await addCopy(client, 'one.example.test', 'waiting');
+
+  const { looks, waiting } = await new TursoMatchStore(client).readLooks();
+
+  const use = { homeId: 'a', offer: 'rent', site: 'one.example.test', host: 'photos.example.com' };
+  assert.deepEqual(looks.sort((a, b) => a.key.localeCompare(b.key)), [
+    { ...use, key: 'made', hash: { phash: '0'.repeat(16), dhash: 'f'.repeat(16) } },
+    { ...use, key: 'plain', hash: null },
+  ]);
+  assert.equal(waiting, 1);
 });

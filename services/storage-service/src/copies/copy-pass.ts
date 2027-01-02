@@ -9,7 +9,9 @@ import { CopyDeleter, type CopyDeleterSettings } from './copy-deleter';
 import { CopyRound, type FinishedBatch } from './copy-round';
 import { formatBytes, summarizeSites } from './copy-status';
 import { BUSY, type DownloadedPhoto, type Refusal } from './download-photo';
+import { hashStoredCopies } from './hash-copies';
 import { copyFileNames, makeCopies, type CopyFile, type ImageRules } from './make-copies';
+import { HASHED_FILE, lookOf } from './picture-hash';
 import { hostOf, planPass, type PhotoToCopy, type PlanRules, type SitePlan } from './plan-pass';
 import type { R2Bucket } from './r2-bucket';
 import { tellOperator } from './tell-operator';
@@ -24,6 +26,7 @@ export interface CopyPassSettings extends CopyDeleterSettings, PlanRules {
   abandonedAfterMs: number;
   batchMinShare: number;
   batchRatioTolerance: number;
+  hashesPerPass: number;
 }
 
 export interface CopyPassParts {
@@ -44,6 +47,8 @@ export interface CopyPassParts {
     | 'markDeleting'
     | 'forget'
     | 'copyIds'
+    | 'copiesWithoutLook'
+    | 'saveLooks'
   >;
   bucket: Pick<R2Bucket, 'put' | 'get' | 'delete' | 'list'>;
   download: (url: string, site: string) => Promise<DownloadedPhoto | Refusal>;
@@ -105,7 +110,10 @@ export class CopyPass extends PassLoop {
     const searches = [...(permitted ?? [])];
     this.busyInARow.clear();
     await this.probeWaitingSites(sites, searches, round);
-    await Promise.all(lanes.map(({ host, photos }) => this.copyLane(host, photos, searches, round)));
+    await Promise.all([
+      this.hashStored(),
+      ...lanes.map(({ host, photos }) => this.copyLane(host, photos, searches, round)),
+    ]);
 
     round.log();
     await this.finishBatches(round);
@@ -113,6 +121,12 @@ export class CopyPass extends PassLoop {
     if (round.failure !== undefined) throw round.failure;
     await this.logDailyOnceADay(permitted);
     await this.deleteOrphansOnceADay();
+  }
+
+  private hashStored(): Promise<void> {
+    const { store, bucket } = this.parts;
+    const parts = { store, bucket, oneAtATime: this.oneAtATime.bind(this), isStopped: () => this.stopped };
+    return hashStoredCopies(parts, this.settings.hashesPerPass);
   }
 
   private async probeWaitingSites(
@@ -246,7 +260,9 @@ export class CopyPass extends PassLoop {
     await store.startCopy(copyId, photo, bytes, this.now());
     round.addStored(bytes);
     for (const file of files) await bucket.put(`${copyId}/${file.name}`, file.bytes, file.type);
-    await store.finishCopy(copyId, photo, this.now());
+    const hashed = files.find(({ name }) => name === HASHED_FILE);
+    const look = await this.oneAtATime(() => lookOf(hashed?.bytes));
+    await store.finishCopy(copyId, photo, look, this.now());
     round.addCopied(photo.site, copyId);
   }
 

@@ -22,6 +22,7 @@ import { TursoProjectPhotoStore } from '../src/turso/project-photo-store';
 import { TursoProjectStore } from '../src/turso/project-store';
 import type { ListingKey } from '../src/types/real-estate.types';
 import { startFakeR2 } from './fake-r2';
+import { inventedPicture } from './invented-picture';
 
 const ONE = 'one.example.test';
 const TWO = 'two.example.test';
@@ -82,11 +83,11 @@ async function setUp(t: TestContext, databaseFile?: string, migrations = MIGRATI
   const clock = { now: Date.now() };
   const r2 = await startFakeR2(t);
   const picture = await sharp({ create: { width: 50, height: 40, channels: 3, background: 'teal' } }).jpeg().toBuffer();
-  const site = { statusOf: (_url: string) => 200 };
+  const site = { statusOf: (_url: string) => 200, picture };
   const downloads: { url: string; at: number }[] = [];
   const request: typeof fetch = async (address) => {
     downloads.push({ url: String(address), at: clock.now });
-    return new Response(new Uint8Array(picture), { status: site.statusOf(String(address)) });
+    return new Response(new Uint8Array(site.picture), { status: site.statusOf(String(address)) });
   };
   const notices: string[] = [];
 
@@ -1238,12 +1239,89 @@ test('the migration for project photos leaves every copy of a home as it was', a
     sql: "INSERT INTO photo_copies (copy_id, domain, photo_key, state, bytes, changed_at) VALUES (?, ?, 'front', 'copied', 9, ?)",
     args: [copyId, ONE, day(-3)],
   });
-  const copies = await rows('SELECT * FROM photo_copies');
+  const readCopies = () => rows('SELECT copy_id, domain, photo_key, state, bytes, changed_at FROM photo_copies');
+  const copies = await readCopies();
 
   await migrate(client, MIGRATIONS);
   await newProcess().run();
 
-  assert.deepEqual(await rows('SELECT * FROM photo_copies'), copies);
+  assert.deepEqual(await readCopies(), copies);
   assert.deepEqual(await shown(), { [urlOf(ONE, 'front')]: copyId });
   assert.deepEqual([downloads, r2.requests.filter(({ method }) => method !== 'GET')], [[], []]);
+});
+
+const LOOKS = 'SELECT photo_key, phash, dhash, hash_state FROM photo_copies ORDER BY photo_key';
+const WITHOUT_LOOKS = 'UPDATE photo_copies SET phash = NULL, dhash = NULL, hash_state = NULL';
+
+test('a new copy is stored with its hash, and a plain picture without one', async (t) => {
+  const { permit, collectPage, newProcess, site, rows } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  await newProcess().run();
+  assert.deepEqual(await rows(LOOKS), [['front', null, null, 'plain']]);
+
+  site.picture = await inventedPicture(1);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+
+  const [, [, phash, dhash, state]] = await rows(LOOKS);
+  assert.match(`${phash} ${dhash} ${state}`, /^[0-9a-f]{16} [0-9a-f]{16} made$/);
+});
+
+test('copies stored before the hashes get the same hash from R2, some at every pass, and no site is asked', async (t) => {
+  const { permit, collectPage, newProcess, site, rows, client, downloads, r2, lines } = await setUp(t);
+  site.picture = await inventedPicture(1);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen', 'pool']);
+  await newProcess().run();
+  const looks = await rows(LOOKS);
+  const asked = downloads.length;
+  await client.execute(WITHOUT_LOOKS);
+  const waiting = async () => (await rows('SELECT count(*) FROM photo_copies WHERE hash_state IS NULL'))[0][0];
+
+  await newProcess({ hashesPerPass: 2 }).run();
+  assert.equal(await waiting(), 1);
+  await newProcess({ hashesPerPass: 2 }).run();
+
+  assert.deepEqual(await rows(LOOKS), looks);
+  assert.equal(downloads.length, asked);
+  const read = r2.requests.filter(({ method }) => method === 'GET').map(({ path }) => path.split('/').at(-1));
+  assert.deepEqual(read, ['320.webp', '320.webp', '320.webp']);
+  assert.ok(lines.includes('{"event":"picture_hashes","hashed":2}'));
+});
+
+test('a file that is missing or broken in R2 is not read again', async (t) => {
+  const { permit, collectPage, newProcess, rows, client, r2 } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front', 'kitchen']);
+  await newProcess().run();
+  await client.execute(WITHOUT_LOOKS);
+  const [missing, broken] = [...r2.objects.keys()].filter((path) => path.endsWith('/320.webp'));
+  r2.objects.delete(missing);
+  r2.objects.set(broken, { bytes: Buffer.from('not a picture') });
+
+  await newProcess().run();
+  const requests = r2.requests.length;
+  await newProcess().run();
+
+  assert.deepEqual((await rows(LOOKS)).map(([, , , state]) => state), ['unreadable', 'unreadable']);
+  assert.equal(r2.requests.length, requests);
+});
+
+test('an R2 that cannot be read stops no download, and the hashes are made at the next pass', async (t) => {
+  const { permit, collectPage, newProcess, rows, client, r2, lines } = await setUp(t);
+  await permit(ONE);
+  await collectPage(ONE, ['front']);
+  await newProcess().run();
+  await client.execute(WITHOUT_LOOKS);
+  await collectPage(ONE, ['front', 'kitchen']);
+  r2.answers.statusOf = (path, method) => (method === 'GET' && path.endsWith('/320.webp') ? 500 : 200);
+
+  await newProcess().run();
+  assert.deepEqual(await rows(LOOKS), [['front', null, null, null], ['kitchen', null, null, 'plain']]);
+  assert.ok(lines.some((line) => line.startsWith('Stored copies are hashed again at the next pass:')));
+
+  r2.answers.statusOf = () => 200;
+  await newProcess().run();
+  assert.deepEqual((await rows(LOOKS)).map(([, , , state]) => state), ['plain', 'plain']);
 });

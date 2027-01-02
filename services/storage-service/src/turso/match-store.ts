@@ -10,12 +10,18 @@ import {
   type Pair,
   type PictureUse,
 } from '../services/match-homes';
+import type { LookUse } from '../services/same-pictures';
 import { wrapEncajaCacheWrite } from './encaja-cache';
 import { readNumber, readText, readWord, readYesNo } from './home-store';
 
 interface ComparedHomes {
   homes: MatchHome[];
   pictures: PictureUse[];
+}
+
+export interface StoredLooks {
+  looks: LookUse[];
+  waiting: number;
 }
 
 export interface StoredMatches extends ComparedHomes {
@@ -40,10 +46,21 @@ const FACTS = `SELECT home_id, operation, property_type, price_amount, price_cur
 const ADVERTS = `SELECT home_id, domain, url FROM home_sources
   WHERE home_id IN (SELECT value FROM json_each(?)) AND +active = 1 ORDER BY first_seen_at, domain`;
 
-const PICTURES = `SELECT s.home_id, h.operation, s.domain, p.photo_key,
-    substr(p.url, 9, instr(substr(p.url, 9) || '/', '/') - 1) AS host
-  FROM homes h JOIN home_sources s USING (home_id) JOIN listing_photos p USING (domain, listing_id)
+const PICTURE_USE = `s.home_id, h.operation, s.domain, p.photo_key,
+    substr(p.url, 9, instr(substr(p.url, 9) || '/', '/') - 1) AS host`;
+
+const PICTURES_OF_HOMES = `homes h JOIN home_sources s USING (home_id)
+  JOIN listing_photos p USING (domain, listing_id)`;
+
+const PICTURES = `SELECT ${PICTURE_USE} FROM ${PICTURES_OF_HOMES}
   WHERE s.home_id IN (SELECT value FROM json_each(?)) AND +s.active = 1`;
+
+const LOOKS = `SELECT ${PICTURE_USE}, k.phash, k.dhash
+  FROM ${PICTURES_OF_HOMES}
+  JOIN photo_copies k ON k.domain = p.domain AND k.photo_key = p.photo_key AND k.state = 'copied'
+  WHERE s.home_id IN (SELECT value FROM json_each(?)) AND +s.active = 1 AND k.hash_state IN ('made', 'plain')`;
+
+const WAITING_FOR_HASH = `SELECT count(*) AS copies FROM photo_copies WHERE state = 'copied' AND hash_state IS NULL`;
 
 const SEPARATE = `DELETE FROM home_joins
   WHERE (home_a, home_b) IN (SELECT value ->> 'homeA', value ->> 'homeB' FROM json_each(?))`;
@@ -82,6 +99,19 @@ export class TursoMatchStore {
       joins: joins.rows.map(readJoin),
       keptApart: keptApart.rows.map(readPair),
     };
+  }
+
+  async readLooks(): Promise<StoredLooks> {
+    const [{ rows }, waiting] = await this.client.batch(
+      [{ sql: HOME_IDS, args: [JSON.stringify(MATCH_OFFERS)] }, WAITING_FOR_HASH],
+      'read',
+    );
+    const looks: LookUse[] = [];
+    for (const ids of inParts(rows.map(({ home_id }) => String(home_id)), HOMES_PER_READ)) {
+      const part = await this.client.execute({ sql: LOOKS, args: [JSON.stringify(ids)] });
+      looks.push(...part.rows.map(readLookUse));
+    }
+    return { looks, waiting: Number(waiting.rows[0].copies) };
   }
 
   async applyPlan(plan: Omit<MatchPlan, 'report'>, runId: string): Promise<void> {
@@ -197,4 +227,9 @@ function readPictureUse(row: Row): PictureUse {
     host: String(row.host),
     key: String(row.photo_key),
   };
+}
+
+function readLookUse(row: Row): LookUse {
+  const hash = row.phash === null ? null : { phash: String(row.phash), dhash: String(row.dhash) };
+  return { ...readPictureUse(row), hash };
 }
