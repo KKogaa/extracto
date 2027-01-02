@@ -88,3 +88,19 @@ test('PHOTO_COPIES_CHECKED_UNTIL normalizes a valid UTC time and treats an inval
   assert.equal(parseCheckedUntil('2026-02-30T00:00:00Z'), '');
   assert.equal(warnings.length, 2);
 });
+
+test('the config loads with a checked time set', (t) => {
+  const path = require.resolve('../src/config');
+  const before = process.env.PHOTO_COPIES_CHECKED_UNTIL;
+  t.after(() => {
+    delete require.cache[path];
+    if (before === undefined) delete process.env.PHOTO_COPIES_CHECKED_UNTIL;
+    else process.env.PHOTO_COPIES_CHECKED_UNTIL = before;
+  });
+  process.env.PHOTO_COPIES_CHECKED_UNTIL = '2026-12-29T06:00:00Z';
+  delete require.cache[path];
+
+  const { CONFIG } = require('../src/config') as typeof import('../src/config');
+
+  assert.equal(CONFIG.photoCopies.checkedUntil, '2026-12-29T06:00:00.000Z');
+});

@@ -2,6 +2,8 @@ import { config } from 'dotenv';
 
 config();
 
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+
 export const CONFIG = {
   redis: {
     host: process.env.REDIS_HOST || 'localhost',
@@ -121,8 +123,6 @@ export const CONFIG = {
     lookbackMs: 48 * 60 * 60 * 1000,
   },
 } as const;
-
-const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
 export function parseCheckedUntil(value: string | undefined): string {
   const trimmed = value?.trim() ?? '';
