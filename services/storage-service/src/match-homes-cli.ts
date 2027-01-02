@@ -30,7 +30,6 @@ interface OpenStore {
 type SampleRule = MatchRule | LookRule;
 
 interface SampleArgs {
-  rule: SampleRule;
   count: number;
   offer?: MatchOffer;
 }
@@ -128,7 +127,7 @@ function parseSample(args: string[]): Command {
   return async (store) => {
     const stored = await store.read();
     const pairs = await pairsOfRule(store, stored, rule);
-    return sampleLines(stored.homes, pairs, { rule, count: Number(values.count), offer });
+    return sampleLines(stored.homes, pairs, { count: Number(values.count), offer });
   };
 }
 
@@ -200,6 +199,12 @@ function ruleLines(rule: LookRule, report: RuleReport): string[] {
     `Rule ${rule}, on top of same-file:`,
     `- pairs with enough pictures in common: ${report.proven}`,
     ...contradictionLines('contradict each other', report.contradictions, report.proven),
+    `- of those pairs, the ones that same-file does not prove: ${report.provenOnlyByLook}`,
+    ...contradictionLines(
+      'of these, contradict each other',
+      report.contradictionsOnlyByLook,
+      report.provenOnlyByLook,
+    ),
     `- pairs left out, a home has several possible partners: ${report.severalPartners}`,
     `- pairs left out, another home of the group does not agree: ${report.groupDisagrees}`,
     `- pairs it would join: ${report.joins}`,

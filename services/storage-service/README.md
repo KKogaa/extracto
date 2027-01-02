@@ -166,7 +166,7 @@ After them come the numbers of the rules by look:
   only show what copying changes. How well the rules work across photo hosts is seen in `sample`.
 
 Turn on a rule by look only after a person checked 100 random pairs of `sample` with none wrong, and fewer than 2%
-of its pairs with enough pictures in common contradict each other.
+of the pairs that `same-file` does not prove contradict each other.
 
 `sample` prints random pairs the rule would join, with the codes and links of both homes, so that a person
 can open them and check. It prints to the terminal only. `--offer rent` or `--offer sale` limits it.

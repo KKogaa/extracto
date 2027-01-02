@@ -144,6 +144,33 @@ test('pairs that same-file joins already are not reported again', () => {
 
   assert.deepEqual(join['same-picture'], []);
   assert.equal(report.rent.rules['same-picture'].proven, 1);
+  assert.equal(report.rent.rules['same-picture'].provenOnlyByLook, 0);
+});
+
+test('contradictions are counted apart for the pairs that only the look proves', () => {
+  const byFile = [home('a', ONE), home('b', TWO)];
+  const byLook = [home('c', ONE), home('d', TWO, { bathrooms: 2 })];
+  const pictures = byFile.flatMap(({ homeId, operation, adverts: [{ site }] }) =>
+    ['p', 'q'].map((key) => ({ homeId, offer: operation, site, host: 'shared.example.test', key })),
+  );
+
+  const { report } = planByLook(
+    { homes: [...byFile, ...byLook], pictures, keptApart: [] },
+    byLook.flatMap((each) => looksOf(each, [0, 1])),
+  );
+
+  const { proven, contradictions, provenOnlyByLook, contradictionsOnlyByLook } = report.rent.rules['same-picture'];
+  assert.deepEqual([proven, contradictions.pairs], [2, 1]);
+  assert.deepEqual([provenOnlyByLook, contradictionsOnlyByLook.pairs], [1, 1]);
+});
+
+test('two pictures too far apart are not the same one because a third looks like both', () => {
+  const homes = [home('a', ONE), home('b', TWO), home('c', THREE)];
+  const chained = homes.slice(0, 2).flatMap((each, index) => looksOf(each, [0, 1], index * 12));
+  assert.deepEqual(joined(homes, chained), NOTHING);
+
+  const between = looksOf(homes[2], [0, 1], 6);
+  assert.deepEqual(joined(homes, [...chained, ...between])['same-picture'], ['a+c', 'b+c']);
 });
 
 test('measures how far pictures are for known pairs and for homes in different districts', () => {

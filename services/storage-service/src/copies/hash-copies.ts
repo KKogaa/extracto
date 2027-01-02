@@ -15,8 +15,8 @@ export async function hashStoredCopies(parts: HashCopiesParts, most: number): Pr
   try {
     const copyIds = await parts.store.copiesWithoutLook(most);
     let hashed = 0;
-    while (hashed < copyIds.length && !parts.isStopped()) {
-      hashed += await hashSome(parts, copyIds.slice(hashed, hashed + COPIES_PER_WRITE));
+    for (let from = 0; from < copyIds.length && !parts.isStopped(); from += COPIES_PER_WRITE) {
+      hashed += await hashSome(parts, copyIds.slice(from, from + COPIES_PER_WRITE));
     }
     if (hashed > 0) console.log(JSON.stringify({ event: 'picture_hashes', hashed }));
   } catch (error) {

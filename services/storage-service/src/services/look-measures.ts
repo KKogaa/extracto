@@ -76,14 +76,14 @@ function measureDifferentDistricts(
 
   const closest = new Map<string, number>();
   const sameLook = usesByLook.map((_, look) => ({ a: look, b: look, distance: 0 }));
-  for (const { a, b, distance } of [...sameLook, ...near]) {
-    for (const one of homesByLook[a]) {
-      for (const other of homesByLook[b]) {
-        if (!areComparableElsewhere(one, other)) continue;
-        const key = pairKey(pairOf(one, other));
-        closest.set(key, Math.min(distance, closest.get(key) ?? distance));
-      }
-    }
+  const pairsAt = ({ a, b, distance }: SamePictures['near'][number]) =>
+    homesByLook[a].flatMap((one) =>
+      homesByLook[b]
+        .filter((other) => areComparableElsewhere(one, other))
+        .map((other) => ({ key: pairKey(pairOf(one, other)), distance })),
+    );
+  for (const { key, distance } of [...sameLook, ...near].flatMap(pairsAt)) {
+    closest.set(key, Math.min(distance, closest.get(key) ?? distance));
   }
   const compared = [...new Set(homesByLook.flat())];
   return { compared: countComparableElsewhere(compared), within: countWithin([...closest.values()]) };
@@ -96,13 +96,13 @@ function areComparableElsewhere(a: MatchHome, b: MatchHome): boolean {
 
 function countComparableElsewhere(homes: MatchHome[]): number {
   const alike = groupBy(homes, (home) => JSON.stringify([home.operation, home.district, sitesOf(home)]));
-  let pairs = 0;
-  alike.forEach((some, index) => {
-    for (const others of alike.slice(index + 1)) {
-      if (areComparableElsewhere(some[0], others[0])) pairs += some.length * others.length;
-    }
-  });
-  return pairs;
+  const pairs = alike.flatMap((some, index) =>
+    alike
+      .slice(index + 1)
+      .filter((others) => areComparableElsewhere(some[0], others[0]))
+      .map((others) => some.length * others.length),
+  );
+  return pairs.reduce((total, count) => total + count, 0);
 }
 
 function countWithin(distances: number[]): number[] {
@@ -126,16 +126,16 @@ function countOnBothSides(homes: MatchHome[], picturesOf: (homeId: string) => nu
 }
 
 function bestPerSite(home: MatchHome, alike: MatchHome[], picturesOf: (homeId: string) => number) {
-  const best = new Map<string, number>();
-  for (const other of alike) {
-    const isCandidate =
-      areOnDifferentSites(home, other) &&
-      haveEqualFacts({ homes: [home, other] }) &&
-      contradictions(home, other).length === 0;
-    if (!isCandidate) continue;
+  const isCandidate = (other: MatchHome) =>
+    areOnDifferentSites(home, other) &&
+    haveEqualFacts({ homes: [home, other] }) &&
+    contradictions(home, other).length === 0;
+  const found = alike.filter(isCandidate).flatMap((other) => {
     const pictures = Math.min(picturesOf(home.homeId), picturesOf(other.homeId));
-    for (const site of sitesOf(other)) best.set(site, Math.max(pictures, best.get(site) ?? 0));
-  }
+    return sitesOf(other).map((site) => ({ site, pictures }));
+  });
+  const best = new Map<string, number>();
+  for (const { site, pictures } of found) best.set(site, Math.max(pictures, best.get(site) ?? 0));
   return sitesOf(home).flatMap((site) =>
     [...best].map(([otherSite, pictures]) => ({ offer: home.operation, site, otherSite, pictures })),
   );

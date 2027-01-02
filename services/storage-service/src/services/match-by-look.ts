@@ -4,13 +4,16 @@ import {
   countContradictions,
   countEach,
   countShared,
+  FILE_ON_HOST,
   haveCommonSite,
   haveEqualFacts,
   HomeGroups,
+  homesOfPictures,
   isUsable,
   neededFacts,
   pairKey,
   pairsOfPicture,
+  pairsSharing,
   planMatches,
   sitesOfPair,
   strongestFirst,
@@ -25,7 +28,7 @@ import {
   type SharedPair,
 } from './match-homes';
 import { measureLooks, type LookMeasures } from './look-measures';
-import { findSamePictures, type LookUse } from './same-pictures';
+import { findSamePictures, type LookUse, type SamePictures } from './same-pictures';
 
 export const LOOK_RULES = ['same-picture', 'near-miss', 'same-site'] as const;
 
@@ -34,6 +37,8 @@ export type LookRule = (typeof LOOK_RULES)[number];
 export interface RuleReport {
   proven: number;
   contradictions: Contradictions;
+  provenOnlyByLook: number;
+  contradictionsOnlyByLook: Contradictions;
   severalPartners: number;
   groupDisagrees: number;
   joins: number;
@@ -59,10 +64,17 @@ export interface MatchInput {
 
 interface RuleSteps {
   proven: SharedPair[];
+  provenOnlyByLook: SharedPair[];
   possible: SharedPair[];
   onlyPartners: SharedPair[];
   fresh: SharedPair[];
   joined: SharedPair[];
+}
+
+interface KnownPairs {
+  joined: Join[];
+  provenByFile: ReadonlySet<string>;
+  apart: ReadonlySet<string>;
 }
 
 interface Proof {
@@ -100,8 +112,12 @@ export function planByLook({ homes, pictures: files, keptApart }: MatchInput, lo
   const homesById = new Map(homes.map((home) => [home.homeId, home]));
   const same = findSamePictures(files, looks, homesById);
   const sameFile = planMatches(homes, files, [], keptApart, ['same-file']).join;
-  const apart = new Set(keptApart.map(pairKey));
-  const stepsOf = (rule: LookRule) => planRule(PROOFS[rule], homes, same.pictures, sameFile, apart);
+  const known = {
+    joined: sameFile,
+    provenByFile: new Set(pairsSharing(homesOfPictures(files, homesById, FILE_ON_HOST)).map(pairKey)),
+    apart: new Set(keptApart.map(pairKey)),
+  };
+  const stepsOf = (rule: LookRule) => planRule(PROOFS[rule], homes, same, known);
   const steps = {
     'same-picture': stepsOf('same-picture'),
     'near-miss': stepsOf('near-miss'),
@@ -133,23 +149,28 @@ export function planByLook({ homes, pictures: files, keptApart }: MatchInput, lo
 function planRule(
   { pictures: needed, isProof, canPair, doFactsFit, choosePartners, unite }: Proof,
   homes: MatchHome[],
-  pictures: PictureHomes[],
-  sameFile: Join[],
-  apart: ReadonlySet<string>,
+  { pictures, showSamePicture }: SamePictures,
+  { joined, provenByFile, apart }: KnownPairs,
 ): RuleSteps {
-  const sharing = countShared(pictures.filter(isProof).flatMap((picture) => pairsOfPicture(picture, canPair)));
+  const sharing = countShared(
+    pictures
+      .filter(isProof)
+      .flatMap((picture) => pairsOfPicture(picture, canPair).filter((pair) => showSamePicture(picture, pair))),
+  );
+  const proven = sharing.filter((pair) => pair.pictures >= needed);
   const partners = sharing.filter((pair) => !apart.has(pairKey(pair)) && contradictions(...pair.homes).length === 0);
   const fits = (pair: SharedPair) => pair.pictures >= needed && doFactsFit(pair);
 
   const groups = new HomeGroups(homes, apart);
-  for (const pair of sameFile) groups.keep(pair);
+  for (const pair of joined) groups.keep(pair);
   const codes = groups.shownAs();
   const codeOf = (homeId: string) => codes.get(homeId) ?? homeId;
 
   const onlyPartners = choosePartners(partners).filter(fits);
   const fresh = onlyPartners.filter(({ homeA, homeB }) => codeOf(homeA) !== codeOf(homeB)).sort(strongestFirst);
   return {
-    proven: sharing.filter((pair) => pair.pictures >= needed),
+    proven,
+    provenOnlyByLook: proven.filter((pair) => !provenByFile.has(pairKey(pair))),
     possible: partners.filter(fits),
     onlyPartners,
     fresh,
@@ -163,6 +184,8 @@ function reportRule(steps: RuleSteps, offer: MatchOffer): RuleReport {
   return {
     proven: ofOffer(steps.proven).length,
     contradictions: countContradictions(ofOffer(steps.proven)),
+    provenOnlyByLook: ofOffer(steps.provenOnlyByLook).length,
+    contradictionsOnlyByLook: countContradictions(ofOffer(steps.provenOnlyByLook)),
     severalPartners: ofOffer(steps.possible).length - ofOffer(steps.onlyPartners).length,
     groupDisagrees: ofOffer(steps.fresh).length - joined.length,
     joins: joined.length,

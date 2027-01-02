@@ -14,15 +14,16 @@ export function distanceBetween(a: PictureHash, b: PictureHash): number {
 
 export function findNear(hashes: PictureHash[], most: number): NearPictures[] {
   const words = wordsOf(hashes);
+  return hashes.flatMap((_, a) => findNearAfter(words, a, most));
+}
+
+function findNearAfter(words: Uint32Array, a: number, most: number): NearPictures[] {
   const near: NearPictures[] = [];
-  const count = hashes.length;
-  for (let a = 0; a < count; a += 1) {
-    const firstWord = words[a * WORDS];
-    for (let b = a + 1; b < count; b += 1) {
-      if (differentBits(firstWord, words[b * WORDS]) > most) continue;
-      const distance = distanceAt(words, a, b);
-      if (distance <= most) near.push({ a, b, distance });
-    }
+  const firstWord = words[a * WORDS];
+  for (let b = a + 1; b < words.length / WORDS; b += 1) {
+    if (differentBits(firstWord, words[b * WORDS]) > most) continue;
+    const distance = distanceAt(words, a, b);
+    if (distance <= most) near.push({ a, b, distance });
   }
   return near;
 }

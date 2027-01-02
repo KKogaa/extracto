@@ -1,6 +1,14 @@
 import type { PictureHash } from '../copies/picture-hash';
-import { FILE_ON_HOST, homesOfPictures, type HomesById, type PictureHomes, type PictureUse } from './match-homes';
-import { findNear, type NearPictures } from './picture-distance';
+import {
+  FILE_ON_HOST,
+  homesOfPictures,
+  type HomePair,
+  type HomesById,
+  type MatchHome,
+  type PictureHomes,
+  type PictureUse,
+} from './match-homes';
+import { distanceBetween, findNear, type NearPictures } from './picture-distance';
 
 export const SAME_LOOK_BITS = 6;
 export const MEASURED_BITS = 12;
@@ -16,6 +24,7 @@ export interface SamePictures {
   near: NearPictures[];
   usesByLook: HashedUse[][];
   pictureOf: (use: PictureUse) => string;
+  showSamePicture: (picture: PictureHomes, pair: HomePair) => boolean;
 }
 
 export function findSamePictures(files: PictureUse[], looks: LookUse[], homesById: HomesById): SamePictures {
@@ -33,7 +42,12 @@ export function findSamePictures(files: PictureUse[], looks: LookUse[], homesByI
 
   const identityOf = (use: PictureUse) => same.nameOf(FILE_ON_HOST(use));
   const pictureOf = (use: PictureUse) => `${use.offer} ${identityOf(use)}`;
-  return { pictures: homesOfPictures(uses, homesById, identityOf), near, usesByLook, pictureOf };
+  const homeInPicture = (use: PictureUse) => `${pictureOf(use)} ${use.homeId}`;
+  const usesInPicture = new Map(groupBy(uses, homeInPicture).map((some) => [homeInPicture(some[0]), some]));
+  const usesBy = ({ id }: PictureHomes, { homeId }: MatchHome) => usesInPicture.get(`${id} ${homeId}`) ?? [];
+  const showSamePicture = (picture: PictureHomes, [a, b]: HomePair) =>
+    usesBy(picture, a).some((one) => usesBy(picture, b).some((other) => areSamePicture(one, other)));
+  return { pictures: homesOfPictures(uses, homesById, identityOf), near, usesByLook, pictureOf, showSamePicture };
 }
 
 export function groupBy<Item>(items: Item[], keyOf: (item: Item) => string): Item[][] {
@@ -44,6 +58,12 @@ export function groupBy<Item>(items: Item[], keyOf: (item: Item) => string): Ite
     else groups.set(keyOf(item), [item]);
   }
   return [...groups.values()];
+}
+
+function areSamePicture(one: PictureUse | LookUse, other: PictureUse | LookUse): boolean {
+  if (FILE_ON_HOST(one) === FILE_ON_HOST(other)) return true;
+  if (!('hash' in one && one.hash && 'hash' in other && other.hash)) return false;
+  return distanceBetween(one.hash, other.hash) <= SAME_LOOK_BITS;
 }
 
 function lookKey({ hash: { phash, dhash } }: HashedUse): string {

@@ -206,7 +206,7 @@ export function homesOfPictures(
   return [...found.values()];
 }
 
-function pairsSharing(pictures: PictureHomes[]): SharedPair[] {
+export function pairsSharing(pictures: PictureHomes[]): SharedPair[] {
   return countShared(pictures.filter(isUsable).flatMap((picture) => pairsOfPicture(picture, areOnDifferentSites)));
 }
 

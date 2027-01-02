@@ -111,7 +111,7 @@ test('report counts what the rules by look would join, and sample shows those pa
   await cli('report');
 
   const byLook = lines.slice(lines.indexOf('Homes for rent, by look:'));
-  assert.deepEqual(byLook.slice(0, 11), [
+  assert.deepEqual(byLook.slice(0, 13), [
     'Homes for rent, by look:',
     '- pictures used in several districts, so they prove nothing: 0',
     '- homes with equal facts on another site, and how many have at least 1, 2 and 3 hashed pictures on both sides:',
@@ -120,6 +120,8 @@ test('report counts what the rules by look would join, and sample shows those pa
     'Rule same-picture, on top of same-file:',
     '- pairs with enough pictures in common: 2',
     '- contradict each other: 0 of 2 (0.0%)',
+    '- of those pairs, the ones that same-file does not prove: 1',
+    '- of these, contradict each other: 0 of 1 (0.0%)',
     '- pairs left out, a home has several possible partners: 0',
     '- pairs left out, another home of the group does not agree: 0',
     '- pairs it would join: 1',
