@@ -192,7 +192,7 @@ spec:
           value: /etc/extracto/permissions.json
         - name: PHOTO_COPIES_CHECKED_UNTIL
           value: "2026-12-29T06:00:00Z"
-        image: ghcr.io/kkogaa/extracto/storage-service:db4aed498694
+        image: ghcr.io/kkogaa/extracto/storage-service:a0a251cfcf42
         imagePullPolicy: IfNotPresent
         name: copier
         resources:
@@ -379,7 +379,7 @@ spec:
               optional: true
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:db4aed498694
+        image: ghcr.io/kkogaa/extracto/storage-service:a0a251cfcf42
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
