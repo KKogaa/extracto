@@ -192,7 +192,7 @@ spec:
           value: /etc/extracto/permissions.json
         - name: PHOTO_COPIES_CHECKED_UNTIL
           value: "2026-12-29T06:00:00Z"
-        image: ghcr.io/kkogaa/extracto/storage-service:a0a251cfcf42
+        image: ghcr.io/kkogaa/extracto/storage-service:93b5304c4614
         imagePullPolicy: IfNotPresent
         name: copier
         resources:
@@ -377,9 +377,13 @@ spec:
               key: RUN_ALERT_TELEGRAM_CHAT_ID
               name: telegram-alert-secret
               optional: true
+        - name: HOME_MATCHING
+          value: "off"
+        - name: HOME_MATCHING_RULES
+          value: same-file
         - name: PERMISSION_RECORDS_PATH
           value: /etc/extracto/permissions.json
-        image: ghcr.io/kkogaa/extracto/storage-service:a0a251cfcf42
+        image: ghcr.io/kkogaa/extracto/storage-service:93b5304c4614
         imagePullPolicy: IfNotPresent
         name: storage
         resources:
