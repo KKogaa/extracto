@@ -156,6 +156,9 @@ that code. Undoing a join empties it again, so nothing is lost.
 - `apply`: joins the pairs that the rules of `HOME_MATCHING_RULES` prove, and separates a joined pair whose
   homes now contradict each other.
 
+In `off` and `report` stored joins stay as they are: a home that changes is not separated until the next
+`apply`, by the service or by hand.
+
 Each pass logs one line, where `hidden` is how many fewer homes a list shows:
 
 ```json
@@ -163,7 +166,7 @@ Each pass logs one line, where `hidden` is how many fewer homes a list shows:
 ```
 
 A joined pair stays joined when its price changes or a photo is gone, but not when a fact contradicts the
-other home. A home that becomes a room, or changes between rent and sale, leaves its group at the next pass.
+other home. A home that becomes a room, or changes between rent and sale, leaves its group at the next `apply`.
 
 By hand, with the same `node dist/match-homes-cli.js`:
 
