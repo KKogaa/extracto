@@ -3,27 +3,25 @@ import { isJsonObject, type JsonObject } from './real-estate-strategies/schema-o
 
 export type Pair = readonly [latitude: number, longitude: number];
 
-export interface CoordinateStatement {
+export interface Statement {
   path: string;
-  pair: Pair | undefined;
   ancestors: JsonObject[];
-  item: JsonObject | undefined;
+  pair?: Pair;
+  mark?: string;
 }
 
 interface Position {
   path: string[];
   ancestors: JsonObject[];
-  item: JsonObject | undefined;
 }
 
-const START: Position = { path: [], ancestors: [], item: undefined };
+const START: Position = { path: [], ancestors: [] };
 const PERU = { south: -18.4, north: 0, west: -81.4, east: -68.6 };
 const LATITUDE_WORDS = new Set(['lat', 'latitude', 'latitud']);
 const LONGITUDE_WORDS = new Set(['lng', 'lon', 'long', 'longitude', 'longitud']);
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 const TEXT_PAIR = /(-\d{1,2}\.\d{3,})(?:(?:\s|%20|\+)*(?:[,;]|%2C)(?:\s|%20|\+)*|!4d|!3d)(-\d{1,2}\.\d{3,})/gi;
-const SAFE_KEY = /^(?:@?[a-z_][a-z0-9_]{0,40}|data-[a-z-]{1,40})$/i;
-const LIST_KEY = /^\d+$/;
+const MARK_KEY = /approx|aprox|exact|precis|accura|visibility/i;
 const MAX_PATH_KEYS = 5;
 
 const VALUE_START = /(?:^|[=(:,'[])\s*(?=[{["])/g;
@@ -35,7 +33,7 @@ const DEPTH_CHANGES = new Map([
   [']', -1],
 ]);
 
-export function findCoordinates(node: unknown, at: Position = START): CoordinateStatement[] {
+export function findStatements(node: unknown, at: Position = START): Statement[] {
   if (typeof node === 'string') return readText(node, at);
   if (Array.isArray(node)) return readList(node, at);
   return isJsonObject(node) ? readObject(node, at) : [];
@@ -49,52 +47,58 @@ export function isLongitude(value: number): boolean {
   return value > PERU.west && value < PERU.east;
 }
 
-export function safeKey(key: string): string {
-  return SAFE_KEY.test(key) ? key : '(hidden)';
-}
-
-function readText(text: string, at: Position): CoordinateStatement[] {
-  const inData = jsonValuesIn(text).flatMap((value) => findCoordinates(value, at));
+function readText(text: string, at: Position): Statement[] {
+  const inData = jsonValuesIn(text).flatMap((value) => findStatements(value, at));
   if (inData.some(({ pair }) => pair)) return inData;
 
   const pairs = [...text.matchAll(TEXT_PAIR)]
     .map(([, first, second]) => pairInAnyOrder(first, second))
     .filter((pair) => pair !== undefined);
-  return [...inData, ...pairs.map((pair) => toStatement(at, pair))];
+  return [...inData, ...pairs.map((pair) => toStatement(at, { pair }))];
 }
 
-function readList(list: unknown[], at: Position): CoordinateStatement[] {
+function readList(list: unknown[], at: Position): Statement[] {
   const pair = list.length === 2 ? pairInAnyOrder(list[0], list[1]) : undefined;
-  if (pair) return [toStatement(at, pair)];
-  return list.flatMap((entry) => findCoordinates(entry, { ...at, item: isJsonObject(entry) ? entry : at.item }));
+  if (pair) return [toStatement(at, { pair })];
+  return list.flatMap((entry) => findStatements(entry, list.length > 1 ? { ...at, ancestors: [] } : at));
 }
 
-function readObject(node: JsonObject, at: Position): CoordinateStatement[] {
-  const ancestors = [node, ...at.ancestors];
+function readObject(node: JsonObject, at: Position): Statement[] {
+  const isLookup = isLookupTable(node);
+  return [
+    ...readNamedPair(node, at),
+    ...Object.entries(node).flatMap(([key, value]) => {
+      const ancestors = isLookup ? [{ id: key }] : [node, ...at.ancestors];
+      const inside = { path: [...at.path, key], ancestors };
+      if (MARK_KEY.test(key) && isScalar(value)) return [toStatement(inside, { mark: String(value) })];
+      return findStatements(value, inside);
+    }),
+  ];
+}
+
+function readNamedPair(node: JsonObject, at: Position): Statement[] {
   const keys = Object.keys(node);
   const latitude = keys.find((key) => LATITUDE_WORDS.has(lastWord(key)));
   const longitude = keys.find((key) => LONGITUDE_WORDS.has(lastWord(key)));
-  const named =
-    latitude === undefined
-      ? []
-      : [
-          toStatement(
-            { ...at, ancestors, path: [...at.path, [latitude, longitude ?? 'missing'].map(safeKey).join('/')] },
-            pairOf(numberOf(node[latitude]), numberOf(longitude === undefined ? undefined : node[longitude])),
-          ),
-        ];
-  const nested = Object.entries(node).flatMap(([key, value]) =>
-    findCoordinates(value, {
-      path: [...at.path, safeKey(key)],
-      ancestors,
-      item: LIST_KEY.test(key) && isJsonObject(value) ? value : at.item,
-    }),
-  );
-  return [...named, ...nested];
+  if (latitude === undefined) return [];
+
+  const pair = longitude === undefined ? undefined : pairOf(numberOf(node[latitude]), numberOf(node[longitude]));
+  const names = [latitude, longitude ?? 'missing'].join('/');
+  return [toStatement({ path: [...at.path, names], ancestors: [node, ...at.ancestors] }, { pair })];
 }
 
-function toStatement({ path, ancestors, item }: Position, pair: Pair | undefined): CoordinateStatement {
-  return { path: path.slice(-MAX_PATH_KEYS).join('.'), pair, ancestors, item };
+function isLookupTable(node: JsonObject): boolean {
+  const values = Object.values(node);
+  const shapes = new Set(values.map((value) => isJsonObject(value) && Object.keys(value).sort().join()));
+  return values.length > 1 && shapes.size === 1 && !shapes.has(false);
+}
+
+function isScalar(value: unknown): value is string | number | boolean {
+  return ['string', 'number', 'boolean'].includes(typeof value);
+}
+
+function toStatement({ path, ancestors }: Position, stated: Pick<Statement, 'pair' | 'mark'>): Statement {
+  return { path: path.slice(-MAX_PATH_KEYS).join('.'), ancestors, ...stated };
 }
 
 function pairInAnyOrder(first: unknown, second: unknown): Pair | undefined {

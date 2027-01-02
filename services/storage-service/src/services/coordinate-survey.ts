@@ -1,19 +1,14 @@
 import { load, type Cheerio, type CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
 import { countEach, formatPlace, orNone, parseJsonBlock } from './address-survey';
-import {
-  findCoordinates,
-  isLatitude,
-  isLongitude,
-  safeKey,
-  type CoordinateStatement,
-  type Pair,
-} from './coordinate-finder';
+import { findStatements, isLatitude, isLongitude, type Pair, type Statement } from './coordinate-finder';
+import { hideUnknownWords } from './known-words';
 import { isJsonObject, type JsonObject } from './real-estate-strategies/schema-org';
 
 export interface SurveySite {
   cardSelector: string;
   advertIds(card: Cheerio<Element>): (string | undefined)[];
+  idInLink(link: URL): string | undefined;
 }
 
 export interface PlaceReport {
@@ -25,7 +20,9 @@ export interface PlaceReport {
 
 export interface MarkReport {
   mark: string;
-  stated: number;
+  adverts: number;
+  withCoordinates: number;
+  untied: number;
 }
 
 export interface CoordinateSurveyReport {
@@ -33,6 +30,7 @@ export interface CoordinateSurveyReport {
   adverts: number;
   advertsWithCoordinates: number;
   advertsWithUnusable: number;
+  untiedUnusable: number;
   advertPlaces: PlaceReport[];
   otherPlaces: PlaceReport[];
   marks: MarkReport[];
@@ -48,14 +46,15 @@ export interface CoordinateSurvey {
 
 interface FoundStatement {
   place: string;
-  pair: Pair | undefined;
   advert: string | undefined;
-  marks: string[];
+  pair?: Pair;
+  mark?: string;
 }
 
 interface Listed {
   advertOfCard: Map<Element, string>;
   advertOfId: Map<string, string>;
+  idsIn(value: unknown): string[];
 }
 
 type PairsByHolder = Map<string, string>;
@@ -63,18 +62,17 @@ type PairsByHolder = Map<string, string>;
 const JSON_LD_SELECTOR = 'script[type="application/ld+json"]';
 const DRAWING_ELEMENTS = 'svg, style';
 const UNREAD_ATTRIBUTES = new Set(['class', 'style']);
-const ID_KEY = /id$|ur[il]|link|href/i;
-const MARK_KEY = /approx|aprox|exact|precis|accura|visibility/i;
+const ID_KEY = /^id|id$|ur[il]|link|href/i;
 const KNOWN_MARK =
   /^(?:true|false|yes|no|s[ií]|exact[ao]?|approx(?:imate)?|aproximad[ao]|hidden|visible|public|private|partial|none)$/i;
 const SAYS_APPROXIMATE =
   /(?:ubicaci[oó]n|direcci[oó]n|mapa|location)\s+(?:(?:es|is)\s+)?(?:aprox|referencial|approx)|approximate\s+location/i;
-const COORDINATE_NUMBER = /(?<![\d.])-\d{1,2}\.\d{4,}/g;
+const COORDINATE_NUMBER = /(?<![\d.])-\d{1,2}\.\d{3,}/g;
 const ANY_BASE = 'https://site.invalid';
 
 export function createCoordinateSurvey(site: SurveySite): CoordinateSurvey {
   let pages = 0;
-  let values = 0;
+  let untiedUnusable = 0;
   let pagesSayingApproximate = 0;
   let pagesWithUnreadNumbers = 0;
   let unreadableJsonLd = 0;
@@ -83,17 +81,31 @@ export function createCoordinateSurvey(site: SurveySite): CoordinateSurvey {
   const advertsWithCoordinates = new Set<string>();
   const advertPlaces = new Map<string, PairsByHolder>();
   const otherPlaces = new Map<string, PairsByHolder>();
-  const marks = new Map<string, Set<string>>();
+  const advertMarks = new Map<string, Set<string>>();
+  const otherMarks = new Map<string, number>();
 
-  function record({ place, pair, advert, marks: found }: FoundStatement): void {
+  function recordMark(name: string, advert: string | undefined): void {
+    if (advert) advertMarks.set(name, (advertMarks.get(name) ?? new Set()).add(advert));
+    else countEach(otherMarks, [name]);
+  }
+
+  function recordPair(place: string, pair: Pair, advert: string | undefined, seenOnPage: Map<string, number>): void {
+    const value = pair.join();
+    if (advert) {
+      advertsWithCoordinates.add(advert);
+      advertPlaces.set(place, (advertPlaces.get(place) ?? new Map()).set(advert, value));
+      return;
+    }
+    const copy = `${place} ${value}`;
+    countEach(seenOnPage, [copy]);
+    otherPlaces.set(place, (otherPlaces.get(place) ?? new Map()).set(`${copy} ${seenOnPage.get(copy)}`, value));
+  }
+
+  function record({ place, pair, mark, advert }: FoundStatement, seenOnPage: Map<string, number>): void {
+    if (mark !== undefined) return recordMark(`${place} = ${KNOWN_MARK.test(mark) ? mark : '(other)'}`, advert);
     if (advert) advertsNaming.add(advert);
-    if (!pair) return;
-
-    const holder = advert ?? `value ${values++}`;
-    const places = advert ? advertPlaces : otherPlaces;
-    if (advert) advertsWithCoordinates.add(advert);
-    places.set(place, (places.get(place) ?? new Map()).set(holder, pair.join()));
-    for (const mark of found) marks.set(mark, (marks.get(mark) ?? new Set()).add(holder));
+    if (pair) recordPair(place, pair, advert, seenOnPage);
+    else if (!advert) untiedUnusable++;
   }
 
   return {
@@ -105,13 +117,14 @@ export function createCoordinateSurvey(site: SurveySite): CoordinateSurvey {
         .toArray()
         .map((script) => parseJsonBlock($(script).text()));
       const found = [
-        ...tieToAdverts(findCoordinates(blocks), 'JSON-LD', listed),
+        ...tieToAdverts(findStatements(blocks), 'JSON-LD', listed),
         ...inScripts($, listed),
         ...inElements($, listed),
       ];
 
       for (const advert of listed.advertOfCard.values()) adverts.add(advert);
-      for (const statement of found) record(statement);
+      const seenOnPage = new Map<string, number>();
+      for (const statement of found) record(statement, seenOnPage);
       unreadableJsonLd += blocks.filter((block) => block === undefined).length;
       if (hasUnreadNumbers($.html(), found)) pagesWithUnreadNumbers++;
       $('script').remove();
@@ -123,11 +136,18 @@ export function createCoordinateSurvey(site: SurveySite): CoordinateSurvey {
         adverts: adverts.size,
         advertsWithCoordinates: advertsWithCoordinates.size,
         advertsWithUnusable: [...advertsNaming].filter((advert) => !advertsWithCoordinates.has(advert)).length,
+        untiedUnusable,
         advertPlaces: toPlaceReports(advertPlaces),
         otherPlaces: toPlaceReports(otherPlaces),
-        marks: [...marks]
-          .map(([mark, holders]) => ({ mark, stated: holders.size }))
-          .sort((a, b) => b.stated - a.stated || a.mark.localeCompare(b.mark)),
+        marks: [...new Set([...advertMarks.keys(), ...otherMarks.keys()])].sort().map((mark) => {
+          const stating = [...(advertMarks.get(mark) ?? [])];
+          return {
+            mark,
+            adverts: stating.length,
+            withCoordinates: stating.filter((advert) => advertsWithCoordinates.has(advert)).length,
+            untied: otherMarks.get(mark) ?? 0,
+          };
+        }),
         pagesSayingApproximate,
         pagesWithUnreadNumbers,
         unreadableJsonLd,
@@ -142,6 +162,7 @@ export function formatCoordinateSurvey(site: string, report: CoordinateSurveyRep
     `${site}: ${pages} search pages, ${adverts} adverts`,
     `Adverts that state coordinates: ${report.advertsWithCoordinates}/${adverts}`,
     `Adverts that name coordinates without a usable pair: ${report.advertsWithUnusable}`,
+    `Values not tied to a listed advert without a usable pair: ${report.untiedUnusable}`,
     '',
     'Places in adverts:',
     ...orNone(report.advertPlaces.map((found) => formatPlaceReport(found, 'adverts'))),
@@ -150,7 +171,7 @@ export function formatCoordinateSurvey(site: string, report: CoordinateSurveyRep
     ...orNone(report.otherPlaces.map((found) => formatPlaceReport(found, 'values'))),
     '',
     'Marks that say exact or approximate:',
-    ...orNone(report.marks.map(({ mark, stated }) => `- ${mark} | stated with: ${stated}`)),
+    ...orNone(report.marks.map(formatMarkReport)),
     `Pages whose text says the location is approximate: ${report.pagesSayingApproximate}/${pages}`,
     '',
     `Pages with unread numbers that look like coordinates: ${report.pagesWithUnreadNumbers}/${pages}`,
@@ -162,16 +183,22 @@ function formatPlaceReport({ place, stated, sharingPair, largestGroup }: PlaceRe
   return `- ${place} | ${unit}: ${stated} | sharing a pair: ${sharingPair} | largest group: ${largestGroup}`;
 }
 
+function formatMarkReport({ mark, adverts, withCoordinates, untied }: MarkReport): string {
+  return `- ${mark} | adverts: ${adverts} | of them with coordinates: ${withCoordinates} | not tied: ${untied}`;
+}
+
 function readListed($: CheerioAPI, site: SurveySite, page: number): Listed {
+  const idsIn = (value: unknown) => readIds(value, site);
   const cards = $<Element, string>(site.cardSelector)
     .toArray()
     .map((card, index) => {
-      const ids = site.advertIds($(card)).flatMap((id) => toId(id) ?? []);
+      const ids = site.advertIds($(card)).flatMap(idsIn);
       return { card, ids, advert: ids[0] ?? `page ${page} card ${index}` };
     });
   return {
     advertOfCard: new Map(cards.map(({ card, advert }) => [card, advert])),
     advertOfId: new Map(cards.flatMap(({ ids, advert }) => ids.map((id) => [id, advert] as const))),
+    idsIn,
   };
 }
 
@@ -179,7 +206,7 @@ function inScripts($: CheerioAPI, listed: Listed): FoundStatement[] {
   return $<Element, string>('script')
     .toArray()
     .filter((script) => !$(script).is(JSON_LD_SELECTOR))
-    .flatMap((script) => tieToAdverts(findCoordinates($(script).text()), formatPlace($, script, script), listed));
+    .flatMap((script) => tieToAdverts(findStatements($(script).text()), formatPlace($, script, script), listed));
 }
 
 function inElements($: CheerioAPI, listed: Listed): FoundStatement[] {
@@ -188,58 +215,44 @@ function inElements($: CheerioAPI, listed: Listed): FoundStatement[] {
     .toArray()
     .flatMap((element) => {
       const stated = [readAttributes(element), readMicrodata($, element)];
-      const statements = stated.flatMap((values) => findCoordinates(values));
+      const statements = stated.flatMap((values) => findStatements(values));
       if (statements.length === 0) return [];
 
       const card = [element, ...$(element).parents().toArray()].find((each) => listed.advertOfCard.has(each));
       if (!card) return tieToAdverts(statements, formatPlace($, element), listed);
-      return tieToCard(statements, formatPlace($, element, card), listed.advertOfCard.get(card), cardMarks($, card));
+      return tieToCard(statements, formatPlace($, element, card), listed.advertOfCard.get(card));
     });
 }
 
-function tieToAdverts(statements: CoordinateStatement[], source: string, listed: Listed): FoundStatement[] {
-  return statements.map(({ path, pair, ancestors, item }) => {
-    const scope = ancestors.find((ancestor) => advertIn(ancestor, listed) !== undefined);
-    return {
-      place: toPlace(source, path),
-      pair,
-      advert: scope && advertIn(scope, listed),
-      marks: marksIn(scope ?? item, source),
-    };
-  });
-}
-
-function tieToCard(
-  statements: CoordinateStatement[],
-  source: string,
-  advert: string | undefined,
-  marks: string[],
-): FoundStatement[] {
-  return statements.map(({ path, pair, ancestors }) => ({
+function tieToAdverts(statements: Statement[], source: string, listed: Listed): FoundStatement[] {
+  return statements.map(({ path, ancestors, pair, mark }) => ({
     place: toPlace(source, path),
+    advert: ancestors.map((ancestor) => advertIn(ancestor, listed)).find((advert) => advert !== undefined),
     pair,
-    advert,
-    marks: [...marks, ...marksIn(ancestors[0], 'card')],
+    mark,
   }));
 }
 
-function cardMarks($: CheerioAPI, card: Element): string[] {
-  return [card, ...$(card).find('*').toArray()].flatMap((element) => marksIn(readAttributes(element), 'card'));
+function tieToCard(statements: Statement[], source: string, advert: string | undefined): FoundStatement[] {
+  return statements.map(({ path, pair, mark }) => ({ place: toPlace(source, path), advert, pair, mark }));
 }
 
 function advertIn(node: JsonObject, listed: Listed): string | undefined {
   return Object.entries(node)
     .filter(([key]) => ID_KEY.test(key))
-    .flatMap(([, value]) => toId(value) ?? [])
+    .flatMap(([, value]) => listed.idsIn(value))
     .map((id) => listed.advertOfId.get(id))
     .find((advert) => advert !== undefined);
 }
 
-function toId(value: unknown): string | undefined {
-  if (typeof value === 'number') return String(value);
-  if (typeof value !== 'string' || value.trim() === '') return undefined;
-  if (!value.includes('/')) return value.trim();
-  return URL.canParse(value, ANY_BASE) ? new URL(value, ANY_BASE).pathname.replace(/\/$/, '') : undefined;
+function readIds(value: unknown, site: SurveySite): string[] {
+  if (typeof value === 'number') return [String(value)];
+  if (typeof value !== 'string' || value.trim() === '') return [];
+  if (!value.includes('/')) return [value.trim()];
+  if (!URL.canParse(value, ANY_BASE)) return [];
+
+  const link = new URL(value, ANY_BASE);
+  return [site.idInLink(link) ?? [], link.pathname.replace(/\/$/, '')].flat();
 }
 
 function readAttributes(element: Element): JsonObject {
@@ -255,22 +268,8 @@ function readMicrodata($: CheerioAPI, element: Element): JsonObject {
   );
 }
 
-function marksIn(node: unknown, source: string, path: string[] = []): string[] {
-  if (Array.isArray(node)) return node.flatMap((entry) => marksIn(entry, source, path));
-  if (!isJsonObject(node)) return [];
-  return Object.entries(node).flatMap(([key, value]) => {
-    const place = [...path, safeKey(key)];
-    if (!MARK_KEY.test(key) || !isScalar(value)) return marksIn(value, source, place);
-    return [`${toPlace(source, place.join('.'))} = ${KNOWN_MARK.test(String(value)) ? value : '(other)'}`];
-  });
-}
-
-function isScalar(value: unknown): value is string | number | boolean {
-  return ['string', 'number', 'boolean'].includes(typeof value);
-}
-
 function toPlace(source: string, path: string): string {
-  return `${source} ${path}`.trim().replace(/\d+/g, 'N');
+  return hideUnknownWords(`${source} ${path}`.trim());
 }
 
 function hasUnreadNumbers(html: string, found: FoundStatement[]): boolean {

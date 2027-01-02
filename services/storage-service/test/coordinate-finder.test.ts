@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findCoordinates } from '../src/services/coordinate-finder';
+import { findStatements } from '../src/services/coordinate-finder';
 
 const LAT = -9.1234567;
 const LNG = -75.7654321;
-const found = (data: unknown) => findCoordinates(data).map(({ path, pair }) => ({ path, pair }));
+const found = (data: unknown) => findStatements(data).map(({ path, pair }) => ({ path, pair }));
 
 test('reads a latitude and a longitude by their names, as numbers or text', () => {
   const pair = [LAT, LNG];
-  assert.deepEqual(found({ geo: { latitude: LAT, longitude: String(LNG) } }), [{ path: 'geo.latitude/longitude', pair }]);
+  const geo = { latitude: LAT, longitude: String(LNG) };
+  assert.deepEqual(found({ geo }), [{ path: 'geo.latitude/longitude', pair }]);
   assert.deepEqual(found({ geoLat: LAT, geoLng: LNG }), [{ path: 'geoLat/geoLng', pair }]);
-  assert.deepEqual(found({ 'data-lat': String(LAT), 'data-long': String(LNG) }), [{ path: 'data-lat/data-long', pair }]);
+
+  const attributes = { 'data-lat': String(LAT), 'data-long': String(LNG) };
+  assert.deepEqual(found(attributes), [{ path: 'data-lat/data-long', pair }]);
 });
 
 test('reads a pair in a list of two, in either order, and in text or a map link', () => {
@@ -50,7 +53,7 @@ test('a named pair that is half, empty, zero, not a number or outside Peru has n
     { lat: 40.5, lng: -3.5 },
     { lat: LNG, lng: LAT },
   ]) {
-    const statements = findCoordinates(node);
+    const statements = findStatements(node);
     assert.equal(statements.length, 1);
     assert.equal(statements[0].pair, undefined, JSON.stringify(node));
   }
@@ -61,7 +64,25 @@ test('other numbers and words are not coordinates', () => {
   assert.deepEqual(found('calc(-12.5px, -77px) y -12.50'), []);
 });
 
-test('hides keys that are not plain names', () => {
-  const [{ path }] = findCoordinates({ 'Calle Secreta 9': { lat: LAT, lng: LNG } });
-  assert.equal(path, '(hidden).lat/lng');
+test('reads the fields about precision, wherever they are', () => {
+  const marks = findStatements({ a: { visibility: 'EXACT' }, list: [{ isApproximate: true }] });
+  assert.deepEqual(
+    marks.map(({ path, mark }) => ({ path, mark })),
+    [
+      { path: 'a.visibility', mark: 'EXACT' },
+      { path: 'list.isApproximate', mark: 'true' },
+    ],
+  );
+});
+
+test('what is above a list or a lookup table does not describe its entries', () => {
+  const [inList] = findStatements({ selectedId: 7, pins: [{ id: 1, lat: LAT, lng: LNG }, { id: 2 }] });
+  assert.deepEqual(inList.ancestors, [{ id: 1, lat: LAT, lng: LNG }]);
+
+  const point = { lat: LAT, lng: LNG };
+  const [inTable] = findStatements({ selectedId: 7, pins: { 101: point, 102: point } });
+  assert.deepEqual(inTable.ancestors, [point, { id: '101' }]);
+
+  const advert = { id: 7, pins: [point] };
+  assert.deepEqual(findStatements(advert)[0].ancestors, [point, advert]);
 });

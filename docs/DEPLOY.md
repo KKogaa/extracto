@@ -595,20 +595,22 @@ done
 ```
 
 It reads the 20 newest pages of the site; `--pages N` changes that. It prints counts and the names of
-tags, classes, attributes and data keys, with every digit in a name shown as `N`. It never prints
-coordinates, an address, a link or page text.
+tags, classes, attributes and data keys. In those names only common words are shown (the list is in
+`known-words.ts`): any other word prints as `?` and a number as `N`. It never prints coordinates, an
+address, a link or page text.
 
 - `Adverts that state coordinates`: adverts with a latitude and a longitude inside Peru. An advert
   stored on several pages counts once.
 - `Adverts that name coordinates without a usable pair`: the fields are there but empty, half filled,
-  zero or outside Peru.
+  zero or outside Peru. The next line counts the same for values that no listed advert claims.
 - `Places in adverts`: where the pair is (structured data, a script or the card). `sharing a pair` is
   how many of those adverts have the same pair as another one; `largest group` is the most adverts on
   one pair. Large groups suggest the centre of a district, not the home.
 - `Places not tied to a listed advert`: coordinates that no advert of the page claims, such as the
-  centre of a map.
-- `Marks that say exact or approximate`: fields of adverts with coordinates whose name is about
-  precision or visibility. A value that isn't a known word prints as `(other)`.
+  centre of a map. Here pairs are compared within one page only. If the site has many of these and few
+  adverts with coordinates, the data may belong to adverts the check could not match.
+- `Marks that say exact or approximate`: every field whose name is about precision or visibility, also
+  when it is apart from the coordinates. A value that isn't a known word prints as `(other)`.
 - `Pages with unread numbers that look like coordinates` or `Unreadable JSON-LD blocks` above 0 means
   some data wasn't read, so a low count is not proof that the site has no coordinates.
 - `0 search pages` or `0 adverts` means the survey saw nothing, not that there are no coordinates.

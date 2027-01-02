@@ -2,9 +2,9 @@ import { parseSurveyArgs, surveyUsage } from './address-survey-cli';
 import { createRawPageStore, type MongoConfig } from './raw-pages/client';
 import type { RawPageStore } from './raw-pages/raw-page-store';
 import { createCoordinateSurvey, formatCoordinateSurvey, type SurveySite } from './services/coordinate-survey';
-import { POSTING_CARD_SELECTOR } from './services/real-estate-strategies/posting-card.strategy';
+import { idFromLink, POSTING_CARD_SELECTOR } from './services/real-estate-strategies/posting-card.strategy';
 import { PROPERATI_CARD_SELECTOR } from './services/real-estate-strategies/properati.strategy';
-import { LIST_PATH, ROOMMATES_PERU_CARD_SELECTOR } from './services/real-estate-strategies/roommates-peru.strategy';
+import { LIST_PATH, LISTING_PATH } from './services/real-estate-strategies/roommates-peru.strategy';
 import { COMPARE_ID, DISTRICT_PATH, ROOMVER_CARD_SELECTOR } from './services/real-estate-strategies/roomver.strategy';
 
 interface StoredSite extends SurveySite {
@@ -14,6 +14,7 @@ interface StoredSite extends SurveySite {
 const POSTING_SITE: StoredSite = {
   cardSelector: POSTING_CARD_SELECTOR,
   advertIds: (card) => [card.attr('data-id'), card.attr('data-to-posting')],
+  idInLink: (link) => idFromLink(link.href),
   isSearchPage: () => true,
 };
 
@@ -25,6 +26,7 @@ const SITES: ReadonlyMap<string, StoredSite> = new Map<string, StoredSite>([
     {
       cardSelector: PROPERATI_CARD_SELECTOR,
       advertIds: (card) => [card.attr('data-idanuncio'), card.attr('data-url')],
+      idInLink: () => undefined,
       isSearchPage: () => true,
     },
   ],
@@ -36,14 +38,16 @@ const SITES: ReadonlyMap<string, StoredSite> = new Map<string, StoredSite>([
         card.find('a.homey_compare').attr('class')?.match(COMPARE_ID)?.[1],
         card.find('h2.title a').attr('href'),
       ],
+      idInLink: () => undefined,
       isSearchPage: (url) => DISTRICT_PATH.test(new URL(url).pathname),
     },
   ],
   [
     'roommatesperu.com',
     {
-      cardSelector: ROOMMATES_PERU_CARD_SELECTOR,
+      cardSelector: 'a.card[href*="/habitacion/"]',
       advertIds: (card) => [card.attr('href')],
+      idInLink: ({ pathname }) => pathname.match(LISTING_PATH)?.[2],
       isSearchPage: (url) => LIST_PATH.test(new URL(url).pathname),
     },
   ],

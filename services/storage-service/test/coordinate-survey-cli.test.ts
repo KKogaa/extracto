@@ -49,7 +49,7 @@ const SEARCH_PAGES = [
     domain: 'urbania.pe',
     url: 'https://urbania.pe/buscar/inventado',
     card: '<div data-id="900000001" data-to-posting="/inmueble/falso-900000001"></div>',
-    data: { postingId: '900000001' },
+    data: { url: 'https://urbania.pe/otra-ruta/falso-900000001' },
   },
   {
     domain: 'adondevivir.com',
@@ -61,19 +61,21 @@ const SEARCH_PAGES = [
     domain: 'properati.com.pe',
     url: 'https://www.properati.com.pe/s/inventado/alquiler',
     card: '<article class="snippet" data-idanuncio="inv-1" data-url="/detalle/falso-1"></article>',
-    data: { url: 'https://www.properati.com.pe/detalle/falso-1' },
+    data: { idanuncio: 'inv-1' },
   },
   {
     domain: 'roomver.com',
     url: 'https://www.roomver.com/distrito/inventado/',
-    card: '<div class="property-item"><h2 class="title"><a href="https://roomver.com/aquilerhabitaciones/falso/"></a></h2><a class="homey_compare compare-1234"></a></div>',
+    card:
+      '<div class="property-item"><a class="homey_compare compare-1234"></a>' +
+      '<h2 class="title"><a href="https://roomver.com/aquilerhabitaciones/falso/"></a></h2></div>',
     data: { id: 1234 },
   },
   {
     domain: 'roommatesperu.com',
     url: 'https://roommatesperu.com/buscar',
-    card: '<a class="card" href="/habitacion/falso-x1"></a>',
-    data: { href: '/habitacion/falso-x1' },
+    card: '<a class="card" href="/habitacion/falso-x1"></a><a class="card" href="/publicar"></a>',
+    data: { id: 'x1' },
   },
 ];
 
