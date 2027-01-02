@@ -582,6 +582,37 @@ tags, classes, attributes and JSON-LD keys, never an address or page text.
 - `Unreadable JSON-LD blocks` above 0 means some structured data wasn't read.
 - `0 search pages` or `0 cards` means the survey saw nothing, not that there is no address.
 
+## Surveying coordinates on stored pages
+
+Counts the adverts of the search pages already stored in MongoDB that state GPS coordinates, for the
+five sites. It reads the database only and sends no request to any site. Run it once the release with
+it is on the Pi:
+
+```bash
+for site in urbania.pe adondevivir.com properati.com.pe roomver.com roommatesperu.com; do
+  sudo kubectl -n extracto exec deployment/extracto-storage-service -- node dist/coordinate-survey-cli.js $site
+done
+```
+
+It reads the 20 newest pages of the site; `--pages N` changes that. It prints counts and the names of
+tags, classes, attributes and data keys, with every digit in a name shown as `N`. It never prints
+coordinates, an address, a link or page text.
+
+- `Adverts that state coordinates`: adverts with a latitude and a longitude inside Peru. An advert
+  stored on several pages counts once.
+- `Adverts that name coordinates without a usable pair`: the fields are there but empty, half filled,
+  zero or outside Peru.
+- `Places in adverts`: where the pair is (structured data, a script or the card). `sharing a pair` is
+  how many of those adverts have the same pair as another one; `largest group` is the most adverts on
+  one pair. Large groups suggest the centre of a district, not the home.
+- `Places not tied to a listed advert`: coordinates that no advert of the page claims, such as the
+  centre of a map.
+- `Marks that say exact or approximate`: fields of adverts with coordinates whose name is about
+  precision or visibility. A value that isn't a known word prints as `(other)`.
+- `Pages with unread numbers that look like coordinates` or `Unreadable JSON-LD blocks` above 0 means
+  some data wasn't read, so a low count is not proof that the site has no coordinates.
+- `0 search pages` or `0 adverts` means the survey saw nothing, not that there are no coordinates.
+
 ## Advert pages
 
 For sites that have an advert plan (currently `roomver.com`), `storage-service` opens each new or

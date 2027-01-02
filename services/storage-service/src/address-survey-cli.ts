@@ -21,7 +21,7 @@ const SITES: ReadonlyMap<string, SurveySite> = new Map<string, SurveySite>([
 
 export type AddressSurveyStore = Pick<RawPageStore, 'newest' | 'close'>;
 
-const USAGE = 'Usage: node dist/address-survey-cli.js <domain> [--pages N]';
+const USAGE = surveyUsage('address-survey-cli');
 const POSITIVE_INT = /^[1-9]\d*$/;
 
 export async function runAddressSurveyCli(
@@ -30,7 +30,7 @@ export async function runAddressSurveyCli(
   openStore: (config: MongoConfig) => AddressSurveyStore = createRawPageStore,
   log: (line: string) => void = console.log,
 ): Promise<void> {
-  const { domain, pages } = parseArgs(args);
+  const { domain, pages } = parseSurveyArgs(args, USAGE);
   const site = SITES.get(domain);
   if (!site) throw new Error(`Unknown site: ${domain}. Known sites: ${[...SITES.keys()].join(', ')}`);
 
@@ -54,11 +54,15 @@ export async function runAddressSurveyCli(
   }
 }
 
-function parseArgs(args: string[]): { domain: string; pages: number } {
+export function surveyUsage(cli: string): string {
+  return `Usage: node dist/${cli}.js <domain> [--pages N]`;
+}
+
+export function parseSurveyArgs(args: string[], usage: string): { domain: string; pages: number } {
   const [domain, option, value, ...rest] = args;
-  if (!domain || domain.startsWith('--') || rest.length > 0) throw new Error(USAGE);
+  if (!domain || domain.startsWith('--') || rest.length > 0) throw new Error(usage);
   if (option === undefined) return { domain: domain.toLowerCase(), pages: DEFAULT_SURVEY_PAGES };
-  if (option !== '--pages' || !value || !POSITIVE_INT.test(value)) throw new Error(USAGE);
+  if (option !== '--pages' || !value || !POSITIVE_INT.test(value)) throw new Error(usage);
   return { domain: domain.toLowerCase(), pages: Number(value) };
 }
 

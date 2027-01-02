@@ -10,9 +10,9 @@ type Kind = Pick<RealEstateListing, 'rentalUnit' | 'roommateOption' | 'propertyT
 
 const LISTING_PATH = /^\/aquilerhabitaciones\/.+/i;
 const SOURCE_ID = /^\d+$/;
-const COMPARE_ID = /(?:^|\s)compare-(\d+)(?:\s|$)/;
+export const COMPARE_ID = /(?:^|\s)compare-(\d+)(?:\s|$)/;
 const SOMEONE_LOOKING = /\b(?:busco|buscando)\b/;
-const DISTRICT_PATH = /^\/distrito\/([^/]+)/i;
+export const DISTRICT_PATH = /^\/distrito\/([^/]+)/i;
 const MONTHLY_SOLES = /^s\/\.? ?([\d.,]+) ?\/ ?mes$/;
 const LOWERCASE_WORDS = ['de', 'del'];
 const ACCENTED_DISTRICTS = new Map([

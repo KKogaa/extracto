@@ -164,7 +164,7 @@ function collectTexts(node: unknown, path: string[], name: string): JsonLdText[]
   return Object.entries(node).flatMap(([key, value]) => collectTexts(value, [...path, safeName(key)], key));
 }
 
-function formatPlace($: CheerioAPI, element: Element, card: Element): string {
+export function formatPlace($: CheerioAPI, element: Element, card?: Element): string {
   const ancestors = element === card ? [] : $(element).parentsUntil(card).toArray().slice(0, MAX_ANCESTORS).reverse();
   return [...ancestors, element].map(formatElement).join(' > ');
 }
@@ -181,7 +181,7 @@ function safeName(raw: string): string {
   return SAFE_NAME.test(raw) && !LONG_DIGITS.test(raw) ? raw : HIDDEN;
 }
 
-function parseJsonBlock(text: string): unknown {
+export function parseJsonBlock(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -189,7 +189,7 @@ function parseJsonBlock(text: string): unknown {
   }
 }
 
-function countEach(map: Map<string, number>, keys: Iterable<string>): void {
+export function countEach(map: Map<string, number>, keys: Iterable<string>): void {
   for (const key of keys) map.set(key, (map.get(key) ?? 0) + 1);
 }
 
@@ -197,6 +197,6 @@ function sortByCount(map: Map<string, number>): [string, number][] {
   return [...map.entries()].sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b));
 }
 
-function orNone(lines: string[]): string[] {
+export function orNone(lines: string[]): string[] {
   return lines.length === 0 ? ['- (none)'] : lines;
 }
